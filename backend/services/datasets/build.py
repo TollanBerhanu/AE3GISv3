@@ -9,7 +9,8 @@ worker writes into ``.work/`` and only a build that finished moves its files
 into the job's directory, so a killed build leaves nothing half-written.
 
 A build reads its recording's recipe; a rebuild may bring other labeling
-(rules, guard margins, labels on/off) and outputs (window size, formats,
+(the label list and its order, the default label, rules, labels on/off) and
+outputs (window size, formats,
 which tables) without recording again.
 
 Jobs: kind ``dataset_build``, subject ``dataset-build:<recording>`` (one at a
@@ -39,7 +40,7 @@ from sqlalchemy.orm import Session
 
 from api.errors import Conflict, Invalid, NotFound
 from db.models import Job, Topology
-from domain.datasets.recipe import RecipeError, normalize_labeling, normalize_outputs
+from domain.datasets.recipe import RecipeError, labeling_of, outputs_of
 from domain.topology import iter_containers
 from services import events, jobs
 from services.datasets import recording
@@ -108,18 +109,22 @@ def start_build(
             )
         topo = db.get(Topology, rec.topology_id)
         known = {str(c.get("id")) for _, _, c in iter_containers((topo.data if topo else {}) or {})}
+        # Labels on the activities are part of what ran; a rebuild may change
+        # the label list (order), the default label, the rules, or turn labels off.
+        keys = ("labeled", "labels", "default_label", "rules")
         try:
-            labeling = (
-                normalize_labeling(overrides["labeling"], known=known)
-                if overrides.get("labeling") is not None
-                else recipe.get("labeling") or {"enabled": False}
-            )
+            if any(overrides.get(k) is not None for k in keys):
+                raw = dict(recipe.get("source") or {})
+                raw.update({k: overrides[k] for k in keys if overrides.get(k) is not None})
+                labeling = labeling_of(raw, known=known)
+            else:
+                labeling = recipe.get("labeling") or {"enabled": False}
         except RecipeError as exc:
             raise Invalid(str(exc), code=exc.code, **exc.extra) from None
         outputs = (
-            normalize_outputs(overrides["outputs"])
-            if overrides.get("outputs") is not None
-            else recipe.get("outputs") or normalize_outputs({})
+            outputs_of(overrides["options"])
+            if overrides.get("options") is not None
+            else recipe.get("outputs") or outputs_of({})
         )
         params = {
             "label": (rec.params or {}).get("label") or "",

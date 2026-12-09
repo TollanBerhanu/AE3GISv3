@@ -76,11 +76,11 @@ AE3GIS_FLOW_COLUMNS = [
     ColumnDoc("t_end_s", "float", "Last packet, seconds since the recording started"),
 ]
 FLOW_LABEL_COLUMNS = [
-    ColumnDoc("label", "str", "attack, benign, unlabeled or ambiguous (see Labels)"),
-    ColumnDoc("label_class", "str", "The class of the activity (or rule); 'mixed' when several"),
+    ColumnDoc("label", "str", "The flow's label (see Labels)"),
     ColumnDoc("label_tier", "str", "How the label was found: exact, declared, node, rule, none"),
-    ColumnDoc("label_blocks", "str", "Recipe blocks the label came from, ';'-separated"),
+    ColumnDoc("label_blocks", "str", "The activities the label came from, ';'-separated"),
     ColumnDoc("label_rule", "str", "The rule that labelled the flow, if one did"),
+    ColumnDoc("labels_matched", "str", "Every label that matched, highest priority first"),
 ]
 
 

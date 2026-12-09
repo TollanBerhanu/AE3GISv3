@@ -41,9 +41,9 @@ from sqlalchemy.orm import Session
 import catalog
 from api.errors import Conflict, Invalid
 from db.models import Job, Topology
-from domain.datasets.addressing import address_map
+from domain.datasets.addressing import AddressBook, address_map
 from domain.datasets.ledger import fold
-from domain.datasets.recipe import RecipeError, normalize, timing_of
+from domain.datasets.recipe import RecipeError, expand, timing_of
 from domain.datasets.schedule import Timeline
 from domain.links import TargetError, interfaces_by_node, resolve_target
 from domain.topology import iter_containers
@@ -168,6 +168,36 @@ def _plan_traffic(
             b["nodes"] = list(dict.fromkeys(n for f in mine for n in (f["client"], f["server"])))
 
 
+def stored_recipe(data: dict[str, Any], recipe_id: str) -> dict[str, Any]:
+    """A recipe saved in the topology (``topology.datasets``), by id or name."""
+    for r in data.get("datasets") or []:
+        if isinstance(r, dict) and recipe_id in (r.get("id"), r.get("name")):
+            return r
+    raise Invalid(
+        f"No dataset recipe {recipe_id!r} in this topology (save it first)",
+        code="unknown_recipe",
+        recipe=recipe_id,
+    )
+
+
+def resolver(state: EngineState, data: dict[str, Any], names: dict[str, str]):
+    """Host → node id, for a step's ssh targets: an address, a node's name or id."""
+    book = AddressBook(address_map(state.links, data, state.nodes))
+    by_name = {name.lower(): nid for nid, name in names.items()}
+    by_machine = {m.lower(): nid for nid, m in state.nodes.items()}
+
+    def resolve(host: str) -> str | None:
+        h = host.strip().lower()
+        return (
+            book.node_of(host)
+            or by_name.get(h)
+            or by_machine.get(h)
+            or (host if host in names else None)
+        )
+
+    return resolve
+
+
 def start_recording(db: Session, runner: JobRunner, topo: Topology, req: dict[str, Any]) -> Job:
     settings = runner.settings
     assert settings is not None and runner.artifacts is not None
@@ -213,10 +243,18 @@ def start_recording(db: Session, runner: JobRunner, topo: Topology, req: dict[st
         state = EngineState.from_dict(topo.engine_state)
         assert state is not None
         data = topo.data or {}
-        known = {str(c.get("id")) for _, _, c in iter_containers(data) if c.get("id")}
+        raw = req.get("recipe") or stored_recipe(data, str(req.get("recipe_id") or ""))
+        names = {
+            str(c.get("id")): str(c.get("name") or c.get("id")) for _, _, c in iter_containers(data)
+        }
         try:
-            recipe = normalize(
-                req, known=known, deployed=set(state.nodes), max_blocks=settings.dataset_max_blocks
+            recipe = expand(
+                raw,
+                known=set(names),
+                deployed=set(state.nodes),
+                max_blocks=settings.dataset_max_blocks,
+                names=names,
+                resolve=resolver(state, data, names),
             )
         except RecipeError as exc:
             raise Invalid(str(exc), code=exc.code, **exc.extra) from None
@@ -716,7 +754,6 @@ def _result(
                 "name": b["name"],
                 "kind": b["kind"],
                 "label": b["label"],
-                "class_name": b["class_name"],
                 "nodes": b["nodes"],
                 "status": rec.status if rec else None,
                 "skipped": rec.skipped if rec else None,

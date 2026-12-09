@@ -112,8 +112,7 @@ def _spec(tmp_path, *, labeled=True, formats=("csv", "parquet")):
             "id": "bulk",
             "name": "Bulk",
             "kind": "traffic",
-            "label": "benign",
-            "class_name": "bulk",
+            "label": "bulk",
             "attribution": {},
             "nodes": ["hmi", "historian"],
             "planned_flows": [
@@ -130,9 +129,8 @@ def _spec(tmp_path, *, labeled=True, formats=("csv", "parquet")):
         {
             "id": "pivot",
             "name": "Pivot",
-            "kind": "steps",
-            "label": "attack",
-            "class_name": "recon",
+            "kind": "command",
+            "label": "recon",
             "attribution": {},
             "nodes": ["attacker"],
         },
@@ -140,25 +138,22 @@ def _spec(tmp_path, *, labeled=True, formats=("csv", "parquet")):
             "id": "control",
             "name": "Open breaker",
             "kind": "command",
-            "label": "attack",
-            "class_name": "control",
+            "label": "iec104-control",
             "nodes": ["attacker"],
-            "attribution": {
-                "flows": [
-                    {"from_node": "historian", "to_node": "plc", "protocol": "tcp", "port": 2404}
-                ]
-            },
+            # "ssh root@10.0.5.20 …": the historian's traffic is the step's too.
+            "attribution": {"via": ["historian"]},
         },
     ]
     labeling = {
         "enabled": labeled,
+        "labels": ["iec104-control", "recon", "scada-poll", "bulk"],
+        "default_label": "unlabeled",
         "guard_pre_s": 0.5,
         "guard_post_s": 2.0,
         "rules": [
             {
                 "id": "poll",
-                "label": "benign",
-                "class_name": "scada-poll",
+                "label": "scada-poll",
                 "from_nodes": ["hmi"],
                 "to_nodes": ["plc"],
                 "protocol": "tcp",
@@ -218,44 +213,54 @@ def test_every_tier_through_nfstream(tmp_path):
     flows = _rows(out / "flows.csv")
     by_port = {(r["src_ip"], r["dst_port"]): r for r in flows}
     want = {
-        (HMI, "2404"): ("benign", "scada-poll", "rule"),
-        (HMI, "5201"): ("benign", "bulk", "exact"),
-        (ATTACKER, "22"): ("attack", "recon", "node"),
-        (HIST_OT, "2404"): ("attack", "control", "declared"),
-        ("192.0.2.1", "80"): ("unlabeled", "", "none"),
+        (HMI, "2404"): ("scada-poll", "rule"),
+        (HMI, "5201"): ("bulk", "exact"),
+        (ATTACKER, "22"): ("recon", "node"),
+        (HIST_OT, "2404"): ("iec104-control", "node"),  # the step's ssh target
+        ("192.0.2.1", "80"): ("unlabeled", "none"),
     }
     for key, labels in want.items():
         r = by_port[key]
-        assert (r["label"], r["label_class"], r["label_tier"]) == labels, (key, r["label_tier"])
+        assert (r["label"], r["label_tier"]) == labels, (key, r["label_tier"])
     assert by_port[(ATTACKER, "22")]["src_node"] == "attacker"
     assert by_port[(ATTACKER, "22")]["dst_name"] == "historian"
     assert float(by_port[(HMI, "5201")]["t_start_s"]) == pytest.approx(6.0, abs=0.01)
     assert by_port[(HIST_OT, "2404")]["label_blocks"] == "control"
+    assert by_port[(HIST_OT, "2404")]["labels_matched"] == "iec104-control"
     assert len(flows) == 6  # the two polling sessions are separate flows (different ports)
 
     windows = _rows(out / "windows.csv")
     assert [int(w["window"]) for w in windows] == list(range(8))  # 40 s / 5 s
     lab = {int(w["window"]): w["label"] for w in windows}
-    assert lab[0] == "benign"  # polling only
-    assert lab[2] == "attack" and lab[4] == "attack"  # ssh pivot; IEC-104 write
+    assert lab[0] == "scada-poll"  # polling only
+    assert lab[2] == "recon" and lab[4] == "iec104-control"  # ssh pivot; IEC-104 write
+    assert lab[1] == "bulk" and int(windows[4]["pkts_iec104_control"]) == 12
     assert lab[7] == "unlabeled"  # the stranger's flow
     assert int(windows[2]["app_ssh"]) == 12 and int(windows[0]["app_iec104"]) == 12
     counts = _rows(out / "counts.csv")
     att = [c for c in counts if c["node"] == "attacker"]
-    assert att and att[0]["label"] == "attack" and int(att[0]["syn_out"]) == 1
+    assert att and att[0]["label"] == "recon" and int(att[0]["syn_out"]) == 1
 
     assert pq.read_table(out / "flows.parquet").num_rows == len(flows)
     assert pq.read_table(out / "windows.parquet").column("label").to_pylist() == [
         w["label"] for w in windows
     ]
     labels = json.loads((out / "labels.json").read_text())
-    assert labels["counts"]["flows"] == {"attack": 2, "benign": 3, "unlabeled": 1, "ambiguous": 0}
-    assert labels["tiers"] == {"rule": 2, "exact": 1, "node": 1, "declared": 1, "none": 1}
+    assert labels["labels"] == ["iec104-control", "recon", "scada-poll", "bulk", "unlabeled"]
+    assert labels["counts"]["flows"] == {
+        "iec104-control": 1,
+        "recon": 1,
+        "scada-poll": 2,
+        "bulk": 1,
+        "unlabeled": 1,
+    }
+    assert labels["tiers"] == {"rule": 2, "exact": 1, "node": 2, "none": 1}
     readme = (out / "README.md").read_text()
     for col in ("bidirectional_mean_piat_ms", "label_tier", "uniq_dst_ports", "syn_out"):
         assert f"| `{col}` |" in readme
     m = json.loads((out / "manifest.json").read_text())
-    assert m["schema"] == "ae3gis-dataset/1" and m["label_counts"]["flows"]["attack"] == 2
+    assert m["schema"] == "ae3gis-dataset/1" and m["label_counts"]["flows"]["recon"] == 1
+    assert "- **iec104-control**: traffic of Open breaker" in readme
     assert result["rows"]["flows"] == 6 and result["labeled"] is True
 
 

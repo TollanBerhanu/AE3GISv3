@@ -1,31 +1,29 @@
 """Labels for flows and time windows, from the activity ledger (pure).
 
-Every block of a recipe says what its traffic is: ``attack`` or ``benign``
-plus a class (``recon``, ``scada-poll``…), or ``none`` (not labelled by the
-block). A flow takes the label of the activity that caused it, found in
+Labels are names the recipe's author chose (``recon``, ``scada-poll``…), in a
+list whose order is their priority: when several match, the higher one wins.
+What nothing explains gets the recipe's default label (``unlabeled`` unless
+renamed). A flow takes the label of the activity that caused it, found in
 tiers; the most specific tier with a match wins:
 
 1. **exact**: a connection a traffic block made (iperf3 names its ports).
-2. **declared**: a flow the block declared it causes, e.g. ``historian → plc
-   tcp/2404`` for a command the attacker runs on the historian over ssh.
-3. **node**: a flow one of the block's origin nodes started (or, with scope
-   ``any``, one touching them) while the block ran; by default the origins are
-   the nodes its commands ran on (a traffic block has none: its connections
-   and declared flows say what it sent). Targets and ports narrow it.
+2. **declared**: a flow a block declares, e.g. a traffic block's client →
+   server (its control connection, when iperf3's ports are unknown).
+3. **node**: a flow one of the block's origin nodes started while the block
+   ran: by default the nodes its commands ran on, plus the hosts a step
+   reaches over ssh and the nodes it names in ``also_from`` (a traffic block
+   has none: its connections say what it sent). Targets and ports narrow it.
 4. **rule**: the recipe's rules for traffic no block starts (an HMI polling
-   its PLC, routing protocols), first match wins.
-5. otherwise ``unlabeled``: never assumed benign.
+   its PLC, routing), first match wins.
+5. otherwise the default label (``tier`` none).
 
 Activity tiers need the flow to *start* while the block ran, within the guard
 margins (``guard_pre_s`` before its start, ``guard_post_s`` after its end):
 traffic a block causes begins during it, and a long flow that was already
-running is not the block's. If the matches of the winning tier disagree on
-attack/benign the flow is ``ambiguous``; if they agree but name different
-classes, its class is ``mixed``.
+running is not the block's. Inside the winning tier the highest-priority label
+wins; every label that matched is kept (``matched``).
 
-A window is ``attack`` if any of its packets belong to an attack flow,
-``benign`` if it has IP packets and all of them are benign, else
-``unlabeled``.
+A window takes the highest-priority label among its packets, else the default.
 """
 
 from __future__ import annotations
@@ -37,9 +35,8 @@ from typing import Any
 from domain.datasets.addressing import AddressBook
 from domain.datasets.ledger import Ledger
 
-ATTACK, BENIGN, UNLABELED, AMBIGUOUS = "attack", "benign", "unlabeled", "ambiguous"
-LABELS = (ATTACK, BENIGN, UNLABELED, AMBIGUOUS)
-MIXED = "mixed"
+DEFAULT_LABEL = "unlabeled"
+LOW = 1 << 30  # priority of a label missing from the list
 
 PROTOCOLS = {"tcp": 6, "udp": 17, "icmp": 1, "icmp6": 58, "ospf": 89, "igmp": 2}
 
@@ -83,13 +80,16 @@ class LabelSpec:
     """A block's label and how its traffic is recognised."""
 
     block: str
-    label: str  # attack | benign
-    class_name: str = ""
+    label: str
+    priority: int = LOW
     origins: tuple[str, ...] | None = None  # None: the nodes its commands ran on
     # Whether, without explicit origins, the nodes its commands ran on are
     # origins. Not for traffic blocks: their connections say exactly what they
     # sent, and an iperf3 client on the HMI must not claim the HMI's polling.
     procs_are_origins: bool = True
+    # Nodes whose traffic counts while the block runs: hosts it reaches over
+    # ssh, nodes the author named.
+    extra: tuple[str, ...] = ()
     scope: str = "initiated"  # initiated | any
     targets: tuple[str, ...] = ()
     ports: tuple[tuple[int | None, int], ...] = ()  # (protocol, port)
@@ -100,7 +100,7 @@ class LabelSpec:
 class Rule:
     id: str
     label: str
-    class_name: str = ""
+    priority: int = LOW
     from_nodes: tuple[str, ...] | None = None  # None: any
     to_nodes: tuple[str, ...] | None = None
     protocol: int | None = None
@@ -111,16 +111,13 @@ class Rule:
 @dataclass(frozen=True)
 class LabelResult:
     label: str
-    class_name: str = ""
     tier: str = "none"  # exact | declared | node | rule | none
     blocks: tuple[str, ...] = ()
     rule: str | None = None
+    matched: tuple[str, ...] = ()
 
 
-UNLABELED_RESULT = LabelResult(UNLABELED)
-
-
-# ── building specs and rules from a normalized recipe ───────────────────
+# ── building specs and rules from an expanded recipe ────────────────────
 
 
 def _nodes(value: Any) -> tuple[str, ...] | None:
@@ -129,12 +126,18 @@ def _nodes(value: Any) -> tuple[str, ...] | None:
     return tuple(str(v) for v in value)
 
 
-def specs_from_blocks(blocks: Iterable[dict[str, Any]]) -> list[LabelSpec]:
-    """Label specs of a normalized recipe's blocks (those labelled attack or
-    benign). A traffic block declares its flows by itself."""
+def priorities(order: Iterable[str]) -> dict[str, int]:
+    return {name: i for i, name in enumerate(order)}
+
+
+def specs_from_blocks(blocks: Iterable[dict[str, Any]], order: list[str]) -> list[LabelSpec]:
+    """Label specs of an expanded recipe's labelled blocks. A traffic block
+    declares its flows by itself."""
+    rank = priorities(order)
     out = []
     for b in blocks:
-        if b.get("label") not in (ATTACK, BENIGN):
+        label = str(b.get("label") or "").strip()
+        if not label:
             continue
         att = b.get("attribution") or {}
         declared = [
@@ -154,10 +157,11 @@ def specs_from_blocks(blocks: Iterable[dict[str, Any]]) -> list[LabelSpec]:
         out.append(
             LabelSpec(
                 block=str(b["id"]),
-                label=str(b["label"]),
-                class_name=str(b.get("class_name") or ""),
+                label=label,
+                priority=rank.get(label, LOW),
                 origins=_nodes(att.get("origins")),
                 procs_are_origins=b.get("kind") != "traffic",
+                extra=tuple(dict.fromkeys([*(att.get("via") or []), *(att.get("also") or [])])),
                 scope=str(att.get("scope") or "initiated"),
                 targets=tuple(str(t) for t in att.get("targets") or ()),
                 ports=tuple(
@@ -170,12 +174,13 @@ def specs_from_blocks(blocks: Iterable[dict[str, Any]]) -> list[LabelSpec]:
     return out
 
 
-def rules_from(raw: Iterable[dict[str, Any]]) -> list[Rule]:
+def rules_from(raw: Iterable[dict[str, Any]], order: list[str]) -> list[Rule]:
+    rank = priorities(order)
     return [
         Rule(
             id=str(r.get("id") or f"r{i + 1}"),
             label=str(r["label"]),
-            class_name=str(r.get("class_name") or ""),
+            priority=rank.get(str(r["label"]), LOW),
             from_nodes=_nodes(r.get("from_nodes")),
             to_nodes=_nodes(r.get("to_nodes")),
             protocol=proto_number(r.get("protocol")),
@@ -183,7 +188,7 @@ def rules_from(raw: Iterable[dict[str, Any]]) -> list[Rule]:
             either_direction=bool(r.get("either_direction", True)),
         )
         for i, r in enumerate(raw)
-        if r.get("label") in (ATTACK, BENIGN)
+        if str(r.get("label") or "").strip()
     ]
 
 
@@ -211,6 +216,7 @@ class Labeler:
     ledger: Ledger
     book: AddressBook
     rules: list[Rule] = field(default_factory=list)
+    default_label: str = DEFAULT_LABEL
     guard_pre_s: float = 0.5
     guard_post_s: float = 2.0
 
@@ -218,29 +224,32 @@ class Labeler:
         self._spec = {s.block: s for s in self.specs}
         self._windows: dict[str, list[_Window]] = {}
         self._origins: dict[str, list[_Origin]] = {}
+
+        def origin(spec: LabelSpec, node: str, when: _Window) -> None:
+            self._origins.setdefault(node, []).append(_Origin(spec, node, when))
+
         for s in self.specs:
             rec = self.ledger.blocks.get(s.block)
             if rec is None or rec.start is None:
                 continue
             end = rec.end if rec.end is not None else rec.start
-            self._windows[s.block] = [_Window(rec.start, end)]
+            whole = _Window(rec.start, end)
+            self._windows[s.block] = [whole]
             if s.origins is not None:
                 for node in s.origins:
-                    self._origins.setdefault(node, []).append(
-                        _Origin(s, node, _Window(rec.start, end))
-                    )
+                    origin(s, node, whole)
             elif s.procs_are_origins:
                 for p in rec.procs:
                     if p.start is None or not p.node:
                         continue
-                    pend = p.end if p.end is not None else end
-                    self._origins.setdefault(p.node, []).append(
-                        _Origin(s, p.node, _Window(p.start, pend))
-                    )
+                    origin(s, p.node, _Window(p.start, p.end if p.end is not None else end))
+            for node in s.extra:
+                origin(s, node, whole)
         self._conns: dict[tuple[str, int], list[Any]] = {}
         for c in self.ledger.conns:
             if c.block in self._spec:
                 self._conns.setdefault((c.protocol, c.server_port), []).append(c)
+        self._unlabeled = LabelResult(self.default_label)
 
     def _during(self, when: _Window, t: float) -> bool:
         return when.start - self.guard_pre_s <= t <= when.end + self.guard_post_s
@@ -250,13 +259,10 @@ class Labeler:
 
     @staticmethod
     def _decide(tier: str, matches: list[LabelSpec]) -> LabelResult:
-        labels = {m.label for m in matches}
-        blocks = tuple(sorted({m.block for m in matches}))
-        if len(labels) > 1:
-            return LabelResult(AMBIGUOUS, "", tier, blocks)
-        classes = {m.class_name for m in matches}
-        cls = next(iter(classes)) if len(classes) == 1 else MIXED
-        return LabelResult(next(iter(labels)), cls, tier, blocks)
+        ranked = sorted(matches, key=lambda m: (m.priority, m.label))
+        labels = tuple(dict.fromkeys(m.label for m in ranked))
+        blocks = tuple(sorted({m.block for m in ranked}))
+        return LabelResult(ranked[0].label, tier, blocks, None, labels)
 
     # tiers
     def _exact(self, f: FlowView) -> list[LabelSpec]:
@@ -295,12 +301,8 @@ class Labeler:
 
     def _node(self, f: FlowView, src: str | None, dst: str | None) -> list[LabelSpec]:
         out: dict[str, LabelSpec] = {}
-        ends = [(src, dst, f.dst_port)]
         candidates = list(self._origins.get(src or "", ()))
-        for o in self._origins.get(dst or "", ()):
-            if o.spec.scope == "any":
-                candidates.append(o)
-                ends.append((dst, src, f.src_port))
+        candidates += [o for o in self._origins.get(dst or "", ()) if o.spec.scope == "any"]
         for o in candidates:
             if o.spec.block in out or not self._during(o.when, f.first):
                 continue
@@ -342,15 +344,14 @@ class Labeler:
                 return self._decide(tier, matches)
         rule = self._rule(f, src, dst)
         if rule is not None:
-            return LabelResult(rule.label, rule.class_name, "rule", (), rule.id)
-        return UNLABELED_RESULT
+            return LabelResult(rule.label, "rule", (), rule.id, (rule.label,))
+        return self._unlabeled
 
 
-def window_label(counts: dict[str, int]) -> str:
-    """A window's label from its IP packets per flow label."""
-    if counts.get(ATTACK):
-        return ATTACK
-    ip = sum(counts.values())
-    if ip and counts.get(BENIGN, 0) == ip:
-        return BENIGN
-    return UNLABELED
+def window_label(counts: dict[str, int], order: list[str], default: str) -> str:
+    """A window's label: the highest-priority label among its packets, else the default."""
+    rank = priorities(order)
+    present = [name for name, n in counts.items() if n and name != default]
+    if not present:
+        return default
+    return min(present, key=lambda name: (rank.get(name, LOW), name))

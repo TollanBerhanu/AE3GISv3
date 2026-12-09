@@ -14,15 +14,17 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from api.access import owned_topology, readable_job, writable_job, ws_guard
 from api.deps import get_artifacts, get_db, get_runner
-from api.errors import Conflict
+from api.errors import Conflict, Invalid
 from api.live_ws import ClientGone, forward, unless_disconnected
 from api.schemas import (
     DatasetBuildOut,
     DatasetBuildRequest,
+    DatasetRecipe,
     DatasetRecordingOut,
     DatasetRecordingRequest,
 )
@@ -36,6 +38,21 @@ from services.jobs import JobRunner
 from services.live import LiveHub
 
 router = APIRouter(prefix="/api/v1", tags=["datasets"])
+
+
+def stored_recipe_payload(data: dict[str, Any], recipe_id: str) -> dict[str, Any]:
+    """A recipe saved in the topology (by id or name), checked like an inline one."""
+    raw = recording.stored_recipe(data, recipe_id)
+    try:
+        return DatasetRecipe.model_validate(raw).model_dump()
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        where = ".".join(str(p) for p in first.get("loc", ()))
+        raise Invalid(
+            f"The saved recipe {raw.get('name') or recipe_id!r} is not valid: {where}: "
+            f"{first.get('msg')}",
+            code="bad_recipe",
+        ) from None
 
 
 @router.post(
@@ -58,7 +75,10 @@ def start_recording(
     when traffic, scenario or background runs are active, and those are
     refused (``recording_active``) until it ends."""
     topo = topologies.get_or_404(db, topology_id)
-    job = recording.start_recording(db, runner, topo, body.model_dump())
+    req = body.model_dump()
+    if body.recipe is None:
+        req["recipe"] = stored_recipe_payload(topo.data or {}, body.recipe_id)
+    job = recording.start_recording(db, runner, topo, req)
     return store.recording_out(db, job, artifacts)
 
 

@@ -150,13 +150,13 @@ def _flow(src, sport, dst, dport, first, proto=6, last=None):
     return FlowView(src, dst, sport, dport, proto, first, last if last is not None else first + 1)
 
 
+ORDER = ["iec104-control", "recon", "scada-poll", "bulk", "infrastructure"]
 BLOCKS = [
-    # Benign background: iperf3 from the HMI to the historian (exact tier).
+    # Background iperf3 from the HMI to the historian (exact tier).
     {
-        "id": "bg",
+        "id": "bg1-bulk",
         "kind": "traffic",
-        "label": "benign",
-        "class_name": "bulk",
+        "label": "bulk",
         "planned_flows": [
             {
                 "id": "bg-f1",
@@ -169,42 +169,43 @@ BLOCKS = [
         ],
         "attribution": {},
     },
-    # Attacker scans IT and pivots to the historian over ssh (node tier).
-    {"id": "s1", "kind": "steps", "label": "attack", "class_name": "recon", "attribution": {}},
-    # From the historian (driven over ssh), IEC-104 to the PLC (declared tier).
+    # The attacker scans IT and logs in to the historian (node tier).
+    {"id": "step1-recon", "kind": "command", "label": "recon", "attribution": {}},
+    # The attacker drives the historian over ssh: its IEC-104 to the PLC is the
+    # step's (node tier, via the ssh target found in the command).
     {
-        "id": "s4",
+        "id": "step2-iec104-control",
         "kind": "command",
-        "label": "attack",
-        "class_name": "control",
-        "attribution": {
-            "origins": ["attacker"],
-            "flows": [
-                {"from_node": "historian", "to_node": "plc", "protocol": "tcp", "port": 2404}
-            ],
-        },
+        "label": "iec104-control",
+        "attribution": {"via": ["historian"]},
     },
-    # Not labelled by the block: its traffic falls to the rules.
-    {"id": "n", "kind": "command", "label": "none", "attribution": {}},
+    # Not labelled: its traffic falls to the rules.
+    {"id": "step3", "kind": "command", "label": "", "attribution": {}},
 ]
 RULES = [
     {
         "id": "poll",
-        "label": "benign",
-        "class_name": "scada-poll",
+        "label": "scada-poll",
         "from_nodes": ["hmi"],
         "to_nodes": ["plc"],
         "protocol": "tcp",
         "port": 2404,
     },
-    {"id": "infra", "label": "benign", "class_name": "infrastructure", "protocol": "ospf"},
+    {"id": "infra", "label": "infrastructure", "protocol": "ospf"},
 ]
 EVENTS = [
-    {"e": "block", "block": "bg", "state": "start", "t": 100.0},
-    {"e": "proc", "block": "bg", "proc": "bg-f1.c", "node": "hmi", "state": "start", "t": 100.0},
+    {"e": "block", "block": "bg1-bulk", "state": "start", "t": 100.0},
+    {
+        "e": "proc",
+        "block": "bg1-bulk",
+        "proc": "bg-f1.c",
+        "node": "hmi",
+        "state": "start",
+        "t": 100.0,
+    },
     {
         "e": "conn",
-        "block": "bg",
+        "block": "bg1-bulk",
         "flow": "bg-f1",
         "protocol": "tcp",
         "role": "data",
@@ -215,27 +216,49 @@ EVENTS = [
         "server_ip": "10.0.3.20",
         "server_port": 5201,
     },
-    {"e": "block", "block": "s1", "state": "start", "t": 110.0},
-    {"e": "proc", "block": "s1", "proc": "s0", "node": "attacker", "state": "start", "t": 110.0},
-    {"e": "proc", "block": "s1", "proc": "s0", "state": "end", "t": 120.0, "exit": 0},
-    {"e": "block", "block": "s1", "state": "end", "t": 120.0},
-    {"e": "block", "block": "s4", "state": "start", "t": 130.0},
-    {"e": "proc", "block": "s4", "proc": "p0", "node": "attacker", "state": "start", "t": 130.0},
-    {"e": "proc", "block": "s4", "proc": "p0", "state": "end", "t": 140.0, "exit": 0},
-    {"e": "block", "block": "s4", "state": "end", "t": 140.0},
-    {"e": "block", "block": "n", "state": "start", "t": 150.0},
-    {"e": "proc", "block": "n", "proc": "p0", "node": "hA", "state": "start", "t": 150.0},
-    {"e": "block", "block": "n", "state": "end", "t": 151.0},
+    {"e": "block", "block": "step1-recon", "state": "start", "t": 110.0},
+    {
+        "e": "proc",
+        "block": "step1-recon",
+        "proc": "p0",
+        "node": "attacker",
+        "state": "start",
+        "t": 110.0,
+    },
+    {"e": "proc", "block": "step1-recon", "proc": "p0", "state": "end", "t": 120.0, "exit": 0},
+    {"e": "block", "block": "step1-recon", "state": "end", "t": 120.0},
+    {"e": "block", "block": "step2-iec104-control", "state": "start", "t": 130.0},
+    {
+        "e": "proc",
+        "block": "step2-iec104-control",
+        "proc": "p0",
+        "node": "attacker",
+        "state": "start",
+        "t": 130.0,
+    },
+    {
+        "e": "proc",
+        "block": "step2-iec104-control",
+        "proc": "p0",
+        "state": "end",
+        "t": 140.0,
+        "exit": 0,
+    },
+    {"e": "block", "block": "step2-iec104-control", "state": "end", "t": 140.0},
+    {"e": "block", "block": "step3", "state": "start", "t": 150.0},
+    {"e": "proc", "block": "step3", "proc": "p0", "node": "hA", "state": "start", "t": 150.0},
+    {"e": "block", "block": "step3", "state": "end", "t": 151.0},
 ]
 
 
 @pytest.fixture
 def labeler():
     return Labeler(
-        specs=specs_from_blocks(BLOCKS),
+        specs=specs_from_blocks(BLOCKS, ORDER),
         ledger=fold(EVENTS, ended_at=200.0),
         book=BOOK,
-        rules=rules_from(RULES),
+        rules=rules_from(RULES, ORDER),
+        default_label="normal",
     )
 
 
@@ -243,54 +266,49 @@ def test_scenario_b_flows(labeler):
     L = labeler.label  # noqa: N806
     # iperf3 data stream: exact, either side seen first.
     r = L(_flow("10.0.3.30", 41001, "10.0.3.20", 5201, 101))
-    assert (r.label, r.class_name, r.tier, r.blocks) == ("benign", "bulk", "exact", ("bg",))
+    assert (r.label, r.tier, r.blocks) == ("bulk", "exact", ("bg1-bulk",))
     assert L(_flow("10.0.3.20", 5201, "10.0.3.30", 41001, 101)).tier == "exact"
     # Its control connection (port unknown to the ledger here): declared by the block itself.
     assert L(_flow("10.0.3.30", 41000, "10.0.3.20", 5201, 100.2)).tier == "declared"
-    # The attacker's scan of IT, and the ssh pivot: the attacker started them during s1.
+    # The attacker's scan of IT, and its ssh to the historian, during step 1.
     r = L(_flow("10.0.5.10", 50000, "10.0.5.20", 22, 111))
-    assert (r.label, r.class_name, r.tier) == ("attack", "recon", "node")
-    assert L(_flow("10.0.5.10", 0, "10.0.5.99", 0, 119, proto=1)).label == "attack"
-    # historian → PLC IEC-104 during s4: declared.
+    assert (r.label, r.tier, r.matched) == ("recon", "node", ("recon",))
+    assert L(_flow("10.0.5.10", 0, "10.0.5.99", 0, 119, proto=1)).label == "recon"
+    # The historian → PLC IEC-104 during step 2: the historian is the step's ssh target.
     r = L(_flow("10.0.3.20", 40404, "10.0.3.50", 2404, 133))
-    assert (r.label, r.class_name, r.tier, r.blocks) == ("attack", "control", "declared", ("s4",))
+    assert (r.label, r.tier, r.blocks) == ("iec104-control", "node", ("step2-iec104-control",))
     # The HMI polling the PLC: the rule, any time, either direction.
     r = L(_flow("10.0.3.30", 39000, "10.0.3.50", 2404, 135))
-    assert (r.label, r.class_name, r.tier, r.rule) == ("benign", "scada-poll", "rule", "poll")
+    assert (r.label, r.tier, r.rule) == ("scada-poll", "rule", "poll")
     assert L(_flow("10.0.3.50", 2404, "10.0.3.30", 39000, 5)).rule == "poll"
-    assert L(_flow("10.0.3.1", 0, "224.0.0.5", 0, 50, proto=89)).class_name == "infrastructure"
+    assert L(_flow("10.0.3.1", 0, "224.0.0.5", 0, 50, proto=89)).label == "infrastructure"
 
 
 def test_activity_needs_the_flow_to_start_while_the_block_ran(labeler):
     L = labeler.label  # noqa: N806
-    # The historian → PLC before s4 started (and before the guard) is not s4's.
-    assert L(_flow("10.0.3.20", 40404, "10.0.3.50", 2404, 120)).label == "unlabeled"
+    # The historian → PLC before step 2 started (and before the guard) is not its.
+    assert L(_flow("10.0.3.20", 40404, "10.0.3.50", 2404, 120)).label == "normal"
     # Within the guard margins it is.
-    assert L(_flow("10.0.3.20", 40404, "10.0.3.50", 2404, 129.6)).label == "attack"
-    assert L(_flow("10.0.3.20", 40404, "10.0.3.50", 2404, 141.9)).label == "attack"
-    assert L(_flow("10.0.3.20", 40404, "10.0.3.50", 2404, 142.1)).label == "unlabeled"
-    # A flow the attacker started before s1 (a long one, still running) is not recon.
-    assert L(_flow("10.0.5.10", 50000, "10.0.5.20", 22, 100, last=150)).label == "unlabeled"
+    assert L(_flow("10.0.3.20", 40404, "10.0.3.50", 2404, 129.6)).label == "iec104-control"
+    assert L(_flow("10.0.3.20", 40404, "10.0.3.50", 2404, 141.9)).label == "iec104-control"
+    assert L(_flow("10.0.3.20", 40404, "10.0.3.50", 2404, 142.1)).label == "normal"
+    # A flow the attacker started before step 1 (a long one, still running) is not recon.
+    assert L(_flow("10.0.5.10", 50000, "10.0.5.20", 22, 100, last=150)).label == "normal"
 
 
-def test_unlabelled_blocks_and_unknown_traffic_stay_unlabeled(labeler):
+def test_unlabelled_steps_and_unknown_traffic_get_the_default(labeler):
     L = labeler.label  # noqa: N806
-    assert L(_flow("10.0.1.5", 1, "10.0.2.5", 80, 150.5)).label == "unlabeled"
+    assert L(_flow("10.0.1.5", 1, "10.0.2.5", 80, 150.5)).label == "normal"
     r = L(_flow("192.0.2.1", 1, "198.51.100.1", 80, 112))
-    assert (r.label, r.tier) == ("unlabeled", "none")
+    assert (r.label, r.tier, r.matched) == ("normal", "none", ())
 
 
-def test_disagreeing_blocks_make_ambiguous_and_classes_mix():
+def test_the_higher_label_wins_and_every_match_is_kept():
+    order = ["exfil", "backup", "recon"]
     blocks = [
-        {"id": "a", "kind": "command", "label": "attack", "class_name": "exfil", "attribution": {}},
-        {
-            "id": "b",
-            "kind": "command",
-            "label": "benign",
-            "class_name": "backup",
-            "attribution": {},
-        },
-        {"id": "c", "kind": "command", "label": "attack", "class_name": "recon", "attribution": {}},
+        {"id": "a", "kind": "command", "label": "recon", "attribution": {}},
+        {"id": "b", "kind": "command", "label": "backup", "attribution": {}},
+        {"id": "c", "kind": "command", "label": "exfil", "attribution": {"also": ["plc"]}},
     ]
     events = []
     for bid in ("a", "b", "c"):
@@ -306,28 +324,33 @@ def test_disagreeing_blocks_make_ambiguous_and_classes_mix():
             },
             {"e": "block", "block": bid, "state": "end", "t": 20.0},
         ]
-    flow = _flow("10.0.5.20", 1, "10.0.5.10", 80, 12)
-    both = Labeler(specs_from_blocks(blocks), fold(events, ended_at=30), BOOK)
-    r = both.label(flow)
-    assert (r.label, r.tier, r.blocks) == ("ambiguous", "node", ("a", "b", "c"))
-    attacks = Labeler(specs_from_blocks([blocks[0], blocks[2]]), fold(events, ended_at=30), BOOK)
-    r = attacks.label(flow)
-    assert (r.label, r.class_name) == ("attack", "mixed")
+    lab = Labeler(specs_from_blocks(blocks, order), fold(events, ended_at=30), BOOK)
+    r = lab.label(_flow("10.0.5.20", 1, "10.0.5.10", 80, 12))
+    assert (r.label, r.tier, r.blocks, r.matched) == (
+        "exfil",
+        "node",
+        ("a", "b", "c"),
+        ("exfil", "backup", "recon"),
+    )
+    # "also" adds the PLC's traffic to block c only.
+    r = lab.label(_flow("10.0.3.50", 502, "10.0.3.30", 4000, 12))
+    assert (r.label, r.blocks) == ("exfil", ("c",))
+    # A label missing from the order ranks last.
+    late = Labeler(specs_from_blocks(blocks, ["backup"]), fold(events, ended_at=30), BOOK)
+    assert late.label(_flow("10.0.5.20", 1, "10.0.5.10", 80, 12)).label == "backup"
 
 
 def test_targets_ports_and_scope_narrow_the_node_tier():
     block = {
         "id": "x",
         "kind": "command",
-        "label": "attack",
-        "class_name": "scan",
+        "label": "scan",
         "attribution": {"targets": ["plc"], "ports": [{"protocol": "tcp", "port": 2404}]},
     }
     any_scope = {
         "id": "y",
         "kind": "command",
-        "label": "attack",
-        "class_name": "listener",
+        "label": "listener",
         "attribution": {"scope": "any", "origins": ["hmi"]},
     }
     events = [
@@ -337,18 +360,20 @@ def test_targets_ports_and_scope_narrow_the_node_tier():
         {"e": "block", "block": "y", "state": "start", "t": 0.0},
         {"e": "block", "block": "y", "state": "end", "t": 10.0},
     ]
-    lab = Labeler(specs_from_blocks([block, any_scope]), fold(events, ended_at=10), BOOK)
-    assert lab.label(_flow("10.0.3.20", 5, "10.0.3.50", 2404, 1)).label == "attack"
+    lab = Labeler(
+        specs_from_blocks([block, any_scope], ["scan", "listener"]), fold(events, ended_at=10), BOOK
+    )
+    assert lab.label(_flow("10.0.3.20", 5, "10.0.3.50", 2404, 1)).label == "scan"
     assert lab.label(_flow("10.0.3.20", 5, "10.0.3.50", 502, 1)).label == "unlabeled"
     assert lab.label(_flow("10.0.3.20", 5, "10.0.5.10", 2404, 1)).label == "unlabeled"
     # scope "any": a flow *to* the hmi counts too.
-    r = lab.label(_flow("10.0.5.10", 5, "10.0.3.30", 8080, 1))
-    assert (r.label, r.class_name) == ("attack", "listener")
+    assert lab.label(_flow("10.0.5.10", 5, "10.0.3.30", 8080, 1)).label == "listener"
 
 
 def test_window_label():
-    assert window_label({"benign": 10, "attack": 1}) == "attack"
-    assert window_label({"benign": 10}) == "benign"
-    assert window_label({"benign": 10, "unlabeled": 1}) == "unlabeled"
-    assert window_label({}) == "unlabeled"
-    assert window_label({"ambiguous": 2, "benign": 3}) == "unlabeled"
+    order = ["attack", "normal"]
+    assert window_label({"normal": 10, "attack": 1}, order, "unlabeled") == "attack"
+    assert window_label({"normal": 10, "unlabeled": 4}, order, "unlabeled") == "normal"
+    assert window_label({"unlabeled": 3}, order, "unlabeled") == "unlabeled"
+    assert window_label({}, order, "unlabeled") == "unlabeled"
+    assert window_label({"zeta": 1, "normal": 1}, order, "unlabeled") == "normal"

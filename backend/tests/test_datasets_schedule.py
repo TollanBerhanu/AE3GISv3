@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from domain.datasets.recipe import RecipeError, loop_command, normalize
+from domain.datasets.recipe import RecipeError, expand, loop_command, ssh_hosts
 from domain.datasets.schedule import BlockTiming, Timeline, TimelineError, stages, validate
 
 
@@ -82,162 +82,200 @@ def test_validation():
     validate([], 30)  # a baseline: capture only
 
 
-# ── recipe normalization ───────────────────────────────────────────────
+# ── expanding a recipe ─────────────────────────────────────────────────
 
 KNOWN = {"attacker", "historian", "plc", "hmi", "sw"}
 DEPLOYED = KNOWN - {"sw"}
+NAMES = {"attacker": "attacker", "historian": "historian", "plc": "PLC", "hmi": "HMI", "sw": "sw"}
+HOSTS = {"10.0.5.20": "historian", "10.0.3.50": "plc"}
 
 
-def _req(blocks, **extra):
-    return {"name": "Scenario B", "points": [], "blocks": blocks, **extra}
-
-
-def test_normalize_builds_final_commands_and_nodes():
-    out = normalize(
-        _req(
-            [
-                {
-                    "id": "poll",
-                    "kind": "loop",
-                    "node": "hmi",
-                    "command": "poll plc",
-                    "every_s": 2,
-                    "timing": {"run": "until_end"},
-                    "label": "benign",
-                    "class_name": "scada-poll",
-                },
-                {
-                    "id": "s3",
-                    "kind": "steps",
-                    "label": "attack",
-                    "class_name": "recon",
-                    "steps": [
-                        {"node": "historian", "script": "nmap", "args": ["-p", "2404", "a b"]}
-                    ],
-                    "attribution": {
-                        "flows": [
-                            {
-                                "from_node": "historian",
-                                "to_node": "plc",
-                                "protocol": "tcp",
-                                "port": 2404,
-                            }
-                        ]
-                    },
-                },
-            ]
-        ),
+def _expand(recipe, max_blocks=64):
+    return expand(
+        {"name": "Scenario B", **recipe},
         known=KNOWN,
         deployed=DEPLOYED,
-        max_blocks=64,
+        max_blocks=max_blocks,
+        names=NAMES,
+        resolve=HOSTS.get,
     )
-    poll, s3 = out["blocks"]
-    assert (
-        poll["command"] == loop_command("poll plc", 2) == "while :; do ( poll plc ); sleep 2; done"
-    )
-    assert poll["nodes"] == ["hmi"]
-    assert s3["steps"] == [{"index": 0, "node": "historian", "command": "nmap -p 2404 'a b'"}]
-    assert s3["attribution"]["flows"][0]["port"] == 2404
-    assert out["labeling"]["enabled"] is True and out["outputs"]["formats"] == ["csv", "parquet"]
 
 
-@pytest.mark.parametrize(
-    ("block", "code"),
-    [
-        ({"id": "x", "kind": "command", "node": "ghost", "command": "id"}, "unknown_node"),
-        ({"id": "x", "kind": "command", "node": "sw", "command": "id"}, "node_not_deployed"),
-        ({"id": "x", "kind": "command", "node": "plc", "command": "  "}, "empty_command"),
-        ({"id": "x", "kind": "loop", "node": "plc", "command": "id"}, "bad_run"),
-        ({"id": "x", "kind": "wait", "timing": {"run": "for"}}, "bad_timing"),
-        ({"id": "x", "kind": "steps", "steps": []}, "empty_steps"),
-        ({"id": "x", "kind": "traffic", "timing": {"run": "for", "seconds": 5}}, "empty_traffic"),
-        (
-            {"id": "x", "kind": "command", "node": "plc", "command": "id", "label": "evil"},
-            "bad_label",
-        ),
-        (
-            {
-                "id": "x",
-                "kind": "command",
-                "node": "plc",
-                "command": "id",
-                "attribution": {"targets": ["ghost"]},
-            },
-            "unknown_node",
-        ),
+SCENARIO_B = {
+    "capture": [{"id": "c1", "target": {"kind": "node", "node_id": "sw"}, "headers_only": True}],
+    "background": [
+        {
+            "id": "a",
+            "kind": "repeat",
+            "node": "hmi",
+            "command": "c104-poll 10.0.3.50",
+            "every_s": 2,
+            "label": "scada-poll",
+        },
+        {
+            "id": "b",
+            "kind": "traffic",
+            "label": "bulk",
+            "flows": [{"id": "f1", "client": "hmi", "server": "historian"}],
+        },
     ],
-)
-def test_normalize_rejects(block, code):
-    with pytest.raises(RecipeError) as e:
-        normalize(_req([block]), known=KNOWN, deployed=DEPLOYED, max_blocks=64)
-    assert e.value.code == code
+    "steps": [
+        {"id": "s1", "kind": "wait", "seconds": 20},
+        {
+            "id": "s2",
+            "kind": "command",
+            "node": "attacker",
+            "command": "nmap -sn 10.0.5.0/24",
+            "label": "recon",
+        },
+        {
+            "id": "s3",
+            "kind": "command",
+            "node": "attacker",
+            "label": "iec104-control",
+            "command": "sshpass -p pass ssh -o StrictHostKeyChecking=no root@10.0.5.20 'c104 open'",
+            "seconds": 30,
+            "also_from": ["plc"],
+        },
+    ],
+    "labels": [{"name": "iec104-control"}, {"name": "recon"}],
+    "default_label": "normal",
+    "rules": [
+        {
+            "from_nodes": ["hmi"],
+            "to_nodes": ["plc"],
+            "protocol": "tcp",
+            "port": 2404,
+            "label": "scada-poll",
+        }
+    ],
+}
 
 
-def test_normalize_needs_an_end_and_unique_ids():
-    loop = {
-        "id": "p",
-        "kind": "loop",
-        "node": "hmi",
-        "command": "x",
-        "timing": {"run": "until_end"},
-    }
-    with pytest.raises(RecipeError) as e:
-        normalize(_req([loop]), known=KNOWN, deployed=DEPLOYED, max_blocks=64)
-    assert e.value.code == "no_end"
-    normalize(_req([loop], duration_s=60), known=KNOWN, deployed=DEPLOYED, max_blocks=64)
-    with pytest.raises(RecipeError) as e:
-        normalize(_req([loop, loop], duration_s=60), known=KNOWN, deployed=DEPLOYED, max_blocks=64)
-    assert e.value.code == "duplicate_block"
-    with pytest.raises(RecipeError) as e:
-        normalize(_req([loop] * 3, duration_s=60), known=KNOWN, deployed=DEPLOYED, max_blocks=2)
-    assert e.value.code == "too_many_blocks"
+def test_background_runs_from_the_start_and_steps_follow_in_order():
+    out = _expand(SCENARIO_B)
+    blocks = out["blocks"]
+    assert [b["id"] for b in blocks] == [
+        "bg1-scada-poll",
+        "bg2-bulk",
+        "step1",
+        "step2-recon",
+        "step3-iec104-control",
+    ]
+    assert [(b["timing"]["start"], b["timing"]["run"], b["timing"]["seconds"]) for b in blocks] == [
+        ("after", "until_end", None),
+        ("with", "until_end", None),
+        ("after", "for", 20.0),
+        ("after", "done", None),
+        ("after", "for", 30.0),
+    ]
+    # The schedule plays them so: background together, then one step after another.
+    from domain.datasets.recipe import timing_of
 
-
-def test_rules_are_checked_and_unlabelled_blocks_lose_their_class():
-    out = normalize(
-        _req(
-            [
-                {
-                    "id": "w",
-                    "kind": "wait",
-                    "timing": {"run": "for", "seconds": 5},
-                    "class_name": "ignored",
-                }
-            ],
-            labeling={
-                "rules": [
-                    {
-                        "label": "benign",
-                        "class_name": "scada-poll",
-                        "from_nodes": ["hmi"],
-                        "to_nodes": ["plc"],
-                        "protocol": "tcp",
-                        "port": 2404,
-                    }
-                ]
-            },
-        ),
-        known=KNOWN,
-        deployed=DEPLOYED,
-        max_blocks=64,
-    )
-    assert out["blocks"][0]["class_name"] == ""
-    assert out["labeling"]["rules"][0] == {
-        "id": "r1",
-        "label": "benign",
-        "class_name": "scada-poll",
+    assert [[b.id for b in st] for st in stages([timing_of(b) for b in blocks])] == [
+        ["bg1-scada-poll", "bg2-bulk"],
+        ["step1"],
+        ["step2-recon"],
+        ["step3-iec104-control"],
+    ]
+    poll, bulk, wait, scan, ctrl = blocks
+    assert poll["kind"] == "loop" and poll["command"] == loop_command("c104-poll 10.0.3.50", 2)
+    assert poll["name"] == "Every 2 s on HMI: c104-poll 10.0.3.50"
+    assert bulk["kind"] == "traffic" and bulk["name"] == "Traffic HMI → historian"
+    assert wait["name"] == "Wait 20 s" and wait["label"] == ""
+    assert scan["name"] == "attacker: nmap -sn 10.0.5.0/24" and scan["nodes"] == ["attacker"]
+    # The historian is reached over ssh: its traffic is the step's too.
+    assert ctrl["attribution"]["via"] == ["historian"] and ctrl["attribution"]["also"] == ["plc"]
+    assert out["points"] == [
+        {"id": "c1", "target": {"kind": "node", "node_id": "sw"}, "filter": "", "snaplen": 128}
+    ]
+    lab = out["labeling"]
+    # Listed labels first (their order is priority), then the ones only items use.
+    assert lab["labels"] == ["iec104-control", "recon", "scada-poll", "bulk"]
+    assert lab["default_label"] == "normal" and lab["enabled"] is True
+    assert lab["rules"][0] == {
+        "id": "r1-scada-poll",
+        "label": "scada-poll",
         "from_nodes": ["hmi"],
         "to_nodes": ["plc"],
         "protocol": "tcp",
         "port": 2404,
         "either_direction": True,
     }
-    with pytest.raises(RecipeError):
-        normalize(
-            _req(
-                [], duration_s=5, labeling={"rules": [{"label": "benign", "from_nodes": ["ghost"]}]}
-            ),
-            known=KNOWN,
-            deployed=DEPLOYED,
-            max_blocks=64,
-        )
+    assert out["outputs"]["formats"] == ["csv", "parquet"] and out["source"]["name"] == "Scenario B"
+
+
+@pytest.mark.parametrize(
+    ("command", "hosts"),
+    [
+        ("ssh root@10.0.5.20 'id'", ["10.0.5.20"]),
+        ("ssh -p 2222 -i key admin@historian uptime", ["historian"]),
+        ("sshpass -p x ssh -o Foo=bar 10.0.5.20", ["10.0.5.20"]),
+        ("timeout 5 /usr/bin/ssh -l root 10.0.5.20 ls; ssh plc", ["10.0.5.20", "plc"]),
+        ("nmap -sn 10.0.5.0/24", []),
+        ("echo 'ssh", []),
+    ],
+)
+def test_ssh_hosts(command, hosts):
+    assert ssh_hosts(command) == hosts
+
+
+@pytest.mark.parametrize(
+    ("recipe", "code"),
+    [
+        (
+            {"steps": [{"id": "x", "kind": "command", "node": "ghost", "command": "id"}]},
+            "unknown_node",
+        ),
+        (
+            {"steps": [{"id": "x", "kind": "command", "node": "sw", "command": "id"}]},
+            "node_not_deployed",
+        ),
+        (
+            {"steps": [{"id": "x", "kind": "command", "node": "plc", "command": " "}]},
+            "empty_command",
+        ),
+        ({"steps": [{"id": "x", "kind": "command", "node": "", "command": "id"}]}, "unknown_node"),
+        ({"steps": [{"id": "x", "kind": "wait"}]}, "bad_timing"),
+        (
+            {"background": [{"id": "x", "kind": "traffic"}], "options": {"duration_s": 9}},
+            "empty_traffic",
+        ),
+        (
+            {"background": [{"id": "x", "kind": "repeat", "node": "hmi", "command": "poll"}]},
+            "no_end",
+        ),
+        (
+            {
+                "steps": [
+                    {
+                        "id": "x",
+                        "kind": "command",
+                        "node": "plc",
+                        "command": "id",
+                        "also_from": ["ghost"],
+                    }
+                ]
+            },
+            "unknown_node",
+        ),
+        (
+            {"options": {"duration_s": 5}, "rules": [{"label": "x", "from_nodes": ["ghost"]}]},
+            "unknown_node",
+        ),
+    ],
+)
+def test_expand_rejects(recipe, code):
+    with pytest.raises(RecipeError) as e:
+        _expand(recipe)
+    assert e.value.code == code
+
+
+def test_a_capture_only_recording_needs_a_duration_and_activity_is_capped():
+    out = _expand({"options": {"duration_s": 60}})
+    assert out["blocks"] == [] and out["duration_s"] == 60
+    many = {"steps": [{"id": f"s{i}", "kind": "wait", "seconds": 1} for i in range(3)]}
+    with pytest.raises(RecipeError) as e:
+        _expand(many, max_blocks=2)
+    assert e.value.code == "too_many_blocks"
+    assert _expand({**many, "labeled": False})["labeling"]["enabled"] is False
