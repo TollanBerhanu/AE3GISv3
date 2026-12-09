@@ -56,15 +56,21 @@ async def select_nodes(ctx: ToolContext, args: SelectIn) -> ToolResult:
 
 
 class ViewIn(TopologyArg):
-    view: Literal["terminal", "capture", "traffic", "monitor", "scenario"]
+    view: Literal[
+        "terminal", "capture", "traffic", "monitor", "scenario", "datasets", "dataset_recording"
+    ]
     node: str = Field(default="", description="terminal: the device to open a shell on.")
-    job_id: str = Field(default="", description="capture / traffic / monitor: the run to show.")
+    job_id: str = Field(
+        default="", description="capture / traffic / monitor / dataset_recording: the run to show."
+    )
+    recipe_id: str = Field(default="", description="datasets: the recipe to open.")
 
 
 @tool(
     "open_view",
-    "Open a panel in the user's dock: a terminal on a device, or the live view of a capture, "
-    "traffic run, monitor or the scenario runner.",
+    "Open a panel for the user: a terminal on a device, the live view of a capture, traffic "
+    "run, monitor, the scenario runner or a dataset recording, or the Datasets panel (at a "
+    "recipe).",
     ViewIn,
     tier="tutor",
     surface="app",
@@ -76,6 +82,8 @@ async def open_view(ctx: ToolContext, args: ViewIn) -> ToolResult:
         action["node"] = args.node
     if args.job_id:
         action["job_id"] = args.job_id
+    if args.recipe_id:
+        action["recipe_id"] = args.recipe_id
     return ToolResult(f"Opened the {args.view} view.", ui=[action])
 
 

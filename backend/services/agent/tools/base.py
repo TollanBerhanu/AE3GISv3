@@ -240,6 +240,7 @@ def load_all() -> None:
         return
     from services.agent.tools import (  # noqa: F401
         admin,
+        datasets,
         lab,
         observe,
         teaching,
