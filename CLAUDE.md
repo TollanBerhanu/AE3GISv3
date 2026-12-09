@@ -74,9 +74,11 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   agent's typed edit operations, mirroring the editor's store actions; all or
   nothing; `$N` names what op N made), `agent_views.py` (bounded text views a
   tool hands a model: an outline with ids in `[brackets]`, job/runtime digests),
-  `datasets/` (a recording's stage timeline, recipe checks, IP → node
-  addressing, the activity ledger, labels by tier exact → declared → node →
-  rule → unlabeled, a lean packet parse, window/count feature plugins with
+  `datasets/` (`recipe.expand`: the simple recipe (background + steps, custom
+  labels, ssh-reached hosts) → staged blocks; a recording's stage timeline, IP →
+  node addressing, the activity ledger, labels by tier exact → declared → node →
+  rule → the default label, the label higher in the recipe's list winning within
+  a tier, a lean packet parse, window/count feature plugins with
   documented columns, NFStream column docs, manifest + README).
 - `services/` — orchestration: `accounts` (the admin from the environment,
   staff accounts, classes and student sign-up with a class's join code,
@@ -109,7 +111,8 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   output tail on the job; each starts as `env AE3GIS_BG=<job> sh -lc …` so the shell
   itself is marked and leftovers are found and killed (`marked`: by value or
   prefix); stopped in parallel; a tutorial's background traffic),
-  `datasets/` (ARCHITECTURE §5.7b: `recording` plays a recipe sent inline:
+  `datasets/` (ARCHITECTURE §5.7b: `recording` plays a recipe sent inline, or a
+  stored one by id (`stored_recipe`, the agent's way):
   capture points as `capture.CaptureSession`s started together, blocks in
   stages (`blocks`: marked commands, loops, steps, iperf3 through its own
   driver, waits), the activity ledger; the lab is the recording's
@@ -156,7 +159,8 @@ per-deploy registry lookup costs ~15 s per `ae3gis.local/…` image on Docker's
 containerd image store, and the deploy's `images` step has already ensured them.
 
 ### The agent (`services/agent/`, ARCHITECTURE §5.11)
-One curated tool layer, two transports. `tools/` (~30 tools: an async handler
+One curated tool layer, two transports. `tools/` (~35 tools, datasets'
+draft/record/report among them: an async handler
 over a pydantic input, a `tier` tutor|full|admin, a `risk` read|write|risky, a
 `surface` all|app) calls the services and the plain checks in `api/access.py`,
 never its own permission logic; `tools_for(identity, mode)` is the caller's
@@ -440,12 +444,13 @@ tables record every long operation.
   never kept in the browser). Benchmarks
   have no UI on main: run and read them headless (`./bench.sh`).
   Datasets: `features/datasets` (ARCHITECTURE §6.8; staff): recipes in
-  `topology.datasets` (undoable, `editDatasetRecipe`) as numbered notebook
-  sections (capture points, activity blocks with timing + label + "traffic it
-  causes", label rules, recording & outputs, its recordings), a timeline that
-  plays the recipe as the backend will (`model.estimateTimeline`), a record bar
-  with the preflight; `RecordingView` (dock) follows a recording, then its build
-  (label breakdowns, files, streamed download, Rebuild).
+  `topology.datasets`, stored as the API's `DatasetRecipe` (undoable,
+  `editDatasetRecipe`), as three cards (`cards/`: Record at · What happens (runs
+  the whole time + steps in order) · Labels (ordered custom labels, the default
+  label, sentence rules)), `LabelPicker` creating labels inline, a footer with
+  the preflight, Options and Record; `RecordingView` (dock) follows a recording,
+  then its build (label breakdowns in the recipe's colours, files, streamed
+  download, Rebuild).
   Agent: `features/agent` (ARCHITECTURE §6.7): `AgentFrame` (in `RequireAuth`)
   puts the panel right of every page (⌘J, top bars, ⌘K); `stream.ts` follows a
   run's WebSocket outside React; `uiActions.ts` carries out its browser actions.

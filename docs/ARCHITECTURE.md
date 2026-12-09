@@ -706,11 +706,27 @@ new backend capability is `engine.exec_stream` (see §5.7 intro).
 ### 5.7b Datasets: recordings, the activity ledger, builds
 
 Researchers record **labelled datasets** from a lab: pcaps, bidirectional flow
-records and time-window features, each row labelled attack, benign or
-unlabeled, with a class. The recipe (where to capture, what runs when, how
-traffic is labelled, what to build) is frontend-owned like a tutorial
-(`topology.datasets`) and sent inline; the backend never reads it from the
-topology.
+records and time-window features, each row carrying one of the recipe's own
+**labels** (custom names, e.g. `scada-poll`, `recon`, `iec104-control`) or the
+recipe's default label (`unlabeled`) for what nothing explains. A recipe is
+stored in `topology.datasets` exactly as the API's `DatasetRecipe`
+(`api/schemas.py`, snake_case, the frontend types generated from it): where to
+record (`capture`), what **runs the whole time** (`background`: repeat a
+command every N s, keep one running, or iperf3 traffic), the **steps, in
+order** (a command on a device, or a wait), the ordered `labels` (priority),
+the `default_label`, `rules` for traffic nothing scripted, and `options`. The
+browser sends it inline; the agent records a stored one by id or name
+(`recording.stored_recipe`).
+
+`domain/datasets/recipe.expand` turns that simple shape into the internal
+blocks the recording plays: background items start together at the
+beginning and run until the end (the first *after*, the rest *with*), steps
+follow one after another (*after*; a command until done, or for its
+`seconds`; a wait for its seconds). A recipe with no steps needs
+`options.duration_s` (`no_end`). A step's command that drives another host
+with `ssh`/`sshpass … ssh [user@]host` (resolved through the address book by
+IP or node name) also labels that host's traffic while it runs
+(`attribution.via`), and `also_from` names more devices by hand.
 
 ```
 recipe ──POST──► recording job ──► pcaps + ledger.ndjson ──► build job (child process) ──► bundle
@@ -753,13 +769,16 @@ recipe ──POST──► recording job ──► pcaps + ledger.ndjson ──�
   when it finishes. At most `dataset_max_concurrent_builds` at once.
 - **Labels** (`domain/datasets/labels.py`): a flow takes the label of the
   activity that caused it, found in tiers, most specific first: *exact* (a
-  connection a traffic block made), *declared* (a flow a block declared, e.g.
-  historian → plc tcp/2404 for a command driven over ssh), *node* (started by
-  one of the block's origin nodes while it ran, ± the guard margins), then the
-  recipe's *rules* (ambient traffic: HMI polling, routing), else `unlabeled`.
-  Disagreement inside the winning tier is `ambiguous`. Activity tiers need the
-  flow to *start* during the block. A traffic block claims only its own
+  connection a traffic item made), *declared* (the devices a step reaches over
+  ssh, or its `also_from`), *node* (started by the step's own device while it
+  ran, ± the guard margins), then the recipe's *rules*, else the default
+  label. Inside the winning tier the label higher in the recipe's list wins;
+  every label that matched is kept in `labels_matched`. Activity tiers need
+  the flow to *start* during the activity. A traffic item claims only its own
   connections (an iperf3 client on the HMI must not take the HMI's polling).
+  A window or count row takes the highest-priority label among its packets
+  (else the default), lists every label present (`labels`) and counts packets
+  per label (`pkts_<label>`).
 - **Features** (`domain/datasets/features.py`, plugins with documented
   columns): window features per capture point and window, count features per
   window and node; each packet carries its flow's label. NFStream's columns are
@@ -959,6 +978,15 @@ browser sidebar ──REST + WS /api/v1/agent──▶ services/agent/runner.py 
   and raw endpoint payloads (pcaps, samples) are too big to read. Results go
   through `domain/agent_views.py` (an outline with every id in `[brackets]`,
   digests of jobs, runtime, packets; ~8 KB per result).
+- **Datasets** (`tools/datasets.py`, tier `full`): `list_datasets` (recipes and
+  recent recordings), `draft_dataset` (create or replace a recipe in the
+  `DatasetRecipe` shape: ids filled in, devices checked through `expand`,
+  saved with the topology's version, then shown in the Datasets panel),
+  `record_dataset` (a stored recipe by id or name, through
+  `recording.start_recording`; its view opens in the dock) and `get_dataset`
+  (status, activities, the latest build's label counts, files and download
+  URL). All `write` or `read`, so no approval; stopping is `stop_run`.
+  `agent_docs/datasets.md` teaches the shape through `read_docs`.
 - **Editing** is `domain/topology_edit.py`: typed operations (`add_subnet`,
   `add_device`, `connect`, `update`, `remove`, tutorial and scenario ops) applied
   to the opaque dict, all or nothing, mirroring the editor's store actions
@@ -1253,20 +1281,39 @@ opening it never remounts the page; ⌘J, the top bars and ⌘K toggle it.
 `features/datasets` (staff: `useCan('generateDatasets')`; More → Datasets… or
 ⌘K). It shares the right column with Tutorials (one at a time; the panel id
 stays `tutorials` so saved sizes survive) and opens the live lab view like
-them. A recipe is a notebook of numbered sections: capture points, activity
-(cells per block with timing, a label picker and "traffic it causes"), labels
-(rules, a preset for lab infrastructure, guard margins), recording & outputs,
-and the recordings made from it. A timeline at the top shows the plan as the
-backend will play it (`model.estimateTimeline`, the same stage rules); the
-record bar at the foot lists what blocks recording (unsaved, undeployed,
-problems in the recipe, something else driving the lab) and warns about open
-terminals. Recipe edits are undoable topology edits (`editDatasetRecipe`,
-behind the agent's editor lock); the session slice holds the open tabs.
+them. A recipe is a name and notes, then three cards (`cards/`):
+
+- **Record at**: capture points as chips; "Add" searches links and devices;
+  each chip holds its filter and "headers only".
+- **What happens**: "Runs the whole time" rows (repeat / keep running /
+  traffic) and numbered "Steps, in order" (a command or a wait, or a scenario
+  phase's commands copied in). A row is one line (device, `$ command`, label)
+  until opened. A strip above the steps shows them end to end in label
+  colours (`model.estimate`; an unfinished command is a 5 s guess). With no
+  steps, "Record for N min" shows under the card.
+- **Labels**: the ordered list (rename, move, remove; colour by place from
+  `--chart-N`, the default label muted), the default label, and rules
+  ("Traffic between [devices] and [devices] is [label]", protocol and port
+  behind a link; the "Lab infrastructure" preset).
+
+Every activity and rule picks its label in `LabelPicker` (a combobox that
+creates a label as you type). The footer lists what blocks recording (unsaved,
+undeployed, problems in the recipe, something else driving the lab), holds
+the Options popover (warm-up and tail, duration, tables, window size,
+formats, flow settings) and Record. Recipe edits are undoable topology edits
+(`editDatasetRecipe`, behind the agent's editor lock); the session slice holds
+the open tabs.
 
 The recording runs in a dock tab (`RecordingView`, kind `dataset`): a live
-timeline with a playhead, packets per capture point, each block's state and
-output, then the build: its progress, label breakdowns, files, and the
+timeline with a playhead (`model.planBlocks` mirrors the backend's stages),
+packets per capture point, each activity's state and output, then the build:
+its progress, label breakdowns in the recipe's colours, files, and the
 download (a plain link with `?token=`, streamed by the server, never a blob).
+A rebuild can turn labels off, take the labels and rules as recorded or as
+the recipe is now, and change the tables.
+
+The agent drafts and records recipes too (§5.11): `draft_dataset` saves one
+and opens it here, `record_dataset` opens its recording in the dock.
 
 ## 7. From topology to running containers
 
