@@ -2759,38 +2759,12 @@ export interface components {
             topology: components["schemas"]["TopologyRecord"];
         };
         /**
-         * DatasetAttribution
-         * @description Which flows are the block's: started by its origin nodes (default: the
-         *     nodes its commands run on) while it runs, narrowed to targets/ports, plus
-         *     declared flows.
+         * DatasetBackground
+         * @description Something that runs the whole recording: a command repeated every
+         *     ``every_s`` (``repeat``), a command kept running (``run``), or iperf3
+         *     ``traffic``. Its traffic gets ``label`` (empty: none).
          */
-        DatasetAttribution: {
-            /** Flows */
-            flows?: components["schemas"]["DatasetDeclaredFlow"][];
-            /** Origins */
-            origins?: string[] | null;
-            /** Ports */
-            ports?: components["schemas"]["DatasetPortMatch"][];
-            /**
-             * Scope
-             * @default initiated
-             * @enum {string}
-             */
-            scope: "initiated" | "any";
-            /** Targets */
-            targets?: string[];
-        };
-        /**
-         * DatasetBlock
-         * @description One activity of a recording, with the label its traffic gets.
-         */
-        DatasetBlock: {
-            attribution?: components["schemas"]["DatasetAttribution"];
-            /**
-             * Class Name
-             * @default
-             */
-            class_name: string;
+        DatasetBackground: {
             /**
              * Command
              * @default
@@ -2798,44 +2772,31 @@ export interface components {
             command: string;
             /**
              * Every S
-             * @default 1
+             * @default 2
              */
             every_s: number;
             /** Flows */
             flows?: components["schemas"]["Iperf3Flow"][];
-            /** Id */
+            /**
+             * Id
+             * @default
+             */
             id: string;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "command" | "loop" | "steps" | "traffic" | "wait";
+            kind: "repeat" | "run" | "traffic";
             /**
              * Label
-             * @default none
-             * @enum {string}
-             */
-            label: "attack" | "benign" | "none";
-            /**
-             * Name
              * @default
              */
-            name: string;
+            label: string;
             /**
              * Node
              * @default
              */
             node: string;
-            /** Patterns */
-            patterns?: components["schemas"]["TrafficPattern"][];
-            /**
-             * Phase Name
-             * @default
-             */
-            phase_name: string;
-            /** Steps */
-            steps?: components["schemas"]["DatasetStep"][];
-            timing?: components["schemas"]["DatasetTiming"];
         };
         /** DatasetBuildOut */
         DatasetBuildOut: {
@@ -2875,30 +2836,41 @@ export interface components {
         };
         /**
          * DatasetBuildRequest
-         * @description Rebuild a recording; what is left out comes from the recording's recipe.
+         * @description Rebuild a recording; what is left out comes from its recipe.
          */
         DatasetBuildRequest: {
-            labeling?: components["schemas"]["DatasetLabeling"] | null;
-            outputs?: components["schemas"]["DatasetOutputs"] | null;
+            /** Default Label */
+            default_label?: string | null;
+            /** Labeled */
+            labeled?: boolean | null;
+            /** Labels */
+            labels?: components["schemas"]["DatasetLabel"][] | null;
+            options?: components["schemas"]["DatasetOptions"] | null;
+            /** Rules */
+            rules?: components["schemas"]["DatasetRule"][] | null;
         };
         /**
-         * DatasetDeclaredFlow
-         * @description Traffic a block causes beyond its own nodes (e.g. historian → plc tcp/2404
-         *     for a command run on the historian over ssh).
+         * DatasetCapture
+         * @description Where a recording captures: a link, a node interface, or a whole node.
          */
-        DatasetDeclaredFlow: {
-            /** From Node */
-            from_node: string;
-            /** Port */
-            port?: number | null;
+        DatasetCapture: {
             /**
-             * Protocol
-             * @default any
-             * @enum {string}
+             * Filter
+             * @default
              */
-            protocol: "tcp" | "udp" | "icmp" | "any";
-            /** To Node */
-            to_node: string;
+            filter: string;
+            /**
+             * Headers Only
+             * @default false
+             */
+            headers_only: boolean;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /** Target */
+            target: components["schemas"]["LinkTarget"] | components["schemas"]["InterfaceTarget"] | components["schemas"]["NodeTarget"];
         };
         /** DatasetFileOut */
         DatasetFileOut: {
@@ -2916,13 +2888,32 @@ export interface components {
             /** Url */
             url: string;
         };
-        /** DatasetFlowOptions */
-        DatasetFlowOptions: {
+        /** DatasetLabel */
+        DatasetLabel: {
             /**
-             * Active Timeout S
-             * @default 1800
+             * Color
+             * @default
              */
-            active_timeout_s: number;
+            color: string;
+            /** Name */
+            name: string;
+        };
+        /** DatasetOptions */
+        DatasetOptions: {
+            /**
+             * Counts
+             * @default true
+             */
+            counts: boolean;
+            /** Duration S */
+            duration_s?: number | null;
+            /**
+             * Flows
+             * @default true
+             */
+            flows: boolean;
+            /** Formats */
+            formats?: ("csv" | "parquet")[];
             /**
              * Idle Timeout S
              * @default 120
@@ -2934,46 +2925,15 @@ export interface components {
              */
             splt: number;
             /**
-             * Statistical
-             * @default true
+             * Tail S
+             * @default 3
              */
-            statistical: boolean;
-        };
-        /** DatasetLabeling */
-        DatasetLabeling: {
+            tail_s: number;
             /**
-             * Enabled
-             * @default true
+             * Warmup S
+             * @default 3
              */
-            enabled: boolean;
-            /**
-             * Guard Post S
-             * @default 2
-             */
-            guard_post_s: number;
-            /**
-             * Guard Pre S
-             * @default 0.5
-             */
-            guard_pre_s: number;
-            /** Rules */
-            rules?: components["schemas"]["DatasetRule"][];
-        };
-        /** DatasetOutputs */
-        DatasetOutputs: {
-            /**
-             * Counts
-             * @default true
-             */
-            counts: boolean;
-            flow_options?: components["schemas"]["DatasetFlowOptions"];
-            /**
-             * Flows
-             * @default true
-             */
-            flows: boolean;
-            /** Formats */
-            formats?: ("csv" | "parquet")[];
+            warmup_s: number;
             /**
              * Window S
              * @default 1
@@ -2986,35 +2946,46 @@ export interface components {
             windows: boolean;
         };
         /**
-         * DatasetPoint
-         * @description Where a recording captures: a link, a node interface, or a whole node.
+         * DatasetRecipe
+         * @description A dataset recipe, as the editor stores it in ``topology.datasets``:
+         *     where to capture, what runs the whole time, the steps in order, the labels
+         *     (in priority order: higher wins), what anything else is called, and rules
+         *     for traffic no step starts.
          */
-        DatasetPoint: {
+        DatasetRecipe: {
+            /** Background */
+            background?: components["schemas"]["DatasetBackground"][];
+            /** Capture */
+            capture?: components["schemas"]["DatasetCapture"][];
             /**
-             * Filter
+             * Default Label
+             * @default unlabeled
+             */
+            default_label: string;
+            /**
+             * Id
              * @default
              */
-            filter: string;
-            /** Id */
             id: string;
             /**
-             * Snaplen
-             * @default 0
+             * Labeled
+             * @default true
              */
-            snaplen: number;
-            /** Target */
-            target: components["schemas"]["LinkTarget"] | components["schemas"]["InterfaceTarget"] | components["schemas"]["NodeTarget"];
-        };
-        /** DatasetPortMatch */
-        DatasetPortMatch: {
-            /** Port */
-            port: number;
+            labeled: boolean;
+            /** Labels */
+            labels?: components["schemas"]["DatasetLabel"][];
+            /** Name */
+            name: string;
             /**
-             * Protocol
-             * @default any
-             * @enum {string}
+             * Notes
+             * @default
              */
-            protocol: "tcp" | "udp" | "any";
+            notes: string;
+            options?: components["schemas"]["DatasetOptions"];
+            /** Rules */
+            rules?: components["schemas"]["DatasetRule"][];
+            /** Steps */
+            steps?: components["schemas"]["DatasetStep"][];
         };
         /** DatasetRecordingOut */
         DatasetRecordingOut: {
@@ -3069,59 +3040,29 @@ export interface components {
             /** Ws Path */
             ws_path: string;
         };
-        /** DatasetRecordingRequest */
+        /**
+         * DatasetRecordingRequest
+         * @description Record a recipe: sent inline, or one stored in the topology (by id).
+         */
         DatasetRecordingRequest: {
             /**
              * Auto Build
              * @default true
              */
             auto_build: boolean;
-            /** Blocks */
-            blocks?: components["schemas"]["DatasetBlock"][];
-            /** Duration S */
-            duration_s?: number | null;
-            labeling?: components["schemas"]["DatasetLabeling"];
-            /** Name */
-            name: string;
-            /**
-             * Notes
-             * @default
-             */
-            notes: string;
-            outputs?: components["schemas"]["DatasetOutputs"];
-            /** Points */
-            points: components["schemas"]["DatasetPoint"][];
+            recipe?: components["schemas"]["DatasetRecipe"] | null;
             /**
              * Recipe Id
              * @default
              */
             recipe_id: string;
-            /**
-             * Tail S
-             * @default 3
-             */
-            tail_s: number;
-            /**
-             * Warmup S
-             * @default 3
-             */
-            warmup_s: number;
         };
         /**
          * DatasetRule
-         * @description A label for traffic no block starts (an HMI polling its PLC, routing).
+         * @description Traffic between ``from_nodes`` and ``to_nodes`` (either way; null: any
+         *     node), optionally one protocol/port, is ``label`` (for what no step starts).
          */
         DatasetRule: {
-            /**
-             * Class Name
-             * @default
-             */
-            class_name: string;
-            /**
-             * Either Direction
-             * @default true
-             */
-            either_direction: boolean;
             /** From Nodes */
             from_nodes?: string[] | null;
             /**
@@ -3129,11 +3070,8 @@ export interface components {
              * @default
              */
             id: string;
-            /**
-             * Label
-             * @enum {string}
-             */
-            label: "attack" | "benign";
+            /** Label */
+            label: string;
             /** Port */
             port?: number | null;
             /**
@@ -3144,41 +3082,43 @@ export interface components {
             /** To Nodes */
             to_nodes?: string[] | null;
         };
-        /** DatasetStep */
-        DatasetStep: {
-            /** Args */
-            args?: string[];
-            /** Node */
-            node: string;
-            /** Script */
-            script: string;
-        };
         /**
-         * DatasetTiming
-         * @description When a block runs: after the previous stage, or with the previous block
-         *     (same stage), ``offset_s`` after the stage began; until its command is
-         *     done, ``for`` ``seconds``, or until the recording ends.
+         * DatasetStep
+         * @description One step of the script: a command on a node (until it finishes, or at
+         *     most ``seconds``), or a ``wait`` of ``seconds``. Its traffic gets ``label``:
+         *     what its node starts while it runs, what a host it reaches over ssh starts,
+         *     and what the nodes in ``also_from`` start.
          */
-        DatasetTiming: {
+        DatasetStep: {
+            /** Also From */
+            also_from?: string[];
             /**
-             * Offset S
-             * @default 0
+             * Command
+             * @default
              */
-            offset_s: number;
+            command: string;
             /**
-             * Run
-             * @default done
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Kind
              * @enum {string}
              */
-            run: "done" | "for" | "until_end";
+            kind: "command" | "wait";
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
+             * Node
+             * @default
+             */
+            node: string;
             /** Seconds */
             seconds?: number | null;
-            /**
-             * Start
-             * @default after
-             * @enum {string}
-             */
-            start: "after" | "with";
         };
         /**
          * DeployedInterfacesOut

@@ -675,9 +675,10 @@ export const createTopologySlice: SliceCreator<TopologySlice> = (set, get) => ({
     const copy = JSON.parse(JSON.stringify(source)) as DatasetRecipe;
     copy.id = generateId('dataset');
     copy.name = `${source.name} (copy)`;
-    copy.points = copy.points.map((p) => ({ ...p, id: generateId('pt') }));
-    copy.blocks = copy.blocks.map((b) => ({ ...b, id: generateId('blk') }));
-    copy.labeling.rules = copy.labeling.rules.map((r) => ({ ...r, id: generateId('rule') }));
+    copy.capture = (copy.capture ?? []).map((c) => ({ ...c, id: generateId('pt') }));
+    copy.background = (copy.background ?? []).map((b) => ({ ...b, id: generateId('bg') }));
+    copy.steps = (copy.steps ?? []).map((st) => ({ ...st, id: generateId('step') }));
+    copy.rules = (copy.rules ?? []).map((r) => ({ ...r, id: generateId('rule') }));
     set((s) => {
       const list = (s.topology as TopologyData).datasets ?? [];
       list.splice(list.findIndex((r) => r.id === recipeId) + 1, 0, copy);

@@ -1,13 +1,14 @@
 import { cn } from '@/lib/cn';
-import { formatDuration, type TimelineBar } from './model';
-import { LABEL_BAR } from './view';
+import { formatDuration, labelColor, type TimelineBar } from './model';
 
-/** The recipe's activity on a time axis: one lane per block, coloured by its
- *  label. Before a recording the bars are planned ("until done" ones are a
+/** A recording's activity on a time axis: one lane per block, coloured by its
+ *  label. Before a block starts its bar is planned ("until done" ones are a
  *  guess and hatched; "until the end" ones fade out); during and after one
  *  they are what happened, with a playhead. */
-export function TimelinePreview({ bars, total, playhead, className, emptyText = 'Add blocks to see the timeline' }: {
+export function TimelinePreview({ bars, total, order, defaultLabel, playhead, className, emptyText = 'Nothing scheduled' }: {
   bars: TimelineBar[];
+  order: readonly string[];
+  defaultLabel?: string;
   total: number;
   playhead?: number | null;
   className?: string;
@@ -29,9 +30,10 @@ export function TimelinePreview({ bars, total, playhead, className, emptyText = 
               <span className="w-24 shrink-0 truncate text-2xs text-fg-muted">{b.name}</span>
               <div className="relative h-3 min-w-0 flex-1 rounded-sm bg-surface">
                 <div
-                  className={cn('absolute inset-y-0 rounded-sm', LABEL_BAR[b.label], b.estimated && 'opacity-60')}
+                  className={cn('absolute inset-y-0 rounded-sm', b.estimated && 'opacity-60')}
                   style={{
                     left: pct(b.start),
+                    background: b.label ? labelColor(order, b.label, defaultLabel) : 'var(--border-strong)',
                     width: width > 0 ? `max(3px, calc(${pct(width)}))` : '3px',
                     backgroundImage: b.estimated
                       ? 'repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--surface) 45%, transparent) 4px 7px)'

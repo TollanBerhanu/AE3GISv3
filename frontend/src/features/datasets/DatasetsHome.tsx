@@ -3,7 +3,7 @@ import { useAppStore } from '@/store';
 import type { DatasetRecipe } from '@/types/topology';
 import { Button, EmptyState, Spinner } from '@/ui';
 import { createRecipe } from './actions';
-import { estimateTimeline, formatDuration } from './model';
+import { complete, estimate, formatDuration, labelOrder } from './model';
 import { RecordingRow } from './RecipeRecordings';
 import { useRecordings } from './useRecordings';
 
@@ -17,7 +17,7 @@ export function DatasetsHome({ recipes }: { recipes: DatasetRecipe[] }) {
         className="flex-1"
         icon={<Database />}
         title="Record a labelled dataset"
-        description="Choose where packets are captured, script what happens (attacks, normal traffic) and label each step. Record, and get pcaps, labelled flows and window features, ready for an IDS or a model."
+        description="Pick where to record, say what happens (what runs the whole time, then steps in order) and name each one's label. Record, and get pcaps, labelled flows and window features, ready for an IDS or a model. The agent can draft one for you too."
         action={<Button size="sm" variant="primary" onClick={() => createRecipe()}><Plus /> New dataset</Button>}
       />
     );
@@ -31,15 +31,17 @@ export function DatasetsHome({ recipes }: { recipes: DatasetRecipe[] }) {
         </div>
         {recipes.length ? (
           <ul className="divide-y divide-border rounded-md border border-border bg-surface">
-            {recipes.map((r) => {
-              const est = estimateTimeline(r);
+            {recipes.map((stored) => {
+              const r = complete(stored);
+              const labels = labelOrder(r);
               const runs = recordings?.filter((x) => x.recipe_id === r.id).length ?? 0;
               return (
                 <li key={r.id}>
                   <button type="button" onClick={() => st().openRecipe(r.id)} className="flex w-full flex-col gap-0.5 px-2.5 py-2 text-left outline-none hover:bg-hover focus-visible:bg-hover">
                     <span className="truncate text-xs font-medium text-fg">{r.name}</span>
                     <span className="truncate text-2xs text-fg-muted">
-                      {r.points.length} capture point{r.points.length === 1 ? '' : 's'} · {r.blocks.length} block{r.blocks.length === 1 ? '' : 's'} · ~{formatDuration(est.total)}
+                      {r.steps.length} step{r.steps.length === 1 ? '' : 's'}{r.background.length ? ` + ${r.background.length} throughout` : ''} · ~{formatDuration(estimate(r).total)}
+                      {labels.length ? ` · ${labels.slice(0, 3).join(', ')}${labels.length > 3 ? '…' : ''}` : ''}
                       {runs ? ` · ${runs} recording${runs === 1 ? '' : 's'}` : ''}
                     </span>
                   </button>

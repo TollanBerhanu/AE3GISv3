@@ -4,9 +4,9 @@ import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { datasetTabId } from '@/store/slices/dockSlice';
 import { startPolling } from '@/features/deployment/statusPolling';
-import type { DatasetRecipe, TopologyData } from '@/types/topology';
+import type { TopologyData } from '@/types/topology';
 import { toast } from '@/ui';
-import { defaultRecipe, toRecordingRequest } from './model';
+import { complete, defaultRecipe, type Recipe } from './model';
 
 /** Show the Datasets section of the right column (it takes the Tutorials' place). */
 export function openDatasetsPanel(): void {
@@ -30,11 +30,11 @@ export function openRecording(jobId: string, title = 'Dataset recording'): void 
 const KIND_NAMES: Record<string, string> = { traffic: 'a traffic run', scenario: 'a scenario run', background: 'background commands' };
 
 /** Record the recipe on the deployed lab; its live view opens in the dock. */
-export async function startRecording(recipe: DatasetRecipe): Promise<api.DatasetRecording | null> {
+export async function startRecording(recipe: Recipe): Promise<api.DatasetRecording | null> {
   const id = useAppStore.getState().backendId;
   if (!id) return null;
   try {
-    const rec = await api.startRecording(id, toRecordingRequest(recipe));
+    const rec = await api.startRecording(id, { recipe: complete(recipe), recipe_id: '', auto_build: true });
     openRecording(rec.id, rec.name);
     startPolling(id);
     return rec;

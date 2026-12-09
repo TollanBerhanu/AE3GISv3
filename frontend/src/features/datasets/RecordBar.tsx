@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { AlertTriangle, Check, Circle, CircleDot, Square, X } from 'lucide-react';
 import * as api from '@/api/client';
 import { useAppShallow } from '@/store/selectors';
-import type { DatasetRecipe } from '@/types/topology';
 import { cn } from '@/lib/cn';
 import { startPolling } from '@/features/deployment/statusPolling';
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@/ui';
-import { estimateTimeline, formatDuration, recipeProblems, type RecipeContext } from './model';
+import { estimate, formatDuration, recipeProblems, type Recipe, type RecipeContext } from './model';
+import { OptionsPopover } from './cards/OptionsPopover';
 import { openRecording, startRecording, stopRecording } from './actions';
 
 const DRIVERS = ['traffic', 'scenario', 'background'];
@@ -16,7 +16,7 @@ interface Check { ok: boolean; warn?: boolean; text: string; action?: React.Reac
 
 /** The recipe's foot: what stands between it and a recording, and the Record button
  *  (Stop while one of this topology's recordings runs). */
-export function RecordBar({ recipe, ctx }: { recipe: DatasetRecipe; ctx: RecipeContext }) {
+export function RecordBar({ recipe, ctx, edit }: { recipe: Recipe; ctx: RecipeContext; edit: (change: (r: Recipe) => void) => void }) {
   const { backendId, deployStatus, activity, terminals } = useAppShallow((s) => ({
     backendId: s.backendId,
     deployStatus: s.deployStatus,
@@ -27,8 +27,7 @@ export function RecordBar({ recipe, ctx }: { recipe: DatasetRecipe; ctx: RecipeC
   const recording = activity.find((a) => a.kind === 'dataset_record');
   const drivers = activity.filter((a) => DRIVERS.includes(a.kind));
   const problems = recipeProblems(recipe, ctx);
-  const est = estimateTimeline(recipe);
-  const total = est.total + (recipe.warmupS ?? 3) + (recipe.tailS ?? 3);
+  const total = estimate(recipe).total + recipe.options.warmup_s + recipe.options.tail_s;
 
   const checks: Check[] = [
     { ok: !!backendId, text: backendId ? 'Saved' : 'Save the topology' },
@@ -78,7 +77,7 @@ export function RecordBar({ recipe, ctx }: { recipe: DatasetRecipe; ctx: RecipeC
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs text-fg">{blocking.length ? blocking[0].text : 'Ready to record'}</span>
                   <span className="block truncate text-2xs text-fg-muted">
-                    about {formatDuration(total)} · {recipe.points.length} capture point{recipe.points.length === 1 ? '' : 's'} · {recipe.blocks.length} block{recipe.blocks.length === 1 ? '' : 's'}
+                    about {formatDuration(total)} · {recipe.capture.length} capture point{recipe.capture.length === 1 ? '' : 's'} · {recipe.steps.length} step{recipe.steps.length === 1 ? '' : 's'}
                   </span>
                 </span>
               </button>
@@ -99,6 +98,7 @@ export function RecordBar({ recipe, ctx }: { recipe: DatasetRecipe; ctx: RecipeC
               ) : null}
             </PopoverContent>
           </Popover>
+          <OptionsPopover recipe={recipe} edit={(change) => edit((r) => { change(r.options); })} />
           <Button size="sm" variant="primary" disabled={!ready || busy} loading={busy} onClick={() => void record()}>
             {busy ? null : <Circle className="fill-current" />} Record
           </Button>
