@@ -128,6 +128,11 @@ export function RecordingView({ jobId }: { jobId: string }) {
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3">
+          {rec.warnings?.length ? (
+            <ul className="space-y-1 rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
+              {rec.warnings.map((w) => <li key={w}>{w}</li>)}
+            </ul>
+          ) : null}
           {rec.status === 'failed' && rec.job.error ? (
             <div className="rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">{rec.job.error}</div>
           ) : null}

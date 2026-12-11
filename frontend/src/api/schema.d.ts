@@ -3330,6 +3330,11 @@ export interface components {
             status: string;
             /** Topology Id */
             topology_id: string;
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
             /** Ws Path */
             ws_path: string;
         };

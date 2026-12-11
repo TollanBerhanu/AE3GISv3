@@ -73,6 +73,7 @@ export async function startRecording(recipe: Recipe): Promise<api.DatasetRecordi
     const rec = await api.startRecording(id, { recipe: complete(recipe), recipe_id: '', auto_build: true });
     openRecording(rec.id, rec.name);
     startPolling(id);
+    for (const warning of rec.warnings ?? []) toast.warning('Recording started with a warning', { description: warning });
     return rec;
   } catch (err) {
     if (err instanceof api.ApiError && err.code === 'lab_busy') {
