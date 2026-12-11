@@ -82,7 +82,7 @@ def _ledger(path):
     path.write_text("".join(json.dumps(e) + "\n" for e in events))
 
 
-def _capture(path):
+def _packets():
     packets = []
     packets += pg.tcp_session(T0 + 1, HMI, 39000, PLC, 2404)  # polling: rule
     packets += pg.tcp_session(T0 + 6, HMI, 41001, HIST_OT, 5201)  # iperf3: exact
@@ -91,7 +91,27 @@ def _capture(path):
     packets += pg.tcp_session(T0 + 33, HMI, 39002, PLC, 2404)  # polling again: rule
     packets += pg.tcp_session(T0 + 35, "192.0.2.1", 1234, "192.0.2.2", 80)  # nobody's
     packets += [(T0 + 36, pg.arp(HMI, PLC))]
-    pg.write_pcap(path, packets)
+    return packets
+
+
+def _capture(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pg.write_pcap(path, _packets())
+
+
+CHUNK = "pcaps/ids/ids-eth0/20260101T000000.pcap"
+
+
+def _group(gid="ids", name="IDS", chunks=(CHUNK,), display=""):
+    return {
+        "id": gid,
+        "name": name,
+        "folder": gid,
+        "display_filter": display,
+        "points": [
+            {"id": f"{gid}:ids-eth0", "name": "ids-eth0", "node_id": "ids", "chunks": list(chunks)}
+        ],
+    }
 
 
 def _spec(tmp_path, *, labeled=True, formats=("csv", "parquet")):
@@ -99,7 +119,7 @@ def _spec(tmp_path, *, labeled=True, formats=("csv", "parquet")):
     out = tmp_path / "out"
     rec.mkdir()
     _ledger(rec / "ledger.ndjson")
-    _capture(rec / "capture-00-ids-eth0.pcap")
+    _capture(rec / CHUNK)
     addresses = [
         Address(ATTACKER, "attacker", "attacker"),
         Address(HIST_IT, "historian", "historian"),
@@ -181,7 +201,8 @@ def _spec(tmp_path, *, labeled=True, formats=("csv", "parquet")):
         "recipe": {"name": "Scenario B", "notes": "", "blocks": blocks},
         "labeling": labeling,
         "outputs": outputs,
-        "captures": [{"id": "ids-eth0", "file": "capture-00-ids-eth0.pcap"}],
+        "groups": [_group()],
+        "workers": 1,
         "addresses": [a.to_dict() for a in addresses],
         "t0": T0,
         "t_end": T0 + 40,
@@ -209,7 +230,7 @@ def _rows(path):
 
 def test_every_tier_through_nfstream(tmp_path):
     result = worker.build(_spec(tmp_path))
-    out = tmp_path / "out"
+    out = tmp_path / "out" / "groups" / "ids"
     flows = _rows(out / "flows.csv")
     by_port = {(r["src_ip"], r["dst_port"]): r for r in flows}
     want = {
@@ -245,7 +266,9 @@ def test_every_tier_through_nfstream(tmp_path):
     assert pq.read_table(out / "windows.parquet").column("label").to_pylist() == [
         w["label"] for w in windows
     ]
-    labels = json.loads((out / "labels.json").read_text())
+    top = tmp_path / "out"
+    assert not (top / ".parts").exists() and not (top / ".tmp").exists()
+    labels = json.loads((top / "labels.json").read_text())
     assert labels["labels"] == ["iec104-control", "recon", "scada-poll", "bulk", "unlabeled"]
     assert labels["counts"]["flows"] == {
         "iec104-control": 1,
@@ -255,34 +278,84 @@ def test_every_tier_through_nfstream(tmp_path):
         "unlabeled": 1,
     }
     assert labels["tiers"] == {"rule": 2, "exact": 1, "node": 2, "none": 1}
-    readme = (out / "README.md").read_text()
+    assert labels["groups"]["ids"]["counts"]["flows"]["scada-poll"] == 2
+    readme = (top / "README.md").read_text()
     for col in ("bidirectional_mean_piat_ms", "label_tier", "uniq_dst_ports", "syn_out"):
         assert f"| `{col}` |" in readme
-    m = json.loads((out / "manifest.json").read_text())
+    m = json.loads((top / "manifest.json").read_text())
     assert m["schema"] == "ae3gis-dataset/1" and m["label_counts"]["flows"]["recon"] == 1
+    assert m["groups"][0]["folder"] == "ids" and m["groups"][0]["rows"]["flows"] == 6
     assert "- **iec104-control**: traffic of Open breaker" in readme
     assert result["rows"]["flows"] == 6 and result["labeled"] is True
+    assert "groups/ids/flows.csv" in {f["name"] for f in result["files"]}
 
 
 def test_unlabelled_build_and_formats(tmp_path):
     result = worker.build(_spec(tmp_path, labeled=False, formats=("parquet",)))
-    out = tmp_path / "out"
-    assert not (out / "flows.csv").exists() and not (out / "labels.json").exists()
+    out = tmp_path / "out" / "groups" / "ids"
+    assert not (out / "flows.csv").exists() and not (tmp_path / "out" / "labels.json").exists()
     cols = pq.read_table(out / "flows.parquet").column_names
     assert "label" not in cols and "capture_point" in cols
     assert "label" not in pq.read_table(out / "windows.parquet").column_names
     assert {f["name"] for f in result["files"]} == {
         "README.md",
         "manifest.json",
-        "flows.parquet",
-        "windows.parquet",
-        "counts.parquet",
+        "groups/ids/flows.parquet",
+        "groups/ids/windows.parquet",
+        "groups/ids/counts.parquet",
     }
+
+
+def test_chunks_batches_groups_and_workers(tmp_path):
+    # The same capture as two chunks (batches of one chunk each), in a second
+    # group, built by two worker processes: windows still run 0..7 without a
+    # gap, every flow is found, each group has its own folder.
+    spec = _spec(tmp_path)
+    rec = tmp_path / "rec"
+    packets = _packets()
+    a = "pcaps/split/ids-eth0/20260101T000000.pcap"
+    b = "pcaps/split/ids-eth0/20260101T000020.pcap"
+    (rec / a).parent.mkdir(parents=True)
+    pg.write_pcap(rec / a, [p for p in packets if p[0] < T0 + 20])
+    pg.write_pcap(rec / b, [p for p in packets if p[0] >= T0 + 20])
+    spec["groups"].append(_group("split", "Split", chunks=(b, a)[::-1]))
+    spec["batch_bytes"] = 1
+    spec["workers"] = 2
+    result = worker.build(spec)
+    out = tmp_path / "out" / "groups"
+    whole, split = _rows(out / "ids" / "windows.csv"), _rows(out / "split" / "windows.csv")
+    assert [int(w["window"]) for w in split] == list(range(8))
+    assert [w["label"] for w in split] == [w["label"] for w in whole]
+    assert [w["packets"] for w in split] == [w["packets"] for w in whole]
+    assert len(_rows(out / "split" / "flows.csv")) == 6  # no flow crosses T0 + 20
+    assert pq.read_table(out / "split" / "flows.parquet").num_rows == 6
+    assert [g["folder"] for g in result["groups"]] == ["ids", "split"]
+    assert result["rows"]["flows"] == 12
+    assert result["counts"]["flows"]["scada-poll"] == 4  # every group's
+    assert any(
+        "new batch" in c
+        for c in json.loads((tmp_path / "out" / "manifest.json").read_text())["caveats"]
+    )
+
+
+def test_batches_join_small_chunks(tmp_path):
+    a, b, empty = tmp_path / "a.pcap", tmp_path / "b.pcap", tmp_path / "e.pcap"
+    pg.write_pcap(a, pg.tcp_session(T0, HMI, 1, PLC, 502))
+    pg.write_pcap(b, pg.tcp_session(T0 + 5, HMI, 2, PLC, 502))
+    pg.write_pcap(empty, [])
+    assert list(worker.batches([a, empty, b], 1 << 20)) == [[a, b]]
+    assert list(worker.batches([a, b], 1)) == [[a], [b]]
+    joined = worker.join([a, b], tmp_path / "j.pcap")
+    from domain.datasets.packets import read_pcap
+
+    assert len(list(read_pcap(joined))) == len(list(read_pcap(a))) + len(list(read_pcap(b)))
 
 
 def test_the_worker_reports_failures(tmp_path, capsys):
     spec = _spec(tmp_path)
-    spec["captures"] = [{"id": "x", "file": "missing.pcap"}]
+    bad = tmp_path / "rec" / "pcaps" / "ids" / "ids-eth0" / "bad.pcap"
+    bad.write_bytes(b"not a pcap" * 10)
+    spec["groups"][0]["points"][0]["chunks"] = ["pcaps/ids/ids-eth0/bad.pcap"]
     path = tmp_path / "spec.json"
     path.write_text(json.dumps(spec))
     assert worker.main(["--spec", str(path)]) == 1

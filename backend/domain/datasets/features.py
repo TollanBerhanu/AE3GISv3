@@ -16,6 +16,13 @@ Windows are aligned on the recording's start (``t0``): window ``i`` covers
 ``[t0 + i·w, t0 + (i+1)·w)``. ``windows`` has a row for every window of the
 recording, empty ones included; ``counts`` only rows where the node had
 packets.
+
+Builds stream: packets arrive in time order per capture point, so once a
+stretch of a point's packets is read, ``flush(upto)`` yields the rows of every
+window before ``upto`` and forgets them (``rows()`` flushes everything). A
+window set given ``idle_s`` also forgets connections not seen for that long
+(``new_conns`` counts a connection again after such a silence, as a flow
+meter would start a new flow).
 """
 
 from __future__ import annotations
@@ -23,7 +30,7 @@ from __future__ import annotations
 import bisect
 import math
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -104,6 +111,10 @@ class FeatureSet(Protocol):
     def columns(self) -> list[ColumnDoc]: ...
 
     def consume(self, point: str, h: Hdr, label: str | None) -> None: ...
+
+    def index(self, ts: float) -> int: ...
+
+    def flush(self, upto: int | None = None) -> Iterator[dict[str, Any]]: ...
 
     def rows(self) -> Iterator[dict[str, Any]]: ...
 
@@ -254,11 +265,14 @@ class WindowFeatures(_Windowed):
         *,
         t_end: float | None = None,
         labels: LabelColumns | None = None,
+        idle_s: float | None = None,
     ) -> None:
         super().__init__(t0, window_s, t_end, labels)
         self._wins: dict[tuple[str, int], _Win] = {}
         self._points: list[str] = []
-        self._seen: dict[str, set] = {}
+        self._seen: dict[str, dict[tuple, float]] = {}  # connection -> last packet
+        self._next: dict[str, int] = {}  # the next window a point emits
+        self.idle_s = idle_s
 
     def columns(self) -> list[ColumnDoc]:
         cols = [
@@ -304,7 +318,8 @@ class WindowFeatures(_Windowed):
     def consume(self, point: str, h: Hdr, label: str | None) -> None:
         if point not in self._seen:
             self._points.append(point)
-            self._seen[point] = set()
+            self._seen[point] = {}
+            self._next[point] = 0
         w = self._wins.get((point, i := self.index(h.ts)))
         if w is None:
             w = self._wins[(point, i)] = _Win()
@@ -354,18 +369,35 @@ class WindowFeatures(_Windowed):
             if app:
                 w.apps[app] = w.apps.get(app, 0) + 1
         key = flow_key(h.proto, h.src, h.sport, h.dst, h.dport)
-        if key not in self._seen[point]:
-            self._seen[point].add(key)
+        seen = self._seen[point]
+        last = seen.get(key)
+        if last is None or (self.idle_s is not None and h.ts - last > self.idle_s):
             w.new_conns += 1
+        seen[key] = h.ts
         self.count_label(w.by_label, label)
 
-    def rows(self) -> Iterator[dict[str, Any]]:
+    def flush(self, upto: int | None = None) -> Iterator[dict[str, Any]]:
+        """Rows of every window before ``upto`` (None: all, through the
+        recording's end), empty ones included, each once; then forgotten."""
         last = self.last_index()
         for point in self._points:
-            idx = [i for (p, i) in self._wins if p == point]
-            top = max(idx + ([last] if last is not None else []))
-            for i in range(top + 1):
-                yield self._row(point, i, self._wins.get((point, i)) or _Win())
+            start = self._next[point]
+            if upto is None:
+                idx = [i for (p, i) in self._wins if p == point]
+                stop = max(idx + ([last] if last is not None else []) + [start - 1]) + 1
+            else:
+                stop = upto
+            for i in range(start, stop):
+                yield self._row(point, i, self._wins.pop((point, i), None) or _Win())
+            self._next[point] = max(start, stop)
+            if self.idle_s is not None and upto is not None:
+                cutoff = self.t0 + upto * self.w - self.idle_s
+                seen = self._seen[point]
+                for key in [k for k, t in seen.items() if t < cutoff]:
+                    del seen[key]
+
+    def rows(self) -> Iterator[dict[str, Any]]:
+        return self.flush(None)
 
     def _row(self, point: str, i: int, w: _Win) -> dict[str, Any]:
         n, ip = w.packets, max(w.ip, 1)
@@ -512,9 +544,12 @@ class CountFeatures(_Windowed):
                     c.unreach_in += 1
             self.count_label(c.by_label, label)
 
-    def rows(self) -> Iterator[dict[str, Any]]:
-        for point, i, node in sorted(self._cells):
-            c = self._cells[(point, i, node)]
+    def flush(self, upto: int | None = None) -> Iterator[dict[str, Any]]:
+        """Rows of the cells of every window before ``upto`` (None: all),
+        then forgotten."""
+        keys = sorted(k for k in self._cells if upto is None or k[1] < upto)
+        for point, i, node in keys:
+            c = self._cells.pop((point, i, node))
             yield {
                 "capture_point": point,
                 **self.times(i),
@@ -538,12 +573,21 @@ class CountFeatures(_Windowed):
                 **self.label_cols(c.by_label),
             }
 
+    def rows(self) -> Iterator[dict[str, Any]]:
+        return self.flush(None)
 
-def label_counts(labels: Iterable[str], order: list[str], default: str) -> dict[str, int]:
-    """How many rows per label, in priority order (the default last)."""
+
+def label_counts(
+    labels: Iterable[str] | Mapping[str, int], order: list[str], default: str
+) -> dict[str, int]:
+    """How many rows per label (each row's label, or label → rows), in
+    priority order (the default last)."""
     seen: dict[str, int] = {}
-    for lab in labels:
-        seen[lab] = seen.get(lab, 0) + 1
+    if isinstance(labels, Mapping):
+        seen = {str(k): int(v) for k, v in labels.items()}
+    else:
+        for lab in labels:
+            seen[lab] = seen.get(lab, 0) + 1
     names = [
         *(x for x in order if x != default),
         default,

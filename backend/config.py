@@ -103,17 +103,30 @@ class Settings(BaseSettings):
     scenario_max_steps: int = 200
     # A background run (a tutorial's background traffic) is stopped after this long.
     background_max_seconds: int = 4 * 3600
-    # Dataset recordings (services/datasets): capture points, labelled activity
+    # Dataset recordings (services/datasets): capture groups, labelled activity
     # blocks, then a build into flows/features. Recordings and their builds are
     # kept until deleted (never garbage-collected with other artifacts).
-    dataset_max_seconds: int = 1800
-    # Pcap bytes one recording may write, over all its capture points.
-    dataset_max_bytes: int = 1_000_000_000
-    dataset_max_points: int = 8  # interfaces captured (a whole node counts each)
+    dataset_max_seconds: int = 48 * 3600
+    # Pcap bytes one recording may write, over all its groups (0: no budget;
+    # the free-disk floor below still applies).
+    dataset_max_bytes: int = 0
+    # A recording stops (keeping what it captured) when the data volume's free
+    # space falls below this, and does not start with less than twice it.
+    dataset_min_free_bytes: int = 10_000_000_000
+    dataset_max_points: int = 4096  # interfaces captured, over all groups
     dataset_max_blocks: int = 64
     dataset_max_active: int = 2  # recordings running at once on this host
-    dataset_build_max_seconds: int = 1800
+    # tcpdump's kernel buffer per capture point (KiB): small, there may be thousands.
+    dataset_capture_buffer_kib: int = 512
+    # Detached commands a group activity starts at once.
+    dataset_exec_parallel: int = 16
+    # Where a helper finds the backend's data directory (a Docker volume name or
+    # host path; empty: found from this container's mounts).
+    data_mount: str = ""
+    dataset_build_max_seconds: int = 0  # 0: no limit
     dataset_max_concurrent_builds: int = 1
+    # Worker processes one build uses (each takes one capture point at a time).
+    dataset_build_workers: int = 2
     # NFStream meter processes per build (1 keeps flow ids deterministic).
     dataset_build_meters: int = 1
     # Monitors (resource sampling) stop themselves after this long.

@@ -1,9 +1,10 @@
 """A dataset bundle's description: ``manifest.json`` and ``README.md`` (pure).
 
 The manifest is the machine-readable record of how the dataset was made (the
-recipe, capture points, the timeline as it ran, labeling, versions, label
-counts, caveats); the README says the same for people, with a data dictionary
-of every column of every table built from the feature sets' ``ColumnDoc``s.
+recipe, its capture groups and points, the timeline as it ran, labeling,
+versions, label counts, caveats); the README says the same for people, with a
+data dictionary of every column of every table built from the feature sets'
+``ColumnDoc``s. Each group's tables are in ``groups/<group>/``.
 """
 
 from __future__ import annotations
@@ -23,8 +24,10 @@ STOPPED = {
     "shutdown": "the server stopped",
     "limit:time": "it hit the time limit",
     "limit:size": "it hit the size limit",
-    "capture_exit": "a capture stopped",
+    "limit:disk": "the disk was nearly full",
+    "capture_exit": "every capture stopped",
 }
+POINTS_LISTED = 200  # capture points the README lists (all are in manifest.json)
 TIER_LEGEND = {
     "exact": "a connection a traffic activity made (its ports are known)",
     "declared": "a traffic activity's client → server (its ports unknown)",
@@ -70,6 +73,7 @@ def manifest(
     counts: dict[str, dict[str, int]],
     versions: dict[str, str],
     caveats: list[str],
+    groups: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     return {
         "schema": SCHEMA,
@@ -84,6 +88,7 @@ def manifest(
         if build.get("labeled")
         else {},
         "label_counts": counts,
+        "groups": groups or [],
         "files": files,
         "versions": versions,
         "caveats": caveats,
@@ -114,20 +119,52 @@ def readme(m: dict[str, Any], tables: dict[str, list[ColumnDoc]]) -> str:
         rows = "" if f.get("rows") is None else f"{f['rows']:,}"
         lines.append(f"| `{f['name']}` | {rows} | {_md(f.get('description'))} |")
     lines += [
-        "| `pcaps/` |  | The raw captures, one per capture point (when downloaded with pcaps) |",
+        "| `pcaps/<group>/<point>/` |  | The raw captures: each capture point's pcap files, "
+        "one per stretch of time (when downloaded with pcaps) |",
         "| `recording/ledger.ndjson` |  | What ran where and when (epoch seconds), and the "
         "connections traffic blocks made |",
         "| `recording/recipe.json` |  | The recipe as recorded |",
         "| `recording/addresses.json` |  | Each address and the node it belongs to |",
     ]
-    lines += ["", "## Capture points", "", "| Point | Node | Interface | Filter | Packets |"]
-    lines.append("|---|---|---|---|---:|")
-    for p in rec.get("points") or []:
+    rec_groups = {g.get("id"): g for g in rec.get("groups") or []}
+    if m.get("groups"):
+        lines += [
+            "",
+            "## Groups",
+            "",
+            "Each group is captured on its own and has its own folder, `groups/<folder>/`.",
+            "",
+            "| Group | Folder | Devices | Listens at | Capture filter | Display filter "
+            "| Points | Packets |",
+            "|---|---|---:|---|---|---|---:|---:|",
+        ]
+        for g in m["groups"]:
+            r = rec_groups.get(g.get("id")) or {}
+            listen = "the group's edge" if r.get("listen") == "edge" else "each device"
+            direction = f" ({r['direction']} only)" if r.get("direction") else ""
+            lines.append(
+                f"| {_md(g.get('name'))} | `{g.get('folder')}` | {r.get('members', '')} "
+                f"| {listen}{direction} | {_md(r.get('bpf') or '—')} "
+                f"| {_md(g.get('display_filter') or '—')} | {g.get('points', 0)} "
+                f"| {g.get('packets', 0):,} |"
+            )
+    points = rec.get("points") or []
+    lines += [
+        "",
+        "## Capture points",
+        "",
+        "| Point | Group | Node | Interface | Packets | Dropped |",
+        "|---|---|---|---|---:|---:|",
+    ]
+    for p in points[:POINTS_LISTED]:
+        group = (rec_groups.get(p.get("group")) or {}).get("name") or p.get("group") or ""
         lines.append(
-            f"| `{p.get('id')}` | {_md(p.get('node_name') or p.get('node_id'))} | "
-            f"{_md(p.get('interface'))} | {_md(p.get('filter') or '—')} | "
-            f"{p.get('packets', 0):,} |"
+            f"| `{p.get('name') or p.get('id')}` | {_md(group)} "
+            f"| {_md(p.get('node_name') or p.get('node_id'))} | {_md(p.get('interface'))} "
+            f"| {p.get('packets', 0):,} | {p.get('dropped_by_kernel') or 0:,} |"
         )
+    if len(points) > POINTS_LISTED:
+        lines += ["", f"…and {len(points) - POINTS_LISTED:,} more, in `manifest.json`."]
     lines += [
         "",
         "## Timeline",
@@ -171,7 +208,7 @@ def readme(m: dict[str, Any], tables: dict[str, list[ColumnDoc]]) -> str:
                 )
         for table, counts in (m.get("label_counts") or {}).items():
             parts = ", ".join(f"{k} {v:,}" for k, v in counts.items() if v)
-            lines += ["", f"{table}: {parts or 'none'}"]
+            lines += ["", f"{table} (every group): {parts or 'none'}"]
     for table, cols in tables.items():
         lines += [
             "",

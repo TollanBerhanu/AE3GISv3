@@ -9,9 +9,14 @@ worker writes into ``.work/`` and only a build that finished moves its files
 into the job's directory, so a killed build leaves nothing half-written.
 
 A build reads its recording's recipe; a rebuild may bring other labeling
-(the label list and its order, the default label, rules, labels on/off) and
-outputs (window size, formats,
-which tables) without recording again.
+(the label list and its order, the default label, rules, labels on/off),
+outputs (window size, formats, which tables) and groups' display filters
+without recording again.
+
+The worker splits the build into one unit per capture point, run by
+``dataset_build_workers`` processes at a low CPU priority, and reads each
+point's pcap chunks a batch at a time, so a recording of days builds in the
+same memory as one of minutes.
 
 Jobs: kind ``dataset_build``, subject ``dataset-build:<recording>`` (one at a
 time per recording), cancellable. Steps: ``prepare`` (waits for the
@@ -44,6 +49,7 @@ from domain.datasets.recipe import RecipeError, labeling_of, outputs_of
 from domain.topology import iter_containers
 from services import events, jobs
 from services.datasets import recording
+from services.datasets.capture import chunks
 from services.jobs import JobRunner
 
 log = logging.getLogger(__name__)
@@ -79,7 +85,10 @@ def _slot(n: int) -> asyncio.Semaphore:
 
 
 def has_capture(rec: Job) -> bool:
-    return any((p.get("file") and p.get("packets")) for p in (rec.result or {}).get("points") or [])
+    return any(
+        (p.get("file_bytes") or 0) > 24 and p.get("packets")
+        for p in (rec.result or {}).get("points") or []
+    )
 
 
 def start_build(
@@ -126,11 +135,17 @@ def start_build(
             if overrides.get("options") is not None
             else recipe.get("outputs") or outputs_of({})
         )
+        display = {g["id"]: g.get("display_filter") or "" for g in recipe.get("groups") or []}
+        for gid, flt in (overrides.get("display_filters") or {}).items():
+            if gid not in display:
+                raise Invalid(f"The recording has no group {gid!r}", code="unknown_group")
+            display[gid] = str(flt or "").strip()
         params = {
             "label": (rec.params or {}).get("label") or "",
             "recording_id": rec.id,
             "labeling": labeling,
             "outputs": outputs,
+            "display_filters": display,
             "rebuild": not internal,
             "node_ids": [],
             "connection_ids": [],
@@ -171,11 +186,34 @@ def _spec(runner: JobRunner, job: Job, rec: Job, topo: Topology | None, out_dir:
     rec_dir = store.dir(rec.id)
     addresses = json.loads((rec_dir / recording.ADDRESSES_NAME).read_text())
     files = {p["id"]: p for p in result.get("points") or []}
-    captures = [
-        c
-        for c in rp.get("captures") or []
-        if (rec_dir / c["file"]).is_file() and (rec_dir / c["file"]).stat().st_size > 24
-    ]
+    display = params.get("display_filters") or {}
+    groups = []
+    for g in (rp.get("recipe") or {}).get("groups") or []:
+        pts = []
+        for c in rp.get("captures") or []:
+            if c["group"] != g["id"]:
+                continue
+            found = chunks(rec_dir, c["dir"])
+            if not any(f.stat().st_size > 24 for f in found):
+                continue
+            pts.append(
+                {
+                    "id": c["id"],
+                    "name": c["name"],
+                    "node_id": c["endpoint"]["node_id"],
+                    "chunks": [str(f.relative_to(rec_dir)) for f in found],
+                }
+            )
+        if pts:
+            groups.append(
+                {
+                    "id": g["id"],
+                    "name": g["name"],
+                    "folder": g["folder"],
+                    "display_filter": display.get(g["id"], g.get("display_filter") or ""),
+                    "points": pts,
+                }
+            )
     caveats = []
     if rec.status != "succeeded":
         caveats.append(
@@ -185,21 +223,35 @@ def _spec(runner: JobRunner, job: Job, rec: Job, topo: Topology | None, out_dir:
     stopped = result.get("stopped_by")
     if stopped not in (None, "completed", "duration"):
         caveats.append(f"The recording was stopped early ({stopped}).")
-    dropped = [p["id"] for p in files.values() if p.get("dropped_by_kernel")]
+    dropped = [p.get("name") or p["id"] for p in files.values() if p.get("dropped_by_kernel")]
     if dropped:
-        caveats.append("The kernel dropped packets at: " + ", ".join(dropped))
+        more = f" and {len(dropped) - 20} more" if len(dropped) > 20 else ""
+        caveats.append("The kernel dropped packets at: " + ", ".join(dropped[:20]) + more)
+    failed = [p.get("name") or p["id"] for p in files.values() if p.get("status") == "failed"]
+    if failed:
+        more = f" and {len(failed) - 20} more" if len(failed) > 20 else ""
+        caveats.append(
+            "These capture points stopped early or never started: " + ", ".join(failed[:20]) + more
+        )
     t0 = result.get("t0") or (rec.started_at.timestamp() if rec.started_at else 0.0)
+    settings = runner.settings
+    names = {
+        str(c.get("id")): str(c.get("name") or c.get("id"))
+        for _, _, c in iter_containers((topo.data if topo else {}) or {})
+    }
     return {
         "recording_dir": str(rec_dir),
         "out_dir": str(out_dir),
         "recipe": rp.get("recipe") or {},
         "labeling": params["labeling"],
         "outputs": params["outputs"],
-        "captures": captures,
+        "groups": groups,
         "addresses": addresses,
         "t0": t0,
         "t_end": result.get("t_end") or t0,
-        "meters": runner.settings.dataset_build_meters if runner.settings else 1,
+        "meters": settings.dataset_build_meters if settings else 1,
+        "workers": settings.dataset_build_workers if settings else 1,
+        "nice": 10,
         "topology": {
             "id": rec.topology_id,
             "name": (topo.name if topo else "") or "",
@@ -214,9 +266,10 @@ def _spec(runner: JobRunner, job: Job, rec: Job, topo: Topology | None, out_dir:
             "stopped_by": stopped,
             "t0": t0,
             "activity_start": result.get("activity_start"),
+            "groups": result.get("groups") or [],
             "points": [
-                {**files.get(c["id"], {}), "node_name": _node_name(topo, c["endpoint"]["node_id"])}
-                for c in captures
+                {**p, "node_name": names.get(p.get("node_id") or "", p.get("node_id"))}
+                for p in files.values()
             ],
             "blocks": result.get("blocks") or [],
         },
@@ -226,15 +279,8 @@ def _spec(runner: JobRunner, job: Job, rec: Job, topo: Topology | None, out_dir:
     }
 
 
-def _node_name(topo: Topology | None, node_id: str) -> str:
-    for _, _, c in iter_containers((topo.data if topo else {}) or {}):
-        if c.get("id") == node_id:
-            return str(c.get("name") or node_id)
-    return node_id
-
-
 async def _run_worker(
-    runner: JobRunner, job_id: str, spec_path: Path, publish: Any, timeout: float
+    runner: JobRunner, job_id: str, spec_path: Path, publish: Any, timeout: float | None
 ) -> None:
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
@@ -272,7 +318,7 @@ async def _run_worker(
                 runner.progress(job_id, "build", text)
                 publish({"type": "progress", **evt, "message": text})
             elif k == "progress":
-                text = f"{evt.get('stage')}: {evt.get('packets', 0):,} packets"
+                text = f"{evt.get('point') or evt.get('stage')}: {evt.get('packets', 0):,} packets"
                 runner.progress(job_id, "build", text, min_interval=2.0)
                 publish({"type": "progress", **evt, "message": text})
             elif k == "warn":
@@ -290,7 +336,7 @@ async def _run_worker(
         with contextlib.suppress(BaseException):
             await readers
         if isinstance(exc, TimeoutError):
-            raise RuntimeError(f"The build took longer than {timeout:.0f}s") from None
+            raise RuntimeError(f"The build took longer than {timeout or 0:.0f}s") from None
         raise
     for line in stderr:
         runner.log(job_id, f"worker: {line}")
@@ -343,22 +389,28 @@ async def run_build(runner: JobRunner, job_id: str) -> None:
                 spec = _spec(runner, job, rec, topo, work)
             spec_path = work / SPEC_NAME
             spec_path.write_text(json.dumps(spec, default=str))
-            runner.progress(job_id, "prepare", f"{len(spec['captures'])} capture point(s)")
+            points = sum(len(g["points"]) for g in spec["groups"])
+            runner.progress(
+                job_id, "prepare", f"{len(spec['groups'])} group(s), {points} capture point(s)"
+            )
 
         async with runner.step(job_id, "build", message="Waiting for a build slot"):
             async with _slot(settings.dataset_max_concurrent_builds):
                 runner.progress(job_id, "build", "Reading the captures")
                 publish({"type": "progress", "stage": "start", "message": "Reading the captures"})
-                await _run_worker(
-                    runner, job_id, spec_path, publish, float(settings.dataset_build_max_seconds)
-                )
+                limit = float(settings.dataset_build_max_seconds or 0) or None
+                await _run_worker(runner, job_id, spec_path, publish, limit)
 
         async with runner.step(job_id, "package"):
             for path in out_dir.iterdir():
-                if path.is_file():
+                if path.name == WORK:
+                    continue
+                if path.is_dir():
+                    shutil.rmtree(path, ignore_errors=True)
+                else:
                     path.unlink()
             for path in work.iterdir():
-                if path.is_file() and path.name != SPEC_NAME:
+                if path.name != SPEC_NAME:
                     path.replace(out_dir / path.name)
             result = json.loads((out_dir / "result.json").read_text())
             result["finished_at"] = datetime.now(UTC).isoformat()

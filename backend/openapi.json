@@ -2043,8 +2043,14 @@
         "type": "object"
       },
       "DatasetBackground": {
-        "description": "Something that runs the whole recording: a command repeated every\n``every_s`` (``repeat``), a command kept running (``run``), or iperf3\n``traffic``. Its traffic gets ``label`` (empty: none).",
+        "description": "Something that runs the whole recording: a command repeated every\n``every_s`` (``repeat``), a command kept running (``run``), or iperf3\n``traffic``. Its traffic gets ``label`` (empty: none). On a ``group`` it\nruns on every member: ``{to}`` in the command is an address of the\n``to_group``'s members; traffic goes from the members to the\n``to_group``'s at ``bitrate``.",
         "properties": {
+          "bitrate": {
+            "default": "1M",
+            "pattern": "^\\d+(\\.\\d+)?[KMGkmg]?$",
+            "title": "Bitrate",
+            "type": "string"
+          },
           "command": {
             "default": "",
             "maxLength": 4000,
@@ -2065,6 +2071,12 @@
             "maxItems": 64,
             "title": "Flows",
             "type": "array"
+          },
+          "group": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Group",
+            "type": "string"
           },
           "id": {
             "default": "",
@@ -2091,6 +2103,21 @@
             "default": "",
             "maxLength": 128,
             "title": "Node",
+            "type": "string"
+          },
+          "protocol": {
+            "default": "tcp",
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
+          "to_group": {
+            "default": "",
+            "maxLength": 64,
+            "title": "To Group",
             "type": "string"
           }
         },
@@ -2192,6 +2219,21 @@
               }
             ],
             "title": "Default Label"
+          },
+          "display_filters": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Filters"
           },
           "labeled": {
             "anyOf": [
@@ -2304,6 +2346,11 @@
             "title": "Description",
             "type": "string"
           },
+          "group": {
+            "default": "",
+            "title": "Group",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2336,6 +2383,265 @@
         "title": "DatasetFileOut",
         "type": "object"
       },
+      "DatasetFilter": {
+        "description": "What a group keeps, as a capture filter: only (or all but) the\n``protocols``, to or from the ``peers``, on the ``ports``, in one\n``direction`` (relative to the member's interface: at the group's edge,\ninto or out of the group), and ``raw`` BPF ANDed to it.",
+        "properties": {
+          "direction": {
+            "default": "both",
+            "enum": [
+              "both",
+              "in",
+              "out"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "mode": {
+            "default": "all",
+            "enum": [
+              "all",
+              "only",
+              "except"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "peers": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetPeer"
+            },
+            "maxItems": 256,
+            "title": "Peers",
+            "type": "array"
+          },
+          "ports": {
+            "items": {
+              "pattern": "^\\d{1,5}(-\\d{1,5})?$",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Ports",
+            "type": "array"
+          },
+          "protocols": {
+            "items": {
+              "enum": [
+                "tcp",
+                "udp",
+                "icmp",
+                "arp",
+                "dns",
+                "http",
+                "https",
+                "ssh",
+                "telnet",
+                "ftp",
+                "smb",
+                "rdp",
+                "ntp",
+                "snmp",
+                "modbus",
+                "iec104",
+                "s7",
+                "dnp3",
+                "opcua",
+                "mqtt",
+                "ospf",
+                "igmp"
+              ],
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Protocols",
+            "type": "array"
+          },
+          "raw": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Raw",
+            "type": "string"
+          }
+        },
+        "title": "DatasetFilter",
+        "type": "object"
+      },
+      "DatasetFilterCheck": {
+        "description": "Filters to check before recording: a recipe's ``group`` (its filter\ncompiled as the recording would, then checked), a capture (BPF) filter\nand/or a Wireshark display filter.",
+        "properties": {
+          "bpf": {
+            "anyOf": [
+              {
+                "maxLength": 8000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bpf"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
+          },
+          "group": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Group",
+            "type": "string"
+          },
+          "recipe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetRecipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "DatasetFilterCheck",
+        "type": "object"
+      },
+      "DatasetFilterCheckOut": {
+        "properties": {
+          "bpf": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetFilterVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "compiled": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compiled"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetFilterVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          }
+        },
+        "title": "DatasetFilterCheckOut",
+        "type": "object"
+      },
+      "DatasetFilterVerdict": {
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "checked"
+        ],
+        "title": "DatasetFilterVerdict",
+        "type": "object"
+      },
+      "DatasetGroup": {
+        "description": "A capture group: devices captured together, into their own folder of\nthe dataset. ``listen``: on every link a member is on (``devices``), or\nonly where the group meets the rest of the network (``edge``). A\nWireshark ``display_filter`` is applied when the dataset is built.",
+        "properties": {
+          "color": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Color",
+            "type": "string"
+          },
+          "display_filter": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Display Filter",
+            "type": "string"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/DatasetFilter"
+          },
+          "headers_only": {
+            "default": false,
+            "title": "Headers Only",
+            "type": "boolean"
+          },
+          "id": {
+            "default": "",
+            "pattern": "^[A-Za-z0-9_.-]{0,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "listen": {
+            "default": "devices",
+            "enum": [
+              "devices",
+              "edge"
+            ],
+            "title": "Listen",
+            "type": "string"
+          },
+          "members": {
+            "$ref": "#/components/schemas/DatasetMembers"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DatasetGroup",
+        "type": "object"
+      },
       "DatasetLabel": {
         "properties": {
           "color": {
@@ -2357,8 +2663,86 @@
         "title": "DatasetLabel",
         "type": "object"
       },
+      "DatasetMembers": {
+        "description": "A group's devices: the union of ``nodes``, every device of the\n``subnets`` / ``sites`` / ``types`` / Purdue ``purdue_levels``; then only\n``only_types`` (when given), minus ``exclude``. ``links`` are captured as\nthey are.",
+        "properties": {
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4096,
+            "title": "Exclude",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1024,
+            "title": "Links",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4096,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "only_types": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Only Types",
+            "type": "array"
+          },
+          "purdue_levels": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 8,
+            "title": "Purdue Levels",
+            "type": "array"
+          },
+          "sites": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 128,
+            "title": "Sites",
+            "type": "array"
+          },
+          "subnets": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 512,
+            "title": "Subnets",
+            "type": "array"
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Types",
+            "type": "array"
+          }
+        },
+        "title": "DatasetMembers",
+        "type": "object"
+      },
       "DatasetOptions": {
         "properties": {
+          "chunk_minutes": {
+            "default": 30.0,
+            "maximum": 1440.0,
+            "minimum": 0.5,
+            "title": "Chunk Minutes",
+            "type": "number"
+          },
           "counts": {
             "default": true,
             "title": "Counts",
@@ -2437,6 +2821,32 @@
         "title": "DatasetOptions",
         "type": "object"
       },
+      "DatasetPeer": {
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "group",
+              "subnet",
+              "site"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "DatasetPeer",
+        "type": "object"
+      },
       "DatasetRecipe": {
         "description": "A dataset recipe, as the editor stores it in ``topology.datasets``:\nwhere to capture, what runs the whole time, the steps in order, the labels\n(in priority order: higher wins), what anything else is called, and rules\nfor traffic no step starts.",
         "properties": {
@@ -2462,6 +2872,14 @@
             "minLength": 1,
             "title": "Default Label",
             "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetGroup"
+            },
+            "maxItems": 32,
+            "title": "Groups",
+            "type": "array"
           },
           "id": {
             "default": "",
@@ -2539,6 +2957,15 @@
             "title": "Captures",
             "type": "array"
           },
+          "groups": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2565,14 +2992,6 @@
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "pcap_files": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/DatasetFileOut"
-            },
-            "title": "Pcap Files",
-            "type": "array"
           },
           "recipe": {
             "additionalProperties": true,
@@ -9166,7 +9585,7 @@
     },
     "/api/v1/datasets/builds/{job_id}/download": {
       "get": {
-        "description": "The dataset as a zip, streamed: README, manifest, tables, labels and\n(``pcaps``) the recording's pcaps, ledger and recipe.",
+        "description": "The dataset as a zip, streamed: README, manifest, labels, each group's\ntables and (``pcaps``) the recording's pcap files, ledger and recipe; or\none ``group``'s share; or (``tables_only``) no pcaps and no recording.",
         "operationId": "download_build_api_v1_datasets_builds__job_id__download_get",
         "parameters": [
           {
@@ -9179,14 +9598,44 @@
             }
           },
           {
-            "description": "Include the recording's pcaps and ledger",
+            "description": "Include the recording's pcap files",
             "in": "query",
             "name": "pcaps",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Include the recording's pcaps and ledger",
+              "description": "Include the recording's pcap files",
               "title": "Pcaps",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only this group (its id)",
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this group (its id)",
+              "title": "Group"
+            }
+          },
+          {
+            "description": "Only the tables, README, manifest and labels",
+            "in": "query",
+            "name": "tables_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only the tables, README, manifest and labels",
+              "title": "Tables Only",
               "type": "boolean"
             }
           },
@@ -11870,6 +12319,75 @@
         "summary": "Copy Topology",
         "tags": [
           "topologies"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/datasets/filters/check": {
+      "post": {
+        "description": "Check filters before recording: a recipe ``group``'s filter is compiled\nas the recording would (``compiled``, ``direction``) and checked, like a\n``bpf`` given as text (libpcap) and a Wireshark ``display`` filter\n(tshark). ``checked`` is false where the tool is missing here.",
+        "operationId": "check_filters_api_v1_topologies__topology_id__datasets_filters_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatasetFilterCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetFilterCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Filters",
+        "tags": [
+          "datasets"
         ]
       }
     },

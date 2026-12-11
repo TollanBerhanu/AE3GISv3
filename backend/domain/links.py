@@ -48,6 +48,11 @@ def _endpoint(link: dict[str, Any], ep: dict[str, Any]) -> Endpoint:
     )
 
 
+def endpoint(link: dict[str, Any], ep: dict[str, Any]) -> Endpoint:
+    """One end of a deployed link."""
+    return _endpoint(link, ep)
+
+
 def interfaces_by_node(links: list[dict[str, Any]]) -> dict[str, list[Endpoint]]:
     """Every deployed interface, grouped by node and sorted by name."""
     out: dict[str, list[Endpoint]] = {}

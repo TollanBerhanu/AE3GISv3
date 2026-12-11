@@ -1446,17 +1446,120 @@ class DatasetCapture(BaseModel):
         return check_bpf(v)
 
 
+# Protocol keys a group filter offers (domain.datasets.groups.PROTOCOLS).
+DatasetProtocol = Literal[
+    "tcp",
+    "udp",
+    "icmp",
+    "arp",
+    "dns",
+    "http",
+    "https",
+    "ssh",
+    "telnet",
+    "ftp",
+    "smb",
+    "rdp",
+    "ntp",
+    "snmp",
+    "modbus",
+    "iec104",
+    "s7",
+    "dnp3",
+    "opcua",
+    "mqtt",
+    "ospf",
+    "igmp",
+]
+
+
+def check_display_filter(v: str) -> str:
+    if any(not ch.isprintable() for ch in v):
+        raise ValueError("the display filter must be a single line of printable text")
+    return v.strip()
+
+
+class DatasetMembers(BaseModel):
+    """A group's devices: the union of ``nodes``, every device of the
+    ``subnets`` / ``sites`` / ``types`` / Purdue ``purdue_levels``; then only
+    ``only_types`` (when given), minus ``exclude``. ``links`` are captured as
+    they are."""
+
+    nodes: list[str] = Field(default_factory=list, max_length=4096)
+    links: list[str] = Field(default_factory=list, max_length=1024)
+    subnets: list[str] = Field(default_factory=list, max_length=512)
+    sites: list[str] = Field(default_factory=list, max_length=128)
+    types: list[str] = Field(default_factory=list, max_length=64)
+    purdue_levels: list[float] = Field(default_factory=list, max_length=8)
+    only_types: list[str] = Field(default_factory=list, max_length=64)
+    exclude: list[str] = Field(default_factory=list, max_length=4096)
+
+
+class DatasetPeer(BaseModel):
+    kind: Literal["node", "group", "subnet", "site"]
+    id: str = Field(min_length=1, max_length=128)
+
+
+class DatasetFilter(BaseModel):
+    """What a group keeps, as a capture filter: only (or all but) the
+    ``protocols``, to or from the ``peers``, on the ``ports``, in one
+    ``direction`` (relative to the member's interface: at the group's edge,
+    into or out of the group), and ``raw`` BPF ANDed to it."""
+
+    mode: Literal["all", "only", "except"] = "all"
+    protocols: list[DatasetProtocol] = Field(default_factory=list, max_length=32)
+    peers: list[DatasetPeer] = Field(default_factory=list, max_length=256)
+    ports: list[Annotated[str, Field(pattern=r"^\d{1,5}(-\d{1,5})?$")]] = Field(
+        default_factory=list, max_length=64
+    )
+    direction: Literal["both", "in", "out"] = "both"
+    raw: str = Field(default="", max_length=2000)
+
+    @field_validator("raw")
+    @classmethod
+    def _printable(cls, v: str) -> str:
+        return check_bpf(v)
+
+
+class DatasetGroup(BaseModel):
+    """A capture group: devices captured together, into their own folder of
+    the dataset. ``listen``: on every link a member is on (``devices``), or
+    only where the group meets the rest of the network (``edge``). A
+    Wireshark ``display_filter`` is applied when the dataset is built."""
+
+    id: ItemId = ""
+    name: str = Field(min_length=1, max_length=80)
+    color: str = Field(default="", max_length=32)
+    members: DatasetMembers = Field(default_factory=DatasetMembers)
+    listen: Literal["devices", "edge"] = "devices"
+    filter: DatasetFilter = Field(default_factory=DatasetFilter)
+    display_filter: str = Field(default="", max_length=2000)
+    headers_only: bool = False
+
+    @field_validator("display_filter")
+    @classmethod
+    def _printable(cls, v: str) -> str:
+        return check_display_filter(v)
+
+
 class DatasetBackground(BaseModel):
     """Something that runs the whole recording: a command repeated every
     ``every_s`` (``repeat``), a command kept running (``run``), or iperf3
-    ``traffic``. Its traffic gets ``label`` (empty: none)."""
+    ``traffic``. Its traffic gets ``label`` (empty: none). On a ``group`` it
+    runs on every member: ``{to}`` in the command is an address of the
+    ``to_group``'s members; traffic goes from the members to the
+    ``to_group``'s at ``bitrate``."""
 
     id: ItemId = ""
     kind: Literal["repeat", "run", "traffic"]
     node: str = Field(default="", max_length=128)
+    group: str = Field(default="", max_length=64)
+    to_group: str = Field(default="", max_length=64)
     command: str = Field(default="", max_length=4000)
     every_s: float = Field(default=2.0, ge=0.1, le=3600)
     flows: list[Iperf3Flow] = Field(default_factory=list, max_length=64)
+    protocol: Literal["tcp", "udp"] = "tcp"
+    bitrate: str = Field(default="1M", pattern=r"^\d+(\.\d+)?[KMGkmg]?$")
     label: Label = ""
 
 
@@ -1506,6 +1609,8 @@ class DatasetOptions(BaseModel):
     )
     idle_timeout_s: int = Field(default=120, ge=1, le=3600)
     splt: int = Field(default=0, ge=0, le=32)  # first-packet features (0: off)
+    # A new pcap file every this many minutes (flows are cut at the boundary).
+    chunk_minutes: float = Field(default=30.0, ge=0.5, le=1440)
 
 
 class DatasetRecipe(BaseModel):
@@ -1517,6 +1622,8 @@ class DatasetRecipe(BaseModel):
     id: str = Field(default="", max_length=64)
     name: str = Field(min_length=1, max_length=120)
     notes: str = Field(default="", max_length=4000)
+    groups: list[DatasetGroup] = Field(default_factory=list, max_length=32)
+    # Before groups: capture points (read as groups).
     capture: list[DatasetCapture] = Field(default_factory=list, max_length=32)
     background: list[DatasetBackground] = Field(default_factory=list, max_length=32)
     steps: list[DatasetStep] = Field(default_factory=list, max_length=64)
@@ -1551,6 +1658,34 @@ class DatasetBuildRequest(BaseModel):
     default_label: Label | None = None
     rules: list[DatasetRule] | None = Field(default=None, max_length=64)
     options: DatasetOptions | None = None
+    # Group id -> a Wireshark display filter ("" clears the recipe's).
+    display_filters: dict[str, Annotated[str, Field(max_length=2000)]] | None = None
+
+
+class DatasetFilterCheck(BaseModel):
+    """Filters to check before recording: a recipe's ``group`` (its filter
+    compiled as the recording would, then checked), a capture (BPF) filter
+    and/or a Wireshark display filter."""
+
+    recipe: DatasetRecipe | None = None
+    group: str = Field(default="", max_length=64)
+    bpf: str | None = Field(default=None, max_length=8000)
+    display: str | None = Field(default=None, max_length=2000)
+
+
+class DatasetFilterVerdict(BaseModel):
+    ok: bool
+    checked: bool  # False: the tool to check it is missing here
+    error: str = ""
+
+
+class DatasetFilterCheckOut(BaseModel):
+    # The group's filter as tcpdump will get it, and its direction (in/out/None).
+    compiled: str | None = None
+    direction: str | None = None
+    error: str = ""  # why the group's filter could not be compiled
+    bpf: DatasetFilterVerdict | None = None
+    display: DatasetFilterVerdict | None = None
 
 
 class DatasetFileOut(BaseModel):
@@ -1559,6 +1694,7 @@ class DatasetFileOut(BaseModel):
     rows: int | None = None
     description: str = ""
     url: str
+    group: str = ""  # the group whose folder it is in (empty: the whole dataset)
 
 
 class DatasetBuildOut(BaseModel):
@@ -1585,15 +1721,19 @@ class DatasetRecordingOut(BaseModel):
     name: str
     status: str
     live: bool
-    # The capture points as interfaces: {id, point, endpoint, filter, snaplen, file}.
+    # The capture points as interfaces: {id, group, name, endpoint, dir, bpf,
+    # direction, snaplen} (empty in listings).
     captures: list[dict[str, Any]] = []
+    # The groups: {id, name, folder, color, and once it ended points, packets,
+    # bytes, dropped_by_kernel, bpf, …}.
+    groups: list[dict[str, Any]] = []
     # The normalized recipe (empty in listings).
     recipe: dict[str, Any] = {}
-    # Points and blocks with what happened, stopped_by, packets, build_job_id.
+    # Groups, points (not in listings) and blocks with what happened,
+    # stopped_by, packets, build_job_id.
     result: dict[str, Any] | None = None
-    # While it runs: phase, elapsed, per-point counts, block states.
+    # While it runs: phase, elapsed, per-group counts, disk free, block states.
     live_state: dict[str, Any] | None = None
     builds: list[DatasetBuildOut] = []
     job: JobOut
     ws_path: str
-    pcap_files: list[DatasetFileOut] = []
