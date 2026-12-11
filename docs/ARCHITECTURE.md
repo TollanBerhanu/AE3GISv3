@@ -785,8 +785,10 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   **stages** (`domain/datasets/schedule.py`). The recording ends with its
   activity or `duration_s`, by hand, past `dataset_max_seconds` (48 h), past
   `dataset_max_bytes` (0: no budget), when the data volume's free space falls
-  under `dataset_min_free_bytes` (`limit:disk`; a recording needs twice that
-  to start), or when every point has stopped.
+  under `dataset_min_free_bytes` (1 GB, `limit:disk`: the server's disk never
+  fills; a recording starts with a warning under `dataset_warn_free_bytes`,
+  10 GB, shown in the panel and the agent's reply, and is refused only under
+  the floor itself), or when every point has stopped.
 - **Blocks** (`services/datasets/blocks.py`): command, loop, steps, traffic
   (iperf3 through its own netns driver), wait, and `group`. Commands run with
   `exec_stream`, marked `AE3GIS_BG=ds-<recording>-<block>`
