@@ -5,7 +5,7 @@ import { useAppShallow } from '@/store/selectors';
 import { cn } from '@/lib/cn';
 import { startPolling } from '@/features/deployment/statusPolling';
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@/ui';
-import { estimate, formatDuration, recipeProblems, type GroupView, type Recipe, type RecipeContext } from './model';
+import { activityTotal, formatDuration, recipeProblems, type GroupView, type Recipe, type RecipeContext } from './model';
 import { OptionsPopover } from './cards/OptionsPopover';
 import { openRecording, startRecording, stopRecording } from './actions';
 
@@ -27,7 +27,7 @@ export function RecordBar({ recipe, ctx, views, edit }: { recipe: Recipe; ctx: R
   const recording = activity.find((a) => a.kind === 'dataset_record');
   const drivers = activity.filter((a) => DRIVERS.includes(a.kind));
   const problems = recipeProblems(recipe, ctx, views);
-  const total = estimate(recipe).total + recipe.options.warmup_s + recipe.options.tail_s;
+  const total = activityTotal(recipe) + recipe.options.warmup_s + recipe.options.tail_s;
   const points = views.reduce((n, v) => n + v.points.length, 0);
 
   const checks: Check[] = [

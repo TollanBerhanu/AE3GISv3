@@ -289,6 +289,26 @@ describe('project() — the live lab view', () => {
     expect(project({ topology: fixture(), scope: { level: 'root' }, expanded: {} }).nodes[0].data.marked).toBeUndefined();
   });
 
+  it('fades what is not in the marked set, and colours the links it captures on', () => {
+    const mark = { color: 'var(--chart-3)', label: 'Office' };
+    const marks = new Map([['h1', mark]]);
+    const markLinks = new Map([['c-h', 'var(--chart-3)']]);
+    const inSubnet = project({ topology: fixture(), scope: { level: 'subnet', siteId: 'site-a', subnetId: 'sub-1' }, expanded: {}, marks, markLinks });
+    expect(inSubnet.nodes.find((n) => n.id === 'h1')!.data.dimmed).toBeUndefined();
+    expect(inSubnet.nodes.find((n) => n.id === 'sw1')!.data.dimmed).toBe(true);
+    expect(inSubnet.edges.find((e) => e.id === 'c-h')!.data).toMatchObject({ mark: 'var(--chart-3)' });
+    expect(inSubnet.edges.find((e) => e.id === 'c-h')!.data!.dimmed).toBeUndefined();
+    expect(inSubnet.edges.find((e) => e.id === 'c-up')!.data!.dimmed).toBe(true);
+    // Collapsed cards: the one holding a member stays lit.
+    const atSite = project({ topology: fixture(), scope: { level: 'site', siteId: 'site-a' }, expanded: {}, marks, markLinks });
+    expect(atSite.nodes.find((n) => n.id === 'sub-1')!.data.dimmed).toBeUndefined();
+    expect(atSite.nodes.find((n) => n.id === 'sub-2')!.data.dimmed).toBe(true);
+    // Nothing marked: nothing fades.
+    const plain = project({ topology: fixture(), scope: { level: 'subnet', siteId: 'site-a', subnetId: 'sub-1' }, expanded: {}, marks: new Map() });
+    expect(plain.nodes.some((n) => (n.data as { dimmed?: boolean }).dimmed)).toBe(false);
+    expect(plain.edges.some((e) => e.data?.dimmed)).toBe(false);
+  });
+
   it("a device's own leg edge shows its traffic", () => {
     const t = fixture();
     t.sites[0].subnets[0].containers[2].interfaces = [{ subnetId: 'sub-2', ip: '10.0.2.9' }];

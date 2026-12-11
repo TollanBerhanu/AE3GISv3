@@ -3,12 +3,17 @@
 // backend takes it (api.DatasetRecipe), so recording sends it as it is.
 import type * as api from '@/api/client';
 import { generateId } from '@/lib/ids';
-import type { DatasetBackground, DatasetCapture, DatasetLabel, DatasetOptions, DatasetRecipe, DatasetRule, DatasetStep, TopologyData } from '@/types/topology';
-import { completeGroup, devicesOf, fromCapture, groupColor, groupMembers, groupPoints, groupProblem, type Device, type Group, type Link } from './groups';
+import type {
+  DatasetActivity, DatasetBackground, DatasetCapture, DatasetLabel, DatasetOptions, DatasetRecipe, DatasetRule, DatasetStep, DatasetTargets, TopologyData,
+} from '@/types/topology';
+import {
+  completeGroup, devicesOf, fromCapture, groupColor, groupMembers, groupPoints, groupProblem, hasTargets, linksOf, targetDevices,
+  type Device, type Group, type Link,
+} from './groups';
 
 export type Recipe = DatasetRecipe;
-export type BackgroundItem = DatasetBackground;
-export type Step = DatasetStep;
+export type Activity = DatasetActivity;
+export type Targets = DatasetTargets;
 export type Rule = DatasetRule;
 export type Capture = DatasetCapture;
 export type Label = DatasetLabel;
@@ -65,6 +70,7 @@ export function defaultRecipe(name: string): Recipe {
     notes: '',
     groups: [],
     capture: [],
+    activity: [],
     background: [],
     steps: [],
     labels: [],
@@ -75,12 +81,101 @@ export function defaultRecipe(name: string): Recipe {
   };
 }
 
+export function emptyTargets(): Targets {
+  return { nodes: [], groups: [], subnets: [] };
+}
+
+function completeTargets(t: Partial<Targets> | null | undefined): Targets {
+  return { nodes: [...(t?.nodes ?? [])], groups: [...(t?.groups ?? [])], subnets: [...(t?.subnets ?? [])] };
+}
+
+/** A new timeline item: a command or traffic (on `near` when given), or a wait. */
+export function newActivity(kind: Activity['kind'], near?: string): Activity {
+  return {
+    id: generateId('act'),
+    kind,
+    on: { ...emptyTargets(), nodes: near && kind !== 'wait' ? [near] : [] },
+    to: emptyTargets(),
+    command: '',
+    repeat_s: null,
+    start: 'after',
+    stop: kind === 'command' ? 'exit' : kind === 'traffic' ? 'end' : 'after',
+    seconds: kind === 'wait' ? 30 : null,
+    protocol: 'tcp',
+    bitrate: '1M',
+    label: '',
+    also: emptyTargets(),
+  };
+}
+
+function completeActivity(a: Partial<Activity>): Activity {
+  const base = newActivity(a.kind ?? 'command');
+  return {
+    ...base,
+    ...a,
+    id: a.id || base.id,
+    on: completeTargets(a.on),
+    to: completeTargets(a.to),
+    also: completeTargets(a.also),
+  } as Activity;
+}
+
+/** An older recipe's background (everything from the start to the end) and
+ *  steps (one after another) as timeline items (as the backend reads them). */
+export function fromLegacy(background: readonly Partial<DatasetBackground>[], steps: readonly Partial<DatasetStep>[]): Activity[] {
+  const out: Activity[] = [];
+  background.forEach((b, i) => {
+    const start: Activity['start'] = i ? 'with' : 'after';
+    const on = b.group ? { ...emptyTargets(), groups: [b.group] } : { ...emptyTargets(), nodes: b.node ? [b.node] : [] };
+    const to = b.to_group ? { ...emptyTargets(), groups: [b.to_group] } : emptyTargets();
+    const base = { ...newActivity('command'), id: b.id || generateId('act'), on, to, start, stop: 'end' as const, label: b.label ?? '' };
+    if (b.kind === 'traffic' && !b.group) {
+      (b.flows ?? []).forEach((f, j) => {
+        out.push({
+          ...base,
+          id: j ? generateId('act') : base.id,
+          kind: 'traffic',
+          start: j ? 'with' : start,
+          on: { ...emptyTargets(), nodes: f.client ? [f.client] : [] },
+          to: { ...emptyTargets(), nodes: f.server ? [f.server] : [] },
+          protocol: f.protocol === 'udp' ? 'udp' : 'tcp',
+          bitrate: f.bitrate || '1M',
+        });
+      });
+    } else if (b.kind === 'traffic') {
+      out.push({ ...base, kind: 'traffic', protocol: b.protocol ?? 'tcp', bitrate: b.bitrate || '1M' });
+    } else {
+      out.push({ ...base, command: b.command ?? '', repeat_s: b.kind === 'repeat' ? b.every_s ?? 2 : null });
+    }
+  });
+  for (const st of steps) {
+    if (st.kind === 'wait') {
+      out.push({ ...newActivity('wait'), id: st.id || generateId('act'), seconds: st.seconds ?? 30, label: st.label ?? '' });
+    } else {
+      out.push({
+        ...newActivity('command', st.node || undefined),
+        id: st.id || generateId('act'),
+        command: st.command ?? '',
+        stop: st.seconds ? 'after' : 'exit',
+        seconds: st.seconds ?? null,
+        label: st.label ?? '',
+        also: { ...emptyTargets(), nodes: [...(st.also_from ?? [])] },
+      });
+    }
+  }
+  return out;
+}
+
 /** A recipe as stored, with every field there (older, hand-made or agent-made
- *  ones may lack some; an older one's capture points become groups). */
+ *  ones may lack some; an older one's capture points become groups, its
+ *  background and steps a timeline, its rules' node lists rule sides). */
 export function complete(r: Partial<Raw> & { id?: string; name?: string }): Recipe {
   const base = defaultRecipe(r.name ?? 'Dataset');
   const capture = (r.capture ?? []).map((c) => ({ ...c, filter: c.filter ?? '', headers_only: c.headers_only ?? false, id: c.id || generateId('pt') }));
-  const groups = r.groups?.length ? r.groups.map((g) => completeGroup(g as Partial<Group>)) : fromCapture(capture);
+  const groups = r.groups?.length ? r.groups.map((g, i) => completeGroup(g as Partial<Group>, i)) : fromCapture(capture);
+  const activity = r.activity?.length
+    ? r.activity.map((a) => completeActivity(a as Partial<Activity>))
+    : fromLegacy((r.background ?? []) as Partial<DatasetBackground>[], (r.steps ?? []) as Partial<DatasetStep>[]);
   return {
     ...base,
     ...r,
@@ -90,38 +185,46 @@ export function complete(r: Partial<Raw> & { id?: string; name?: string }): Reci
     default_label: r.default_label || DEFAULT_LABEL,
     groups,
     capture: [],
-    background: (r.background ?? []).map((b) => ({ ...newBackground(b.kind), ...b, id: b.id || generateId('bg') }) as BackgroundItem),
-    steps: (r.steps ?? []).map((x) => ({ ...newStep(x.kind), ...x, id: x.id || generateId('step') }) as Step),
+    activity,
+    background: [],
+    steps: [],
     labels: (r.labels ?? []).map((l) => ({ ...l, color: l.color ?? '' })),
-    rules: (r.rules ?? []).map((x) => ({ ...newRule(), ...x, id: x.id || generateId('rule') }) as Rule),
+    rules: (r.rules ?? []).map((x) => completeRule(x as Partial<Rule>)),
     options: { ...DEFAULT_OPTIONS, ...(r.options ?? {}) } as Options,
   };
 }
 
-/** The members of a recipe's group, each in the group's colour (the canvas
- *  marks them while the group is open). */
-export function groupMarks(t: TopologyData, recipeId: string, groupId: string): Map<string, { color: string; label: string }> | undefined {
+function completeRule(x: Partial<Rule>): Rule {
+  const a = completeTargets(x.a);
+  const b = completeTargets(x.b);
+  if (!hasTargets(a) && x.from_nodes?.length) a.nodes = [...x.from_nodes];
+  if (!hasTargets(b) && x.to_nodes?.length) b.nodes = [...x.to_nodes];
+  return { ...newRule(), ...x, id: x.id || generateId('rule'), a, b, from_nodes: null, to_nodes: null } as Rule;
+}
+
+/** What the canvas marks for an open group: its members in the group's
+ *  colour, and the links it captures on. */
+export interface GroupMarks { nodes: Map<string, { color: string; label: string }>; links: Map<string, string> }
+
+export function groupMarks(t: TopologyData, recipeId: string, groupId: string, deployed: api.DeployedInterfaces | null = null): GroupMarks | undefined {
   const stored = t.datasets?.find((r) => r.id === recipeId);
   if (!stored) return undefined;
   const r = complete(stored);
   const g = r.groups.find((x) => x.id === groupId);
   if (!g) return undefined;
-  const mark = { color: groupColor(r.groups, g.id), label: g.name };
-  return new Map(groupMembers(g, devicesOf(t), t).map((id) => [id, mark]));
-}
-
-export function newBackground(kind: BackgroundItem['kind'], near?: string, group = ''): BackgroundItem {
-  return { id: generateId('bg'), kind, node: group ? '' : near ?? '', group, to_group: '', command: '', every_s: 2, flows: [], protocol: 'tcp', bitrate: '1M', label: '' };
-}
-
-export function newStep(kind: Step['kind'], near?: string): Step {
-  return kind === 'wait'
-    ? { id: generateId('step'), kind, node: '', command: '', seconds: 30, label: '', also_from: [] }
-    : { id: generateId('step'), kind, node: near ?? '', command: '', seconds: null, label: '', also_from: [] };
+  const color = groupColor(r.groups, g.id);
+  const mark = { color, label: g.name };
+  const devices = devicesOf(t);
+  const members = groupMembers(g, devices, t);
+  const points = groupPoints(g, members, linksOf(t, deployed), devices);
+  return {
+    nodes: new Map(members.map((id) => [id, mark])),
+    links: new Map(points.filter((p) => p.link).map((p) => [p.link, color])),
+  };
 }
 
 export function newRule(label = ''): Rule {
-  return { id: generateId('rule'), from_nodes: null, to_nodes: null, protocol: 'any', port: null, label };
+  return { id: generateId('rule'), a: emptyTargets(), b: emptyTargets(), from_nodes: null, to_nodes: null, protocol: 'any', port: null, label };
 }
 
 /** The rules for what a lab says by itself (routing, multicast, IPv6 housekeeping). */
@@ -132,11 +235,10 @@ export function infrastructureRules(): Rule[] {
 // ── labels ─────────────────────────────────────────────────────────
 
 /** The labels in priority order: the listed ones, then any an item or rule uses. */
-export function labelOrder(r: Pick<Recipe, 'labels' | 'background' | 'steps' | 'rules'>): string[] {
+export function labelOrder(r: Pick<Recipe, 'labels' | 'activity' | 'rules'>): string[] {
   const names = [
     ...r.labels.map((l) => l.name),
-    ...r.background.map((b) => b.label),
-    ...r.steps.map((s) => s.label),
+    ...r.activity.map((a) => a.label),
     ...r.rules.map((x) => x.label),
   ];
   return [...new Set(names.map((n) => n.trim()).filter(Boolean))];
@@ -160,12 +262,28 @@ export function renameLabel(r: Recipe, from: string, to: string): void {
   const name = to.trim();
   if (!name || name === from) return;
   for (const l of r.labels) if (l.name === from) l.name = name;
-  for (const x of [...r.background, ...r.steps, ...r.rules]) if (x.label === from) x.label = name;
+  for (const x of [...r.activity, ...r.rules]) if (x.label === from) x.label = name;
 }
 
 /** How many items and rules use a label. */
 export function labelUses(r: Recipe, label: string): number {
-  return [...r.background, ...r.steps, ...r.rules].filter((x) => x.label === label).length;
+  return [...r.activity, ...r.rules].filter((x) => x.label === label).length;
+}
+
+/** Take a label off the list, the items and the rules. */
+export function removeLabel(r: Recipe, name: string): void {
+  r.labels = r.labels.filter((l) => l.name !== name);
+  for (const x of r.activity) if (x.label === name) x.label = '';
+  r.rules = r.rules.filter((x) => x.label !== name);
+}
+
+/** Move a label up or down: the list is written out whole, so labels only used by items join it. */
+export function moveLabel(r: Recipe, i: number, d: number): void {
+  const next = labelOrder(r);
+  if (i + d < 0 || i + d >= next.length) return;
+  [next[i], next[i + d]] = [next[i + d], next[i]];
+  const colors = new Map(r.labels.map((l) => [l.name, l.color ?? '']));
+  r.labels = next.map((name) => ({ name, color: colors.get(name) ?? '' }));
 }
 
 // ── ssh: a step that drives another host ───────────────────────────
@@ -204,42 +322,40 @@ export function sshNodes(command: string, nodes: ReadonlyMap<string, RecipeNode>
 
 // ── problems ───────────────────────────────────────────────────────
 
-export interface Problem { where: 'capture' | 'background' | 'steps' | 'labels' | 'options'; id?: string; text: string }
+export interface Problem { where: 'capture' | 'activity' | 'labels' | 'options'; id?: string; text: string }
 
 const RATE = /^\d+(\.\d+)?[KMGkmg]?$/;
 
-export function backgroundProblem(b: BackgroundItem, ctx: RecipeContext, groups: readonly Group[] = []): string | null {
-  if (b.group) {
-    const ids = new Set(groups.map((g) => g.id));
-    if (!ids.has(b.group)) return 'Group removed';
-    if (b.to_group && !ids.has(b.to_group)) return 'Destination group removed';
-    if (b.kind === 'traffic') {
-      if (!b.to_group) return 'No destination group';
-      return b.bitrate && !RATE.test(b.bitrate.trim()) ? 'Invalid rate (e.g. 1M, 500K)' : null;
-    }
-    if (!b.command.trim()) return 'No command';
-    if (b.command.includes('{to}') && !b.to_group) return '{to} needs a destination group';
-    return null;
-  }
-  if (b.kind === 'traffic') {
-    if (!b.flows.length) return 'No flows';
-    for (const [i, f] of b.flows.entries()) {
-      if (!ctx.nodes.has(f.client) || !ctx.nodes.has(f.server)) return `Flow ${i + 1}: missing device`;
-      if (f.client === f.server) return `Flow ${i + 1}: same sender and receiver`;
-      if (f.bitrate && !RATE.test(f.bitrate.trim())) return `Flow ${i + 1}: invalid rate (e.g. 1M, 500K)`;
-    }
-    return null;
-  }
-  if (!ctx.nodes.has(b.node)) return b.node ? 'Device not in the topology' : groups.length ? 'No device or group' : 'No device';
-  if (!b.command.trim()) return 'No command';
+/** A target set naming something no longer there, else null. */
+export function targetsProblem(t: Targets, ctx: RecipeContext, groups: readonly Group[]): string | null {
+  if (t.nodes.some((n) => !ctx.nodes.has(n))) return 'Device removed';
+  if (t.groups.some((g) => !groups.some((x) => x.id === g))) return 'Group removed';
+  const subnets = new Set(ctx.topology.sites.flatMap((s) => s.subnets.map((x) => x.id)));
+  if (t.subnets.some((x) => !subnets.has(x))) return 'Subnet removed';
   return null;
 }
 
-export function stepProblem(s: Step, ctx: RecipeContext): string | null {
-  if (s.kind === 'wait') return s.seconds && s.seconds > 0 ? null : 'No duration';
-  if (!ctx.nodes.has(s.node)) return s.node ? 'Device not in the topology' : 'No device';
-  if (!s.command.trim()) return 'No command';
-  if ((s.also_from ?? []).some((n) => !ctx.nodes.has(n))) return '"Also label" device not in the topology';
+/** Whether an item ends by itself (else it runs until it is stopped or the end). */
+export function endsByItself(a: Activity): boolean {
+  if (a.kind === 'wait' || a.stop === 'after') return true;
+  return a.kind === 'command' && a.stop === 'exit' && !a.repeat_s;
+}
+
+export function activityProblem(a: Activity, ctx: RecipeContext, groups: readonly Group[] = []): string | null {
+  if (a.kind === 'wait') return a.seconds && a.seconds > 0 ? null : 'No duration';
+  const on = a.kind === 'traffic' ? 'No senders' : 'No device';
+  if (!hasTargets(a.on)) return on;
+  const bad = targetsProblem(a.on, ctx, groups) ?? targetsProblem(a.to, ctx, groups) ?? targetsProblem(a.also, ctx, groups);
+  if (bad) return bad;
+  if (!targetDevices(a.on, groups, ctx.devices, ctx.topology).length) return a.kind === 'traffic' ? 'No senders' : 'No devices';
+  if (a.kind === 'traffic') {
+    if (!hasTargets(a.to)) return 'No receivers';
+    if (a.bitrate && !RATE.test(a.bitrate.trim())) return 'Invalid rate (e.g. 1M, 500K)';
+  } else {
+    if (!a.command.trim()) return 'No command';
+    if (a.command.includes('{to}') && !hasTargets(a.to)) return '{to} needs targets';
+  }
+  if (a.stop === 'after' && !(a.seconds && a.seconds > 0)) return 'No duration';
   return null;
 }
 
@@ -250,44 +366,48 @@ export function recipeProblems(r: Recipe, ctx: RecipeContext, views: readonly Gr
   for (const v of views) {
     if (v.problem) out.push({ where: 'capture', id: v.group.id, text: `${v.group.name || 'Group'}: ${v.problem}` });
   }
-  r.background.forEach((b, i) => {
-    const text = backgroundProblem(b, ctx, r.groups);
-    if (text) out.push({ where: 'background', id: b.id, text: `Background ${i + 1}: ${text}` });
+  r.activity.forEach((a, i) => {
+    const text = activityProblem(a, ctx, r.groups);
+    if (text) out.push({ where: 'activity', id: a.id, text: `Activity ${i + 1}: ${text}` });
   });
-  r.steps.forEach((s, i) => {
-    const text = stepProblem(s, ctx);
-    if (text) out.push({ where: 'steps', id: s.id, text: `Step ${i + 1}: ${text}` });
-  });
-  if (!r.steps.length && !(r.options.duration_s && r.options.duration_s > 0)) {
-    out.push({ where: 'options', text: 'No steps or fixed duration' });
+  if (!r.activity.some(endsByItself) && !(r.options.duration_s && r.options.duration_s > 0)) {
+    out.push({ where: 'options', text: 'Nothing ends by itself: set how long to record' });
   }
   for (const rule of r.rules) {
     if (!rule.label.trim()) out.push({ where: 'labels', id: rule.id, text: 'Rule without a label' });
-    if ([...(rule.from_nodes ?? []), ...(rule.to_nodes ?? [])].some((n) => !ctx.nodes.has(n))) {
-      out.push({ where: 'labels', id: rule.id, text: 'Rule device not in the topology' });
-    }
+    const bad = targetsProblem(rule.a, ctx, r.groups) ?? targetsProblem(rule.b, ctx, r.groups);
+    if (bad) out.push({ where: 'labels', id: rule.id, text: `Rule: ${bad.toLowerCase()}` });
   }
   if (!r.options.formats.length) out.push({ where: 'options', text: 'No output format' });
   return out;
 }
 
-// ── duration ───────────────────────────────────────────────────────
+// ── the timeline ───────────────────────────────────────────────────
 
-export interface Segment { id: string; label: string; start: number; end: number; estimated: boolean }
+/** How an item runs on the backend's time axis. */
+export function runOf(a: Activity): 'done' | 'for' | 'until_end' {
+  if (a.kind === 'wait' || a.stop === 'after') return 'for';
+  if (a.stop === 'end' || a.kind === 'traffic' || a.repeat_s) return 'until_end';
+  return 'done';
+}
 
-/** The steps one after another (a command's length is a guess unless limited),
- *  and how long the activity lasts (a set duration overrides). */
-export function estimate(r: Pick<Recipe, 'steps' | 'options'>): { segments: Segment[]; total: number } {
-  let t = 0;
-  const segments = r.steps.map((s) => {
-    const fixed = s.kind === 'wait' || !!s.seconds;
-    const length = fixed ? s.seconds ?? 0 : COMMAND_ESTIMATE_S;
-    const seg = { id: s.id, label: s.label, start: t, end: t + length, estimated: !fixed };
-    t += length;
-    return seg;
+/** The items as the blocks a recording plays (mirrors the backend's expand). */
+export function activityBlocks(r: Pick<Recipe, 'activity'>, name: (a: Activity, i: number) => string = (_a, i) => `${i + 1}`): RecordedBlock[] {
+  return r.activity.map((a, i) => {
+    const run = runOf(a);
+    return {
+      id: a.id,
+      name: name(a, i),
+      kind: a.kind,
+      label: a.label,
+      timing: { start: i && a.start === 'with' ? 'with' : 'after', offset_s: 0, run, seconds: run === 'for' ? a.seconds ?? 0 : null },
+    };
   });
-  const total = r.options.duration_s && r.options.duration_s > 0 ? r.options.duration_s : t;
-  return { segments, total };
+}
+
+/** How long the activity plays (a set duration overrides). */
+export function activityTotal(r: Pick<Recipe, 'activity' | 'options'>): number {
+  return planBlocks(activityBlocks(r), r.options.duration_s).total;
 }
 
 export function formatDuration(seconds: number): string {
@@ -299,11 +419,11 @@ export function formatDuration(seconds: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-/** Steps from a scenario phase (its commands, in order). */
-export function stepsFromPhase(phase: { executions: { containerId: string; script: string; args?: string[] }[] }): Step[] {
+/** Items from a scenario phase (its commands, in order). */
+export function activityFromPhase(phase: { executions: { containerId: string; script: string; args?: string[] }[] }): Activity[] {
   const quote = (a: string) => (/^[\w./:=@%+-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
   return phase.executions.map((x) => ({
-    ...newStep('command', x.containerId),
+    ...newActivity('command', x.containerId),
     command: [x.script, ...(x.args ?? []).map(quote)].join(' ').trim(),
   }));
 }

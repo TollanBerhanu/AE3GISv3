@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Ellipsis, Plus, ServerCog, Trash2 } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, Plus, ServerCog, Tags, Trash2 } from 'lucide-react';
 import { CommitInput } from '@/shell/inspector/CommitInput';
 import {
-  Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
-  IconButton, Input, MultiSelect, Select, Switch, type SelectOption,
+  Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton, Input, Popover, PopoverContent, PopoverTrigger,
+  Select, Switch, Tooltip, type SelectOption,
 } from '@/ui';
-import { ensureLabel, infrastructureRules, labelColor, labelOrder, labelUses, newRule, renameLabel, type Recipe, type Rule } from '../model';
+import { ensureLabel, infrastructureRules, labelColor, labelOrder, labelUses, moveLabel, newRule, removeLabel, renameLabel, type Recipe, type RecipeContext, type Rule } from '../model';
 import { LabelPicker } from '../LabelPicker';
-import { Card } from '../parts';
+import { Card, FieldLabel } from '../parts';
+import { TargetPicker } from '../TargetPicker';
 
 const PROTOCOLS: SelectOption<string>[] = [
-  { value: 'any', label: 'any protocol' },
+  { value: 'any', label: 'Any protocol' },
   { value: 'tcp', label: 'TCP' },
   { value: 'udp', label: 'UDP' },
   { value: 'icmp', label: 'ICMP' },
@@ -19,38 +20,100 @@ const PROTOCOLS: SelectOption<string>[] = [
   { value: 'igmp', label: 'IGMP' },
 ];
 
-/** The labels in priority order, what everything else is, and rules for
- *  traffic the recipe does not script. */
-export function LabelsCard({ recipe, nodeOptions, edit, problem }: {
+const TIPS = {
+  card: 'Traffic an activity starts gets that activity’s label. Rules label the rest, the first matching rule winning; anything left gets the default label.',
+  labels: 'Rename, reorder or remove labels. When several labels match the same traffic, the one higher in this list wins.',
+  rule: 'Traffic between these devices, in either direction (empty: any device).',
+  rest: 'The label of traffic no activity and no rule explains.',
+};
+
+/** How traffic gets labelled beyond the activities: rules, then the default label. */
+export function LabelsCard({ recipe, ctx, edit, problem }: {
   recipe: Recipe;
-  nodeOptions: SelectOption[];
+  ctx: RecipeContext;
   edit: (change: (r: Recipe) => void) => void;
   problem?: boolean;
 }) {
   const order = labelOrder(recipe);
-  const [adding, setAdding] = useState(false);
   const hasInfra = recipe.rules.some((r) => r.label === 'infrastructure');
-  const pick = nodeOptions.map((o) => ({ value: o.value, label: String(o.label) }));
-
   return (
     <Card
-      title="Labels"
-      hint={recipe.labeled ? (order.length > 1 ? 'By priority' : undefined) : 'Off'}
+      title="Labeling"
+      tip={TIPS.card}
+      hint={recipe.labeled ? undefined : 'Off'}
       problem={problem}
       action={
-        <label className="flex items-center gap-1.5 text-2xs text-fg-muted">
-          Enabled
-          <Switch checked={recipe.labeled} onCheckedChange={(labeled) => edit((r) => { r.labeled = labeled; })} aria-label="Labelling enabled" />
-        </label>
+        <>
+          {recipe.labeled ? <LabelsPopover recipe={recipe} order={order} edit={edit} /> : null}
+          <Switch checked={recipe.labeled} onCheckedChange={(labeled) => edit((r) => { r.labeled = labeled; })} aria-label="Labeling on" />
+        </>
       }
     >
       {recipe.labeled ? (
         <>
+          {recipe.rules.length ? (
+            <div className="space-y-1.5">
+              {recipe.rules.map((rule, i) => (
+                <RuleRow
+                  key={rule.id}
+                  rule={rule}
+                  recipe={recipe}
+                  ctx={ctx}
+                  order={order}
+                  onChange={(change) => edit((r) => { change(r.rules[i]); ensureLabel(r, r.rules[i].label); })}
+                  onRemove={() => edit((r) => { r.rules.splice(i, 1); })}
+                />
+              ))}
+            </div>
+          ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="xs" variant="ghost"><Plus /> Rule</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onSelect={() => edit((r) => { r.rules.push(newRule(order[0] ?? '')); })}><Plus /> Custom rule</DropdownMenuItem>
+              <DropdownMenuItem disabled={hasInfra} onSelect={() => edit((r) => { r.rules.push(...infrastructureRules()); ensureLabel(r, 'infrastructure'); })}>
+                <ServerCog /> Infrastructure (OSPF, IGMP, ICMPv6)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <div className="flex items-center gap-2 border-t border-border/70 pt-2">
+            <FieldLabel tip={TIPS.rest}>Everything else</FieldLabel>
+            <ArrowRight className="size-3 text-fg-subtle" aria-hidden />
+            <div className="w-36">
+              <CommitInput
+                className="h-6 text-xs"
+                value={recipe.default_label}
+                onCommit={(v) => edit((r) => { r.default_label = v.trim() || 'unlabeled'; })}
+                validate={(v) => (order.includes(v.trim()) ? 'Already a label' : null)}
+                aria-label="Default label"
+              />
+            </div>
+          </div>
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
+/** The labels in priority order: rename, move, remove, add. */
+function LabelsPopover({ recipe, order, edit }: { recipe: Recipe; order: string[]; edit: (change: (r: Recipe) => void) => void }) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <Popover>
+      <Tooltip content={<span className="block max-w-56 whitespace-normal">{TIPS.labels}</span>} side="top">
+        <PopoverTrigger asChild>
+          <Button size="xs" variant="ghost"><Tags /> Labels{order.length ? ` (${order.length})` : ''}</Button>
+        </PopoverTrigger>
+      </Tooltip>
+      <PopoverContent className="w-72 space-y-1.5 p-2" align="end">
+        <p className="px-1 text-2xs text-fg-muted">Higher wins when several match.</p>
+        {order.length ? (
           <ul className="space-y-0.5">
             {order.map((name, i) => {
               const uses = labelUses(recipe, name);
               return (
-                <li key={name} className="group/label flex items-center gap-1.5 rounded-md pl-1 hover:bg-hover/60">
+                <li key={name} className="group/label flex items-center gap-1 rounded-md pl-1 hover:bg-hover/60">
                   <span className="size-2.5 shrink-0 rounded-full" style={{ background: labelColor(order, name, recipe.default_label) }} aria-hidden />
                   <div className="min-w-0 flex-1">
                     <CommitInput
@@ -61,134 +124,60 @@ export function LabelsCard({ recipe, nodeOptions, edit, problem }: {
                       aria-label={`Label ${name}`}
                     />
                   </div>
-                  <span className="shrink-0 text-2xs tabular-nums text-fg-subtle">{uses ? `${uses} use${uses === 1 ? '' : 's'}` : 'unused'}</span>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <IconButton label={`${name}: actions`} size="icon-xs" className="opacity-60 group-hover/label:opacity-100"><Ellipsis /></IconButton>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem disabled={i === 0} onSelect={() => edit((r) => { move(r, order, i, -1); })}><ChevronUp /> Higher priority</DropdownMenuItem>
-                      <DropdownMenuItem disabled={i === order.length - 1} onSelect={() => edit((r) => { move(r, order, i, 1); })}><ChevronDown /> Lower priority</DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="danger" onSelect={() => edit((r) => { removeLabel(r, name); })}>
-                        <Trash2 /> Remove
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <span className="shrink-0 text-2xs tabular-nums text-fg-subtle">{uses || ''}</span>
+                  <IconButton label={`${name}: higher`} size="icon-xs" disabled={i === 0} onClick={() => edit((r) => { moveLabel(r, i, -1); })}><ChevronUp /></IconButton>
+                  <IconButton label={`${name}: lower`} size="icon-xs" disabled={i === order.length - 1} onClick={() => edit((r) => { moveLabel(r, i, 1); })}><ChevronDown /></IconButton>
+                  <IconButton label={`Remove ${name}`} size="icon-xs" onClick={() => edit((r) => { removeLabel(r, name); })}><Trash2 /></IconButton>
                 </li>
               );
             })}
           </ul>
-          {adding ? (
-            <NewLabel
-              taken={order}
-              onDone={(v) => { setAdding(false); if (v) edit((r) => { ensureLabel(r, v); }); }}
-            />
-          ) : (
-            <Button size="xs" variant="ghost" onClick={() => setAdding(true)}><Plus /> Label</Button>
-          )}
-          <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-            <span>Default label</span>
-            <div className="w-32">
-              <CommitInput
-                className="h-6 text-xs"
-                value={recipe.default_label}
-                onCommit={(v) => edit((r) => { r.default_label = v.trim() || 'unlabeled'; })}
-                validate={(v) => (order.includes(v.trim()) ? 'Already a label' : null)}
-                aria-label="Default label"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5 pt-1">
-            <div className="flex items-center gap-2">
-              <span className="text-2xs font-medium uppercase tracking-wide text-fg-muted">Rules</span>
-              <span className="h-px flex-1 bg-border" />
-              {!hasInfra ? (
-                <Button size="xs" variant="ghost" onClick={() => edit((r) => { r.rules.push(...infrastructureRules()); ensureLabel(r, 'infrastructure'); })} title="Label OSPF, IGMP and ICMPv6 as infrastructure">
-                  <ServerCog /> Infrastructure
-                </Button>
-              ) : null}
-              <Button size="xs" variant="ghost" onClick={() => edit((r) => { r.rules.push(newRule(order[0] ?? '')); })}><Plus /> Rule</Button>
-            </div>
-            {recipe.rules.length === 0 ? (
-              <p className="text-2xs text-fg-subtle">For traffic no activity starts. Activities take precedence.</p>
-            ) : (
-              recipe.rules.map((rule, i) => (
-                <RuleRow
-                  key={rule.id}
-                  rule={rule}
-                  order={order}
-                  defaultLabel={recipe.default_label}
-                  nodes={pick}
-                  onChange={(change) => edit((r) => { change(r.rules[i]); ensureLabel(r, r.rules[i].label); })}
-                  onRemove={() => edit((r) => { r.rules.splice(i, 1); })}
-                />
-              ))
-            )}
-          </div>
-        </>
-      ) : null}
-    </Card>
+        ) : (
+          <p className="px-1 text-2xs text-fg-subtle">None yet.</p>
+        )}
+        {adding ? (
+          <NewLabel taken={order} onDone={(v) => { setAdding(false); if (v) edit((r) => { ensureLabel(r, v); }); }} />
+        ) : (
+          <Button size="xs" variant="ghost" onClick={() => setAdding(true)}><Plus /> New label</Button>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }
 
-/** Move a label up or down: the list is written out whole, so labels only used by items join it. */
-function move(r: Recipe, order: string[], i: number, d: number) {
-  const next = [...order];
-  [next[i], next[i + d]] = [next[i + d], next[i]];
-  const colors = new Map(r.labels.map((l) => [l.name, l.color ?? '']));
-  r.labels = next.map((name) => ({ name, color: colors.get(name) ?? '' }));
-}
-
-function removeLabel(r: Recipe, name: string) {
-  r.labels = r.labels.filter((l) => l.name !== name);
-  for (const x of [...r.background, ...r.steps]) if (x.label === name) x.label = '';
-  r.rules = r.rules.filter((x) => x.label !== name);
-}
-
-function RuleRow({ rule, order, defaultLabel, nodes, onChange, onRemove }: {
+function RuleRow({ rule, recipe, ctx, order, onChange, onRemove }: {
   rule: Rule;
+  recipe: Recipe;
+  ctx: RecipeContext;
   order: string[];
-  defaultLabel: string;
-  nodes: { value: string; label: string }[];
   onChange: (change: (r: Rule) => void) => void;
   onRemove: () => void;
 }) {
-  const [more, setMore] = useState(rule.protocol !== 'any' || rule.port != null);
   return (
-    <div className="group/rule space-y-1 rounded-md border border-border bg-surface p-1.5 text-2xs text-fg-muted">
-      <div className="flex items-center gap-1">
-        <span className="shrink-0">Between</span>
-        <MultiSelect size="sm" className="min-w-0 flex-1" value={rule.from_nodes ?? []} onValueChange={(v) => onChange((x) => { x.from_nodes = v.length ? v : null; })} options={nodes} placeholder="any device" aria-label="Between" />
+    <div className="group/rule space-y-1 rounded-md border border-border bg-surface p-1.5" role="group" aria-label="Rule">
+      <div className="flex items-start gap-1.5">
+        <div className="w-14 shrink-0 pt-1 leading-4"><FieldLabel tip={TIPS.rule}>Between</FieldLabel></div>
+        <TargetPicker className="flex-1" value={rule.a} onChange={(t) => onChange((x) => { x.a = t; })} groups={recipe.groups} ctx={ctx} ariaLabel="Between" emptyText="Any device" />
         <IconButton label="Remove rule" size="icon-xs" className="opacity-50 group-hover/rule:opacity-100" onClick={onRemove}><Trash2 /></IconButton>
       </div>
-      <div className="flex items-center gap-1">
-        <span className="shrink-0">And</span>
-        <MultiSelect size="sm" className="min-w-0 flex-1" value={rule.to_nodes ?? []} onValueChange={(v) => onChange((x) => { x.to_nodes = v.length ? v : null; })} options={nodes} placeholder="any device" aria-label="And" />
+      <div className="flex items-start gap-1.5">
+        <div className="w-14 shrink-0 pt-1 leading-4"><FieldLabel>and</FieldLabel></div>
+        <TargetPicker className="flex-1" value={rule.b} onChange={(t) => onChange((x) => { x.b = t; })} groups={recipe.groups} ctx={ctx} ariaLabel="And" emptyText="Any device" />
       </div>
-      <div className="flex flex-wrap items-center gap-1">
-        {more ? (
-          <>
-            <span>Protocol</span>
-            <Select size="sm" className="h-6 w-auto min-w-20 text-xs" value={String(rule.protocol)} onValueChange={(protocol) => onChange((x) => { x.protocol = protocol as Rule['protocol']; })} options={PROTOCOLS} aria-label="Protocol" />
-            <span>Port</span>
-            <input
-              type="number"
-              min={0}
-              max={65535}
-              className="h-6 w-16 rounded-md border border-border bg-surface px-1 text-right text-xs tabular-nums text-fg outline-none focus:border-accent"
-              value={rule.port ?? ''}
-              placeholder="any"
-              onChange={(e) => onChange((x) => { x.port = e.target.value === '' ? null : Math.min(Math.max(Math.round(Number(e.target.value)), 0), 65535); })}
-              aria-label="Port"
-            />
-          </>
-        ) : (
-          <button type="button" className="text-accent hover:underline" onClick={() => setMore(true)}>Protocol / port</button>
-        )}
-        <span>Label</span>
-        <LabelPicker value={rule.label} order={order} defaultLabel={defaultLabel} allowNone={false} onChange={(label) => onChange((x) => { x.label = label; })} />
+      <div className="flex flex-wrap items-center gap-1.5 pl-[3.875rem]">
+        <Select size="sm" className="h-6 w-auto min-w-24 text-xs" value={String(rule.protocol)} onValueChange={(protocol) => onChange((x) => { x.protocol = protocol as Rule['protocol']; })} options={PROTOCOLS} aria-label="Protocol" />
+        <input
+          type="number"
+          min={0}
+          max={65535}
+          className="h-6 w-20 rounded-md border border-border bg-surface px-1.5 text-xs tabular-nums text-fg outline-none placeholder:text-fg-subtle focus:border-accent"
+          value={rule.port ?? ''}
+          placeholder="Any port"
+          onChange={(e) => onChange((x) => { x.port = e.target.value === '' ? null : Math.min(Math.max(Math.round(Number(e.target.value)), 0), 65535); })}
+          aria-label="Port"
+        />
+        <ArrowRight className="size-3 text-fg-subtle" aria-hidden />
+        <LabelPicker value={rule.label} order={order} defaultLabel={recipe.default_label} allowNone={false} onChange={(label) => onChange((x) => { x.label = label; })} />
       </div>
     </div>
   );

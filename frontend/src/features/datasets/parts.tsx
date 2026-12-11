@@ -1,7 +1,55 @@
 // Small pieces the Datasets panel and the recording view share.
+import { useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { Badge } from '@/ui';
+import { Badge, Tooltip } from '@/ui';
 import { labelColor } from './model';
+
+/** A field's name; hovering it explains the field (dotted underline when it does). */
+export function FieldLabel({ children, tip, className: cls }: { children: React.ReactNode; tip?: React.ReactNode; className?: string }) {
+  const text = (
+    <span className={cn('text-2xs text-fg-muted', tip && 'cursor-help underline decoration-dotted decoration-fg-subtle underline-offset-2', cls)} tabIndex={tip ? 0 : undefined}>
+      {children}
+    </span>
+  );
+  return tip ? <Tooltip content={<span className="block max-w-64 whitespace-normal leading-snug">{tip}</span>} side="top" align="start">{text}</Tooltip> : text;
+}
+
+/** A labelled row: the name on the left (with its tooltip), the control on the right. */
+export function Field({ label, tip, children, className: cls }: { label: string; tip?: React.ReactNode; children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn('flex items-start gap-2', cls)}>
+      <div className="w-[4.25rem] shrink-0 pt-1 leading-4"><FieldLabel tip={tip}>{label}</FieldLabel></div>
+      <div className="min-w-0 flex-1 space-y-1">{children}</div>
+    </div>
+  );
+}
+
+/** Settings folded away until asked for: a row with a chevron that opens and
+ *  closes them, and how many inside are set. */
+export function Disclosure({ label = 'More options', count = 0, defaultOpen = false, children }: {
+  label?: string;
+  count?: number;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex items-center gap-1 rounded text-2xs font-medium text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40"
+      >
+        {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        {label}
+        {count ? <span className="font-normal text-fg-subtle">· {count} set</span> : null}
+      </button>
+      {open ? <div className="mt-1.5 space-y-2 border-l border-border pl-2.5">{children}</div> : null}
+    </div>
+  );
+}
 
 /** A label as a dot and its name, in its colour. */
 export function LabelChip({ label, order, defaultLabel, className: cls }: {
@@ -19,18 +67,24 @@ export function LabelChip({ label, order, defaultLabel, className: cls }: {
   );
 }
 
-/** One of the recipe's three parts: a titled card. */
-export function Card({ title, hint, action, children, problem }: {
+/** One of the recipe's three parts: a titled card (hovering the title explains it, given a tip). */
+export function Card({ title, tip, hint, action, children, problem }: {
   title: string;
+  tip?: React.ReactNode;
   hint?: React.ReactNode;
   action?: React.ReactNode;
   children: React.ReactNode;
   problem?: boolean;
 }) {
+  const heading = (
+    <h3 className={cn('text-xs font-semibold text-fg', tip && 'cursor-help underline decoration-dotted decoration-fg-subtle underline-offset-2')} tabIndex={tip ? 0 : undefined}>
+      {title}
+    </h3>
+  );
   return (
     <section aria-label={title} className={cn('rounded-lg border bg-surface', problem ? 'border-warning/50' : 'border-border')}>
       <header className="flex items-center gap-2 px-3 pb-1 pt-2.5">
-        <h3 className="text-xs font-semibold text-fg">{title}</h3>
+        {tip ? <Tooltip content={<span className="block max-w-64 whitespace-normal leading-snug">{tip}</span>} side="top" align="start">{heading}</Tooltip> : heading}
         {hint ? <span className="min-w-0 truncate text-2xs text-fg-muted">{hint}</span> : null}
         <span className="ml-auto flex shrink-0 items-center gap-1">{action}</span>
       </header>
@@ -89,7 +143,7 @@ export function LabelBar({ counts, order, defaultLabel }: { counts: Record<strin
 /** A small choice of two or three: buttons side by side, one pressed. */
 export function Segmented<T extends string>({ value, options, onChange, label, className: cls }: {
   value: T;
-  options: { value: T; label: string; title?: string }[];
+  options: { value: T; label: string; title?: string; disabled?: boolean }[];
   onChange: (v: T) => void;
   label: string;
   className?: string;
@@ -103,9 +157,10 @@ export function Segmented<T extends string>({ value, options, onChange, label, c
           role="radio"
           aria-checked={value === o.value}
           title={o.title}
+          disabled={o.disabled}
           onClick={() => onChange(o.value)}
           className={cn(
-            'rounded-[5px] px-2 py-0.5 text-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
+            'whitespace-nowrap rounded-[5px] px-2 py-0.5 text-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 disabled:pointer-events-none disabled:opacity-40',
             value === o.value ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg',
           )}
         >

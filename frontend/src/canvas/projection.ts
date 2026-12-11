@@ -20,6 +20,8 @@ export interface SiteNodeData extends Record<string, unknown> {
   busy?: string[];
   /** Devices inside that belong to the marked set (a dataset group being edited). */
   marked?: MarkedCount;
+  /** A set is marked and nothing inside belongs to it: drawn faded. */
+  dimmed?: boolean;
 }
 
 /** A device in a set being edited (a dataset's capture group): its colour and the set's name. */
@@ -58,6 +60,8 @@ export interface SubnetNodeData extends Record<string, unknown> {
   busy?: string[];
   /** Devices inside that belong to the marked set. */
   marked?: MarkedCount;
+  /** A set is marked and nothing inside belongs to it: drawn faded. */
+  dimmed?: boolean;
 }
 
 export interface DeviceNodeData extends Record<string, unknown> {
@@ -76,6 +80,8 @@ export interface DeviceNodeData extends Record<string, unknown> {
   busy?: NodeBusy;
   /** It belongs to the set being edited (a dataset's capture group). */
   mark?: NodeMark;
+  /** A set is marked and it is not in it: drawn faded. */
+  dimmed?: boolean;
   /** Its extra interface legs, by subnet name (multi-homing). */
   legs?: { subnet: string; ip: string }[];
   /** Drawn in another subnet's view because it joins that subnet through a leg:
@@ -116,6 +122,10 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   traffic?: TrafficDir;
   /** The capture watching this link (its job id). */
   captureJobId?: string;
+  /** The marked set captures on this link: its colour. */
+  mark?: string;
+  /** A set is marked and this link neither joins two of its devices nor is captured: drawn faded. */
+  dimmed?: boolean;
 }
 
 export type CanvasEdge = Edge<CanvasEdgeData, 'topology'>;
@@ -130,8 +140,11 @@ export interface ProjectionInput {
   activity?: CanvasActivity;
   /** The live lab view (see `liveIndex`). */
   live?: CanvasLive;
-  /** Devices to mark: the members of the dataset group being edited. */
+  /** Devices to mark: the members of the dataset group being edited (the
+   *  rest of the canvas fades while some are). */
   marks?: ReadonlyMap<string, NodeMark>;
+  /** Links the marked set captures on: connection id → its colour. */
+  markLinks?: ReadonlyMap<string, string>;
 }
 
 /** The live lab view indexed for the canvas. */
@@ -244,6 +257,8 @@ class Projector {
   private nodes: CanvasNode[] = [];
   private edges: CanvasEdge[] = [];
   private visible = new Set<string>();
+  /** Visible nodes that are marked or hold marked devices (spotlight). */
+  private lit = new Set<string>();
   private selectedNodes: Set<string>;
   private selectedEdges: Set<string>;
 
@@ -261,10 +276,28 @@ class Projector {
     return this.input.containerStatus?.[id];
   }
 
+  /** Some devices are marked: the canvas spotlights them. */
+  private get spotlight(): boolean {
+    return !!this.input.marks?.size;
+  }
+
   private push(node: CanvasNode) {
     node.selected = this.selectedNodes.has(node.id);
+    if (this.spotlight && node.data.kind !== 'group') {
+      const lit = node.data.kind === 'device' ? !!node.data.mark : !!node.data.marked;
+      if (lit) this.lit.add(node.id);
+      else node.data = { ...node.data, dimmed: true } as typeof node.data;
+    }
     this.nodes.push(node);
     this.visible.add(node.id);
+  }
+
+  /** How an edge between `source` and `target` shows the marked set. */
+  private edgeMark(id: string, source: string, target: string): Pick<CanvasEdgeData, 'mark' | 'dimmed'> {
+    if (!this.spotlight) return {};
+    const mark = this.input.markLinks?.get(id);
+    if (mark) return { mark };
+    return this.lit.has(source) && this.lit.has(target) ? {} : { dimmed: true };
   }
 
   private pushEdge(conn: Connection, source: string, target: string, variant: EdgeVariant, kind: ConnectionKind, active: boolean) {
@@ -283,6 +316,7 @@ class Projector {
         active,
         traffic: this.input.live?.linkTraffic.get(conn.id),
         captureJobId: this.input.activity?.captureConnections.get(conn.id),
+        ...this.edgeMark(conn.id, source, target),
       },
     });
   }
@@ -571,7 +605,7 @@ class Projector {
       type: 'topology',
       selectable: false,
       // A device's own leg is keyed like the collector reports it; merged legs pass theirs.
-      data: { variant: 'attachment', kind: 'container', connectionId: id, active: false, label, traffic: traffic ?? this.input.live?.linkTraffic.get(id) },
+      data: { variant: 'attachment', kind: 'container', connectionId: id, active: false, label, traffic: traffic ?? this.input.live?.linkTraffic.get(id), ...this.edgeMark(id, source, target) },
     });
   }
 

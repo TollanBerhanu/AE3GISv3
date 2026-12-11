@@ -28,6 +28,9 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
   const [path, labelX, labelY] = getStraightPath({ sourceX: sx, sourceY: sy, targetX: tx, targetY: ty });
   const variant = VARIANT[data?.variant ?? 'link'];
   const traffic = data?.traffic;
+  // A link the marked dataset group captures on: its colour, a little wider.
+  const mark = selected ? undefined : data?.mark;
+  const width = (selected ? variant.width + 0.75 : variant.width) + (mark ? 1 : 0);
 
   return (
     <>
@@ -43,8 +46,10 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
           traffic === 'rev' && 'edge-traffic-rev',
         )}
         style={{
-          strokeWidth: selected ? variant.width + 0.75 : variant.width,
+          strokeWidth: width,
           strokeDasharray: traffic ? TRAFFIC_DASH : undefined,
+          stroke: mark,
+          opacity: data?.dimmed ? 0.25 : undefined,
         }}
         interactionWidth={16}
       />

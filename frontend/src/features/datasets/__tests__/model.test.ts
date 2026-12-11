@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { TopologyData } from '@/types/topology';
 import {
-  complete, defaultRecipe, ensureLabel, estimate, formatDuration, infrastructureRules, labelColor, labelOrder, labelUses,
-  newBackground, newStep, planBlocks, recipeProblems, renameLabel, sshHosts, sshNodes, stepsFromPhase,
+  activityBlocks, activityFromPhase, activityTotal, complete, defaultRecipe, emptyTargets, ensureLabel, formatDuration, groupMarks, infrastructureRules,
+  labelColor, labelOrder, labelUses, moveLabel, newActivity, planBlocks, recipeProblems, removeLabel, renameLabel, sshHosts, sshNodes,
   type Recipe, type RecipeContext, type RecipeNode,
 } from '../model';
 import { devicesOf, linksOf, newGroup } from '../groups';
@@ -37,9 +37,9 @@ const ctx: RecipeContext = { nodes, connections: new Set(['c1']), topology, devi
 function ready(): Recipe {
   const r = defaultRecipe('B');
   r.groups.push(newGroup('OT', { nodes: ['hmi'] }));
-  r.background.push({ ...newBackground('repeat', 'hmi'), command: 'poll 10.0.3.50', label: 'scada-poll' });
-  r.steps.push({ ...newStep('wait'), seconds: 20 });
-  r.steps.push({ ...newStep('command', 'kali'), command: 'nmap -sn 10.0.3.0/24', label: 'recon' });
+  r.activity.push({ ...newActivity('command', 'hmi'), command: 'poll 10.0.3.50', repeat_s: 2, stop: 'end', label: 'scada-poll' });
+  r.activity.push({ ...newActivity('wait'), seconds: 20 });
+  r.activity.push({ ...newActivity('command', 'kali'), command: 'nmap -sn 10.0.3.0/24', label: 'recon' });
   return r;
 }
 
@@ -54,24 +54,79 @@ describe('a recipe', () => {
 
   it('names what is unfinished, item by item', () => {
     const r = ready();
-    r.steps[1].node = 'gone';
-    r.background.push(newBackground('traffic'));
+    r.activity[2].on.nodes = ['gone'];
+    r.activity.push(newActivity('traffic'));
+    r.activity.push({ ...newActivity('command', 'hmi'), command: 'curl {to}' });
+    r.activity.push({ ...newActivity('command', 'hmi'), command: 'x', stop: 'after', seconds: null });
     r.rules.push({ ...infrastructureRules()[0], label: '' });
+    r.rules.push({ ...infrastructureRules()[0], a: { ...emptyTargets(), groups: ['ghost'] } });
     r.options.formats = [];
     expect(recipeProblems(r, ctx).map((p) => p.text)).toEqual([
-      'Background 2: No flows',
-      'Step 2: Device not in the topology',
+      'Activity 3: Device removed',
+      'Activity 4: No senders',
+      'Activity 5: {to} needs targets',
+      'Activity 6: No duration',
       'Rule without a label',
+      'Rule: group removed',
       'No output format',
     ]);
   });
 
+  it('needs something that ends, or a set duration', () => {
+    const r = defaultRecipe('C');
+    r.groups.push(newGroup('OT', { nodes: ['hmi'] }));
+    r.activity.push({ ...newActivity('command', 'hmi'), command: 'poll', repeat_s: 5, stop: 'exit' }); // repeating never exits
+    expect(recipeProblems(r, ctx).map((p) => p.text)).toEqual(['Nothing ends by itself: set how long to record']);
+    r.activity.push({ ...newActivity('command', 'kali'), command: 'scan' });
+    expect(recipeProblems(r, ctx)).toEqual([]);
+  });
+
   it('fills what a stored recipe lacks, keeping what it has', () => {
-    const r = complete({ id: 'x', name: 'X', steps: [{ id: '', kind: 'wait', seconds: 5 } as never], options: { window_s: 2 } as never });
-    expect(r.steps[0]).toMatchObject({ kind: 'wait', seconds: 5, label: '', also_from: [] });
-    expect(r.steps[0].id).not.toBe('');
+    const r = complete({ id: 'x', name: 'X', activity: [{ id: '', kind: 'wait', seconds: 5 } as never], options: { window_s: 2 } as never });
+    expect(r.activity[0]).toMatchObject({ kind: 'wait', seconds: 5, label: '', on: emptyTargets(), also: emptyTargets() });
+    expect(r.activity[0].id).not.toBe('');
     expect(r.options).toMatchObject({ window_s: 2, warmup_s: 3, formats: ['csv', 'parquet'] });
-    expect(r).toMatchObject({ id: 'x', default_label: 'unlabeled', labeled: true, groups: [], capture: [], rules: [] });
+    expect(r).toMatchObject({ id: 'x', default_label: 'unlabeled', labeled: true, groups: [], capture: [], background: [], steps: [], rules: [] });
+  });
+
+  it('reads an older recipe: background then steps as one timeline, rule node lists as sides', () => {
+    const r = complete({
+      id: 'old',
+      name: 'Old',
+      background: [
+        { id: 'b1', kind: 'repeat', node: 'hmi', command: 'poll', every_s: 5, label: 'p' },
+        { id: 'b2', kind: 'run', group: 'g', to_group: 'h', command: 'curl {to}' },
+        { id: 'b3', kind: 'traffic', flows: [{ id: 'f', client: 'hmi', server: 'plc', protocol: 'udp', bitrate: '2M' }] },
+      ] as never,
+      steps: [
+        { id: 's1', kind: 'wait', seconds: 10 },
+        { id: 's2', kind: 'command', node: 'kali', command: 'scan', seconds: 30, also_from: ['hist'], label: 'r' },
+      ] as never,
+      rules: [{ id: 'r1', from_nodes: ['hmi'], to_nodes: null, protocol: 'any', port: null, label: 'x' }] as never,
+    });
+    expect(r.background).toEqual([]);
+    expect(r.steps).toEqual([]);
+    expect(r.activity.map((a) => [a.id, a.kind, a.start, a.stop, a.repeat_s])).toEqual([
+      ['b1', 'command', 'after', 'end', 5],
+      ['b2', 'command', 'with', 'end', null],
+      ['b3', 'traffic', 'with', 'end', null],
+      ['s1', 'wait', 'after', 'after', null],
+      ['s2', 'command', 'after', 'after', null],
+    ]);
+    expect(r.activity[1]).toMatchObject({ on: { groups: ['g'] }, to: { groups: ['h'] } });
+    expect(r.activity[2]).toMatchObject({ on: { nodes: ['hmi'] }, to: { nodes: ['plc'] }, protocol: 'udp', bitrate: '2M' });
+    expect(r.activity[4]).toMatchObject({ on: { nodes: ['kali'] }, seconds: 30, also: { nodes: ['hist'] }, label: 'r' });
+    expect(r.rules[0]).toMatchObject({ a: { nodes: ['hmi'] }, b: emptyTargets(), from_nodes: null });
+  });
+
+  it('gives a group stored without an id the same id on every read (the canvas and the panel agree)', () => {
+    const stored = { id: 'r', name: 'R', groups: [{ name: 'OT', members: { nodes: ['hmi'] } }] } as never;
+    expect(complete(stored).groups[0].id).toBe('g1');
+    expect(complete(stored).groups[0].id).toBe('g1');
+    const t = { ...topology, datasets: [stored] } as TopologyData;
+    const marks = groupMarks(t, 'r', 'g1');
+    expect([...marks!.nodes.keys()]).toEqual(['hmi']);
+    expect([...marks!.links.keys()]).toEqual(['c1']);
   });
 });
 
@@ -90,8 +145,18 @@ describe('labels', () => {
     r.rules.push(...infrastructureRules());
     expect(labelUses(r, 'infrastructure')).toBe(3);
     renameLabel(r, 'recon', 'scan');
-    expect(r.steps[1].label).toBe('scan');
+    expect(r.activity[2].label).toBe('scan');
     expect(labelUses(r, 'recon')).toBe(0);
+  });
+
+  it('move by priority and go away everywhere', () => {
+    const r = ready();
+    expect(labelOrder(r)).toEqual(['scada-poll', 'recon']);
+    moveLabel(r, 1, -1);
+    expect(labelOrder(r)).toEqual(['recon', 'scada-poll']);
+    removeLabel(r, 'recon');
+    expect(labelOrder(r)).toEqual(['scada-poll']);
+    expect(r.activity[2].label).toBe('');
   });
 
   it('take a chart colour by their place; the default label is muted', () => {
@@ -114,11 +179,23 @@ describe('ssh', () => {
   });
 });
 
-describe('duration', () => {
-  it('lays steps end to end; unfinished commands are a guess', () => {
-    const { segments, total } = estimate(ready());
-    expect(segments.map((s) => [s.start, s.end, s.estimated])).toEqual([[0, 20, false], [20, 25, true]]);
-    expect(total).toBe(25);
+describe('the timeline', () => {
+  it('mirrors the backend: items after or with the previous, stopping by exit, time or the end', () => {
+    const r = ready();
+    r.activity.push({ ...newActivity('command', 'hmi'), command: 'x', start: 'with', stop: 'after', seconds: 7 });
+    const blocks = activityBlocks(r);
+    expect(blocks.map((b) => [b.timing?.start, b.timing?.run, b.timing?.seconds])).toEqual([
+      ['after', 'until_end', null],
+      ['after', 'for', 20],
+      ['after', 'done', null],
+      ['with', 'for', 7],
+    ]);
+    const { bars, total } = planBlocks(blocks);
+    expect(bars.map((b) => [b.start, b.end])).toEqual([[0, 27], [0, 20], [20, 25], [20, 27]]);
+    expect(total).toBe(27);
+    expect(activityTotal(r)).toBe(27);
+    r.options.duration_s = 600;
+    expect(activityTotal(r)).toBe(600);
     expect(formatDuration(125)).toBe('2m 5s');
   });
 
@@ -133,7 +210,7 @@ describe('duration', () => {
   });
 });
 
-it('turns a scenario phase into steps, quoting arguments', () => {
-  const steps = stepsFromPhase({ executions: [{ containerId: 'kali', script: 'nmap', args: ['-sS', 'a b'] }] });
-  expect(steps[0]).toMatchObject({ kind: 'command', node: 'kali', command: "nmap -sS 'a b'" });
+it('turns a scenario phase into commands, quoting arguments', () => {
+  const items = activityFromPhase({ executions: [{ containerId: 'kali', script: 'nmap', args: ['-sS', 'a b'] }] });
+  expect(items[0]).toMatchObject({ kind: 'command', on: { nodes: ['kali'] }, command: "nmap -sS 'a b'" });
 });

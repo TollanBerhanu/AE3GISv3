@@ -207,7 +207,13 @@ type Full<T> = { [K in keyof T]-?: Exclude<T[K], undefined> };
 type RawRecipe = components['schemas']['DatasetRecipe'];
 export type DatasetBackground = Full<NonNullable<RawRecipe['background']>[number]>;
 export type DatasetStep = Full<NonNullable<RawRecipe['steps']>[number]>;
-export type DatasetRule = Full<NonNullable<RawRecipe['rules']>[number]>;
+type RawActivity = NonNullable<RawRecipe['activity']>[number];
+/** Devices by id, every member of capture groups, every host of subnets. */
+export type DatasetTargets = Full<NonNullable<RawActivity['on']>>;
+/** One item of the recording's timeline: a command, iperf3 traffic or a wait. */
+export type DatasetActivity = Omit<Full<RawActivity>, 'on' | 'to' | 'also'> & { on: DatasetTargets; to: DatasetTargets; also: DatasetTargets };
+type RawRule = NonNullable<RawRecipe['rules']>[number];
+export type DatasetRule = Omit<Full<RawRule>, 'a' | 'b'> & { a: DatasetTargets; b: DatasetTargets };
 export type DatasetCapture = Full<NonNullable<RawRecipe['capture']>[number]>;
 export type DatasetLabel = Full<NonNullable<RawRecipe['labels']>[number]>;
 export type DatasetOptions = Full<NonNullable<RawRecipe['options']>>;
@@ -220,10 +226,12 @@ export type DatasetProtocol = DatasetFilter['protocols'][number];
 export type DatasetGroup = Omit<Full<RawGroup>, 'members' | 'filter'> & { members: DatasetMembers; filter: DatasetFilter };
 
 /** A dataset recipe, stored exactly as the backend's recording API takes it
- *  (the capture groups, what runs the whole time, the steps, the labels); the
- *  type is generated from the backend's OpenAPI document. */
-export type DatasetRecipe = Omit<Full<RawRecipe>, 'groups' | 'background' | 'steps' | 'rules' | 'capture' | 'labels' | 'options'> & {
+ *  (the capture groups, the activity timeline, the labels); the type is
+ *  generated from the backend's OpenAPI document. */
+export type DatasetRecipe = Omit<Full<RawRecipe>, 'groups' | 'activity' | 'background' | 'steps' | 'rules' | 'capture' | 'labels' | 'options'> & {
   groups: DatasetGroup[];
+  activity: DatasetActivity[];
+  /** Before the timeline: what ran the whole time, then the steps (the editor turns them into activity). */
   background: DatasetBackground[];
   steps: DatasetStep[];
   rules: DatasetRule[];

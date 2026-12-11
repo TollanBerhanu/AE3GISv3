@@ -3,7 +3,7 @@ import { useAppStore } from '@/store';
 import type { DatasetRecipe } from '@/types/topology';
 import { Button, EmptyState, Spinner } from '@/ui';
 import { createRecipe } from './actions';
-import { complete, estimate, formatDuration, labelOrder } from './model';
+import { complete, activityTotal, formatDuration, labelOrder } from './model';
 import { RecordingRow } from './RecipeRecordings';
 import { useRecordings } from './useRecordings';
 
@@ -40,7 +40,7 @@ export function DatasetsHome({ recipes }: { recipes: DatasetRecipe[] }) {
                   <button type="button" onClick={() => st().openRecipe(r.id)} className="flex w-full flex-col gap-0.5 px-2.5 py-2 text-left outline-none hover:bg-hover focus-visible:bg-hover">
                     <span className="truncate text-xs font-medium text-fg">{r.name}</span>
                     <span className="truncate text-2xs text-fg-muted">
-                      {r.steps.length} step{r.steps.length === 1 ? '' : 's'}{r.background.length ? ` · ${r.background.length} background` : ''} · ~{formatDuration(estimate(r).total)}
+                      {r.groups.length} group{r.groups.length === 1 ? '' : 's'} · {r.activity.length} item{r.activity.length === 1 ? '' : 's'} · ~{formatDuration(activityTotal(r))}
                       {labels.length ? ` · ${labels.slice(0, 3).join(', ')}${labels.length > 3 ? '…' : ''}` : ''}
                       {runs ? ` · ${runs} recording${runs === 1 ? '' : 's'}` : ''}
                     </span>

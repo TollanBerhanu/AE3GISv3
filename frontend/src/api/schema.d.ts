@@ -2783,8 +2783,80 @@ export interface components {
             topology: components["schemas"]["TopologyRecord"];
         };
         /**
+         * DatasetActivity
+         * @description One item of the recording's timeline.
+         *
+         *     - ``command``: runs on every device of ``on``; ``{to}`` in it is the
+         *       address of a device of ``to``: without ``repeat_s`` the command runs
+         *       once per target, in order; with it, again ``repeat_s`` seconds after
+         *       each run, each device cycling through the targets in its own order.
+         *     - ``traffic``: iperf3 from the devices of ``on`` to those of ``to``
+         *       (round-robin), ``protocol`` at ``bitrate`` per flow.
+         *     - ``wait``: ``seconds`` of nothing.
+         *
+         *     It starts ``after`` the previous item ends (the items still running till
+         *     the end never hold it back) or ``with`` it, and stops when it ``exit``s
+         *     (a repeating command never does), ``after`` ``seconds``, or at the
+         *     ``end`` of the recording. Its traffic gets ``label``: what its devices
+         *     start while it runs, what a host it reaches over ssh starts, what the
+         *     devices of ``also`` start.
+         */
+        DatasetActivity: {
+            also?: components["schemas"]["DatasetTargets"];
+            /**
+             * Bitrate
+             * @default 1M
+             */
+            bitrate: string;
+            /**
+             * Command
+             * @default
+             */
+            command: string;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "command" | "traffic" | "wait";
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            on?: components["schemas"]["DatasetTargets"];
+            /**
+             * Protocol
+             * @default tcp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+            /** Repeat S */
+            repeat_s?: number | null;
+            /** Seconds */
+            seconds?: number | null;
+            /**
+             * Start
+             * @default after
+             * @enum {string}
+             */
+            start: "after" | "with";
+            /**
+             * Stop
+             * @default exit
+             * @enum {string}
+             */
+            stop: "exit" | "after" | "end";
+            to?: components["schemas"]["DatasetTargets"];
+        };
+        /**
          * DatasetBackground
-         * @description Something that runs the whole recording: a command repeated every
+         * @description Before the timeline (read as ``activity``). Something that runs the
+         *     whole recording: a command repeated every
          *     ``every_s`` (``repeat``), a command kept running (``run``), or iperf3
          *     ``traffic``. Its traffic gets ``label`` (empty: none). On a ``group`` it
          *     runs on every member: ``{to}`` in the command is an address of the
@@ -2947,10 +3019,11 @@ export interface components {
         };
         /**
          * DatasetFilter
-         * @description What a group keeps, as a capture filter: only (or all but) the
-         *     ``protocols``, to or from the ``peers``, on the ``ports``, in one
-         *     ``direction`` (relative to the member's interface: at the group's edge,
-         *     into or out of the group), and ``raw`` BPF ANDed to it.
+         * @description What a group keeps, as a capture filter: only (or all but) any of the
+         *     ``protocols`` and ``ports`` (one list; a port matches either end), to or
+         *     from the ``peers``, in one ``direction`` (relative to the member's
+         *     interface: at the group's edge, into or out of the group), and ``raw``
+         *     BPF ANDed to it.
          */
         DatasetFilter: {
             /**
@@ -3160,11 +3233,15 @@ export interface components {
         /**
          * DatasetRecipe
          * @description A dataset recipe, as the editor stores it in ``topology.datasets``:
-         *     where to capture, what runs the whole time, the steps in order, the labels
-         *     (in priority order: higher wins), what anything else is called, and rules
-         *     for traffic no step starts.
+         *     where to capture (``groups``), what happens and when (``activity``), the
+         *     labels (in priority order: higher wins), what anything else is called,
+         *     and rules for traffic no activity starts. ``capture``, ``background`` and
+         *     ``steps`` are the older form, read as groups and activity when those are
+         *     empty.
          */
         DatasetRecipe: {
+            /** Activity */
+            activity?: components["schemas"]["DatasetActivity"][];
             /** Background */
             background?: components["schemas"]["DatasetBackground"][];
             /** Capture */
@@ -3275,10 +3352,13 @@ export interface components {
         };
         /**
          * DatasetRule
-         * @description Traffic between ``from_nodes`` and ``to_nodes`` (either way; null: any
-         *     node), optionally one protocol/port, is ``label`` (for what no step starts).
+         * @description Traffic between the devices of ``a`` and those of ``b`` (either way;
+         *     empty: any device), optionally one protocol/port, is ``label`` (for what
+         *     no activity starts). ``from_nodes``/``to_nodes``: the older form.
          */
         DatasetRule: {
+            a?: components["schemas"]["DatasetTargets"];
+            b?: components["schemas"]["DatasetTargets"];
             /** From Nodes */
             from_nodes?: string[] | null;
             /**
@@ -3300,7 +3380,8 @@ export interface components {
         };
         /**
          * DatasetStep
-         * @description One step of the script: a command on a node (until it finishes, or at
+         * @description Before the timeline (read as ``activity``). One step of the script: a
+         *     command on a node (until it finishes, or at
          *     most ``seconds``), or a ``wait`` of ``seconds``. Its traffic gets ``label``:
          *     what its node starts while it runs, what a host it reaches over ssh starts,
          *     and what the nodes in ``also_from`` start.
@@ -3335,6 +3416,20 @@ export interface components {
             node: string;
             /** Seconds */
             seconds?: number | null;
+        };
+        /**
+         * DatasetTargets
+         * @description A set of devices: these ``nodes``, every member of the capture
+         *     ``groups``, every host of the ``subnets`` (a leg in one counts; routers
+         *     and switches only when named).
+         */
+        DatasetTargets: {
+            /** Groups */
+            groups?: string[];
+            /** Nodes */
+            nodes?: string[];
+            /** Subnets */
+            subnets?: string[];
         };
         /**
          * DeployedInterfacesOut

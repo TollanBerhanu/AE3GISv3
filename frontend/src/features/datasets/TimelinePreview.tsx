@@ -5,7 +5,7 @@ import { formatDuration, labelColor, type TimelineBar } from './model';
  *  label. Before a block starts its bar is planned ("until done" ones are a
  *  guess and hatched; "until the end" ones fade out); during and after one
  *  they are what happened, with a playhead. */
-export function TimelinePreview({ bars, total, order, defaultLabel, playhead, className, emptyText = 'No activity' }: {
+export function TimelinePreview({ bars, total, order, defaultLabel, playhead, className, emptyText = 'No activity', compact }: {
   bars: TimelineBar[];
   order: readonly string[];
   defaultLabel?: string;
@@ -13,13 +13,15 @@ export function TimelinePreview({ bars, total, order, defaultLabel, playhead, cl
   playhead?: number | null;
   className?: string;
   emptyText?: string;
+  /** A narrow place: three ticks, not five. */
+  compact?: boolean;
 }) {
   if (!bars.length) {
     return <div className={cn('rounded-md border border-dashed border-border px-3 py-3 text-center text-2xs text-fg-subtle', className)}>{emptyText}</div>;
   }
   const span = Math.max(total, playhead ?? 0, 1);
   const pct = (t: number) => `${Math.min(100, Math.max(0, (100 * t) / span))}%`;
-  const ticks = [0, span / 4, span / 2, (3 * span) / 4, span];
+  const ticks = compact ? [0, span / 2, span] : [0, span / 4, span / 2, (3 * span) / 4, span];
   return (
     <div className={cn('rounded-md border border-border bg-surface-2/40 p-2', className)}>
       <div className="relative max-h-44 space-y-1 overflow-y-auto pr-0.5">
@@ -53,7 +55,7 @@ export function TimelinePreview({ bars, total, order, defaultLabel, playhead, cl
       </div>
       <div className="relative ml-26 mt-1 h-3 text-[10px] tabular-nums text-fg-subtle">
         {ticks.map((t, i) => (
-          <span key={i} className={cn('absolute', i === 0 ? '' : i === ticks.length - 1 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: pct(t) }}>
+          <span key={i} className={cn('absolute whitespace-nowrap', i === 0 ? '' : i === ticks.length - 1 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: pct(t) }}>
             {formatDuration(t)}
           </span>
         ))}
