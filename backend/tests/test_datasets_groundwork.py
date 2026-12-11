@@ -47,6 +47,34 @@ def test_kill_scripts_match_all_one_or_a_prefix():
         assert script.startswith("for p in /proc/[0-9]*;") and script.endswith("done; true")
 
 
+def test_count_scripts_count_one_value():
+    script = marked.count_script("ds-1-b2")
+    assert "grep -qxF 'AE3GIS_BG=ds-1-b2'" in script and script.endswith('echo "$n"')
+    with pytest.raises(ValueError):
+        marked.count_script("a b")
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs /proc (Linux)")
+def test_count_script_sees_a_marked_process():
+    import subprocess
+
+    value = f"ds-test-{os.getpid()}"
+    child = subprocess.Popen(["env", f"AE3GIS_BG={value}", "sleep", "30"])
+    try:
+        out = subprocess.run(
+            ["sh", "-c", marked.count_script(value)], capture_output=True, text=True, check=True
+        )
+        assert out.stdout.strip() == "1"
+        child.kill()
+        child.wait()
+        out = subprocess.run(
+            ["sh", "-c", marked.count_script(value)], capture_output=True, text=True, check=True
+        )
+        assert out.stdout.strip() == "0"
+    finally:
+        child.kill()
+
+
 def test_background_keeps_its_names():
     from services import background
 

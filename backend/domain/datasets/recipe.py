@@ -2,29 +2,33 @@
 
 The editor (and the agent) write a simple recipe (``api.schemas.DatasetRecipe``):
 capture ``groups`` (``domain.datasets.groups``; an older recipe's ``capture``
-points become groups), what runs the whole time (``background``), the
-``steps`` in order, an ordered list of ``labels`` (higher wins), a
-``default_label`` for what nothing explains, ``rules`` for traffic no step
-starts, and ``options``.
+points become groups), a timeline of ``activity``, an ordered list of
+``labels`` (higher wins), a ``default_label`` for what nothing explains,
+``rules`` for traffic no activity starts, and ``options``.
 
 ``expand`` checks it against the deployed lab and writes it in the form the
 recording and the build use (saved as the recording's ``recipe.json``):
 blocks with timing (``domain.datasets.schedule``), labeling and outputs.
 
-- Background items run from the start until the recording ends: ``repeat``
-  (a loop), ``run`` (a command kept running), ``traffic`` (iperf3). On a
-  ``group`` they run on every member (a ``group`` block: one detached command
-  per member, ``group_command``); ``{to}`` in the command is an address of the
-  ``to_group``'s members, each member cycling through its own seeded order,
-  and repeats start spread over their first interval. A traffic item on a
-  group is an iperf3 pattern from its members to the ``to_group``'s.
-- Steps run one after another once the background has started: a command
-  until it finishes (or at most ``seconds``), a ``wait`` of ``seconds``.
-- A step's traffic is what its node starts while it runs, what a host it
-  reaches over ssh starts (``ssh_targets``), and what ``also_from`` starts.
+- Each activity item names devices as targets (``nodes``, capture ``groups``,
+  ``subnets``; ``targets_resolver``). It starts ``after`` the previous item
+  or ``with`` it, and stops when it exits (``done``), ``after`` some seconds
+  (``for``) or at the ``end`` (``until_end``).
+- A command on one device is a ``command`` block (a ``loop`` when it
+  repeats); on several, or with ``{to}``, a ``group`` block: one detached
+  command per device (``group_command``). ``{to}`` is a target's address:
+  run once, the command runs once per target, in order; repeating, each
+  device cycles through its own seeded order of them, starts spread over the
+  first interval.
+- Traffic is an iperf3 pattern from its devices to its targets
+  (``traffic.plan_flows`` fills ``planned_flows`` and ``nodes``); a wait is
+  a ``wait`` block.
+- An item's traffic is what its devices start while it runs, what a host it
+  reaches over ssh starts (``ssh_targets``), and what its ``also`` devices
+  start; its targets narrow it (the declared tier).
 
-Traffic items are planned by the service (``traffic.plan_flows``), which
-fills their ``planned_flows`` and ``nodes``.
+An older recipe's ``background`` (everything from the start to the end) and
+``steps`` (one after another) are read as activity items (``activity_of``).
 """
 
 from __future__ import annotations
@@ -38,6 +42,7 @@ from typing import Any
 from domain.datasets import groups as groups_mod
 from domain.datasets.schedule import BlockTiming, TimelineError, validate
 from domain.topology import iter_containers as _iter_containers
+from domain.topology import iter_subnets
 
 DEFAULT_LABEL = "unlabeled"
 MAX_DESTINATIONS = 32  # addresses one member cycles through ({to})
@@ -108,29 +113,39 @@ def ssh_targets(command: str, resolve: Callable[[str], str | None]) -> list[str]
 
 def _labels(raw: dict[str, Any]) -> list[str]:
     """The label list (names, priority order), deduplicated; labels used by
-    items or rules but not listed join at the end."""
+    activities or rules but not listed join at the end."""
     names = [str(x.get("name") or "").strip() for x in raw.get("labels") or []]
-    used = [str(x.get("label") or "").strip() for x in (raw.get("background") or [])]
-    used += [str(x.get("label") or "").strip() for x in (raw.get("steps") or [])]
+    used = [str(x.get("label") or "").strip() for x in activity_of(raw)]
     used += [str(x.get("label") or "").strip() for x in (raw.get("rules") or [])]
     return list(dict.fromkeys(n for n in names + used if n))
 
 
-def _rules(raw: list[dict[str, Any]], need: Callable[[Any, str], str]) -> list[dict[str, Any]]:
+def _has_targets(t: dict[str, Any] | None) -> bool:
+    return bool(t) and any(t.get(k) for k in ("nodes", "groups", "subnets"))
+
+
+TargetsOf = Callable[[dict[str, Any] | None, str], list[str]]
+
+
+def _rules(raw: list[dict[str, Any]], need: Callable[[Any, str], str], targets: TargetsOf):
     out = []
     for i, r in enumerate(raw):
         label = str(r.get("label") or "").strip()
         if not label:
             raise RecipeError(f"Rule {i + 1} has no label", "bad_label")
         what = f"Rule {i + 1}"
+
+        def side(t: Any, older: Any, what: str = what) -> list[str] | None:
+            if _has_targets(t):
+                return targets(t, what)
+            return [need(n, what) for n in older] if older else None
+
         out.append(
             {
                 "id": str(r.get("id") or "").strip() or f"r{i + 1}-{slug(label)}"[:40],
                 "label": label,
-                "from_nodes": [need(n, what) for n in r["from_nodes"]]
-                if r.get("from_nodes")
-                else None,
-                "to_nodes": [need(n, what) for n in r["to_nodes"]] if r.get("to_nodes") else None,
+                "from_nodes": side(r.get("a"), r.get("from_nodes")),
+                "to_nodes": side(r.get("b"), r.get("to_nodes")),
                 "protocol": r.get("protocol") or "any",
                 "port": r.get("port"),
                 "either_direction": True,
@@ -139,10 +154,64 @@ def _rules(raw: list[dict[str, Any]], need: Callable[[Any, str], str]) -> list[d
     return out
 
 
+def targets_resolver(
+    *,
+    known: set[str],
+    data: dict[str, Any] | None,
+    groups: list[dict[str, Any]] | None,
+    devs: dict[str, groups_mod.Device] | None = None,
+) -> TargetsOf:
+    """``targets(t, what)``: the devices a ``DatasetTargets`` names (its nodes,
+    its groups' members, its subnets' hosts: a leg in one counts), in
+    topology order."""
+    data = data or {}
+    devs = devs if devs is not None else groups_mod.devices(data)
+    by_group = {str(g["id"]): g for g in groups or []}
+    subnet_ids = {str(sn.get("id")) for _, sn in iter_subnets(data)}
+
+    def targets(t: dict[str, Any] | None, what: str) -> list[str]:
+        t = t or {}
+        nodes = [str(n) for n in t.get("nodes") or [] if str(n)]
+        for n in nodes:
+            if n not in known:
+                raise RecipeError(
+                    f"{what} names no device {n!r} of this topology", "unknown_node", node=n
+                )
+        picked = set(nodes)
+        for gid in t.get("groups") or []:
+            g = by_group.get(str(gid))
+            if g is None:
+                raise RecipeError(f"{what} names no group {gid!r}", "unknown_group", group=gid)
+            picked.update(g["members"])
+        subnets = [str(s) for s in t.get("subnets") or []]
+        for sid in subnets:
+            if sid not in subnet_ids:
+                raise RecipeError(
+                    f"{what} names no subnet {sid!r} of this topology", "unknown_subnet", subnet=sid
+                )
+        if subnets:  # their hosts: routers and switches only when named
+            picked.update(
+                d
+                for d in groups_mod.members({"members": {"subnets": subnets}}, devs, data)
+                if devs[d].role == "host"
+            )
+        ordered = [d for d in devs if d in picked]
+        return ordered + [n for n in nodes if n not in devs]
+
+    return targets
+
+
 def labeling_of(
-    raw: dict[str, Any], *, known: set[str], labels: list[str] | None = None
+    raw: dict[str, Any],
+    *,
+    known: set[str],
+    labels: list[str] | None = None,
+    data: dict[str, Any] | None = None,
+    groups: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """The labeling a build uses: label order, default label, rules, margins."""
+    """The labeling a build uses: label order, default label, rules, margins.
+    ``data`` and ``groups`` (the recording's, with members) resolve rules
+    that name groups or subnets."""
 
     def need(node: Any, what: str) -> str:
         node = str(node or "")
@@ -153,7 +222,8 @@ def labeling_of(
         return node
 
     order = labels if labels is not None else _labels(raw)
-    rules = _rules(list(raw.get("rules") or []), need)
+    targets = targets_resolver(known=known, data=data, groups=groups)
+    rules = _rules(list(raw.get("rules") or []), need, targets)
     for r in rules:
         if r["label"] not in order:
             order.append(r["label"])
@@ -186,15 +256,17 @@ def outputs_of(options: dict[str, Any]) -> dict[str, Any]:
 
 def group_command(block: dict[str, Any], index: int) -> str:
     """The command member ``index`` of a ``group`` block runs (deterministic:
-    the block's seed picks its start offset and its order of destinations)."""
+    the block's seed picks its start offset and its order of destinations).
+    Repeating: it cycles through its own shuffled destinations (at most
+    ``MAX_DESTINATIONS``); once: it runs once per destination, in order."""
     rng = random.Random(f"{block['seed']}:{index}")
     node = block["members"][index]
     dests = [ip for n, ip in block.get("dest_ips") or [] if n != node]
-    rng.shuffle(dests)
-    dests = dests[:MAX_DESTINATIONS]
     body = str(block["template"]).replace("{to}", "${to}")
     every = float(block.get("every_s") or 2.0)
     if block["run_kind"] == "repeat":
+        rng.shuffle(dests)
+        dests = dests[:MAX_DESTINATIONS]
         offset = f"sleep {rng.uniform(0, every):.2f}; "
         if dests:
             return (
@@ -202,7 +274,9 @@ def group_command(block: dict[str, Any], index: int) -> str:
                 f"( {body} ); sleep {_seconds(every)}; done; done"
             )
         return f"{offset}while :; do ( {body} ); sleep {_seconds(every)}; done"
-    return f"to={dests[0]}; {body}" if dests else body
+    if dests:
+        return f"for to in {' '.join(dests)}; do ( {body} ); done"
+    return body
 
 
 def capture_groups(
@@ -260,6 +334,82 @@ def _short(command: str, n: int = 48) -> str:
     return line if len(line) <= n else line[: n - 1] + "…"
 
 
+def activity_of(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """The recipe's timeline: its ``activity``, else the older ``background``
+    (everything at the start, till the end) then ``steps`` (one after
+    another) as items. Older items keep their block ids (``bg1``, ``step2``)."""
+    items = [dict(x) for x in raw.get("activity") or []]
+    if items:
+        return items
+    out: list[dict[str, Any]] = []
+    for i, b in enumerate(raw.get("background") or []):
+        kind = b.get("kind")
+        what = f"Background {i + 1}"
+        if b.get("group"):
+            on: dict[str, Any] = {"groups": [b["group"]]}
+        else:
+            on = {"nodes": [b["node"]] if b.get("node") else []}
+        base = {
+            "id": b.get("id") or "",
+            "on": on,
+            "to": {"groups": [b["to_group"]]} if b.get("to_group") else {},
+            "start": "with" if i else "after",
+            "stop": "end",
+            "label": b.get("label") or "",
+            "_prefix": f"bg{i + 1}",
+            "_what": what,
+        }
+        if kind == "traffic":
+            item = {
+                **base,
+                "kind": "traffic",
+                "protocol": b.get("protocol") or "tcp",
+                "bitrate": str(b.get("bitrate") or "1M"),
+            }
+            if not b.get("group"):
+                item["_flows"] = list(b.get("flows") or [])
+        elif kind in ("repeat", "run"):
+            item = {
+                **base,
+                "kind": "command",
+                "command": b.get("command") or "",
+                "repeat_s": float(b.get("every_s") or 2.0) if kind == "repeat" else None,
+            }
+        else:
+            raise RecipeError(f"{what} has an unknown kind {kind!r}", "bad_kind")
+        out.append(item)
+    for i, st in enumerate(raw.get("steps") or []):
+        kind = st.get("kind")
+        what = f"Step {i + 1}"
+        base = {
+            "id": st.get("id") or "",
+            "start": "after",
+            "label": st.get("label") or "",
+            "seconds": st.get("seconds"),
+            "_prefix": f"step{i + 1}",
+            "_what": what,
+        }
+        if kind == "wait":
+            out.append({**base, "kind": "wait", "stop": "after"})
+        elif kind == "command":
+            out.append(
+                {
+                    **base,
+                    "kind": "command",
+                    "on": {"nodes": [st["node"]] if st.get("node") else []},
+                    "command": st.get("command") or "",
+                    "stop": "after" if st.get("seconds") else "exit",
+                    "also": {"nodes": list(st.get("also_from") or [])},
+                }
+            )
+        else:
+            raise RecipeError(f"{what} has an unknown kind {kind!r}", "bad_kind")
+    return out
+
+
+RUN_OF_STOP = {"exit": "done", "after": "for", "end": "until_end"}
+
+
 def expand(
     raw: dict[str, Any],
     *,
@@ -278,36 +428,40 @@ def expand(
     devs = groups_mod.devices(data)
     groups = capture_groups(raw, data, devs)
     by_group = {g["id"]: g for g in groups}
+    subnet_names = {
+        str(sn.get("id")): str(sn.get("name") or sn.get("id")) for _, sn in iter_subnets(data)
+    }
     home_ip = {
         str(c.get("id")): str(c.get("ip") or "").strip()
         for _, _, c in _iter_containers(data)
         if str(c.get("ip") or "").strip()
     }
-    background = list(raw.get("background") or [])
-    steps = list(raw.get("steps") or [])
-    if len(background) + len(steps) > max_blocks:
+    items = activity_of(raw)
+    if len(items) > max_blocks:
         raise RecipeError(
-            f"The recipe has {len(background) + len(steps)} activities; the limit is {max_blocks}",
+            f"The recipe has {len(items)} activities; the limit is {max_blocks}",
             "too_many_blocks",
             limit=max_blocks,
         )
-
-    def need(node: Any, what: str, *, run: bool = False) -> str:
-        node = str(node or "")
-        if not node:
-            raise RecipeError(f"{what}: pick a device", "unknown_node", node=node)
-        if node not in known:
-            raise RecipeError(
-                f"{what} names no device {node!r} of this topology", "unknown_node", node=node
-            )
-        if run and node not in deployed:
-            raise RecipeError(
-                f"{what} runs on {node!r}, which is not deployed", "node_not_deployed", node=node
-            )
-        return node
+    targets = targets_resolver(known=known, data=data, groups=groups, devs=devs)
 
     def name_of(node: str) -> str:
         return names.get(node, node)
+
+    def describe(t: dict[str, Any] | None) -> str:
+        t = t or {}
+        parts = [by_group[g]["name"] for g in t.get("groups") or [] if g in by_group]
+        parts += [subnet_names.get(s, s) for s in t.get("subnets") or []]
+        parts += [name_of(n) for n in t.get("nodes") or []]
+        if len(parts) <= 2:
+            return ", ".join(parts) or "?"
+        return f"{parts[0]} +{len(parts) - 1}"
+
+    def deployed_in(nodes: list[str], what: str, empty: str) -> list[str]:
+        running = [n for n in nodes if n in deployed]
+        if not running:
+            raise RecipeError(f"{what}: {empty}", "node_not_deployed")
+        return running
 
     blocks: list[dict[str, Any]] = []
 
@@ -330,183 +484,155 @@ def expand(
         blocks.append(out)
         return out
 
-    def group_of(gid: Any, what: str) -> dict[str, Any]:
-        g = by_group.get(str(gid or ""))
-        if g is None:
-            raise RecipeError(f"{what} names no group {gid!r}", "unknown_group", group=gid)
-        return g
-
-    for i, item in enumerate(background):
+    for n, item in enumerate(items):
         kind = item.get("kind")
         label = str(item.get("label") or "").strip()
-        bid = f"bg{i + 1}" + (f"-{slug(label)}" if label else "")
-        timing = {
-            "start": "with" if i else "after",
-            "offset_s": 0.0,
-            "run": "until_end",
-            "seconds": None,
-        }
-        what = f"Background {i + 1}"
-        if item.get("group"):
-            src = group_of(item["group"], what)
-            dst = group_of(item["to_group"], what) if item.get("to_group") else None
-            running = [n for n in src["members"] if n in deployed]
-            if not running:
-                raise RecipeError(
-                    f"{what}: no device of {src['name']} is deployed", "node_not_deployed"
-                )
-            to_nodes = [n for n in dst["members"] if n in deployed] if dst else []
-            if kind == "traffic":
-                if not to_nodes:
-                    raise RecipeError(f"{what}: pick the group it sends to", "empty_traffic")
-                block(
-                    id=bid[:40],
-                    item_id=item.get("id"),
-                    section="background",
-                    kind="traffic",
-                    name=f"Traffic {src['name']} → {dst['name']}",
-                    timing=timing,
-                    label=label,
-                    flows=[],
-                    patterns=[
-                        {
-                            "id": "p1",
-                            "kind": "clients_to_servers",
-                            "clients": running,
-                            "servers": to_nodes,
-                            "each": "one",
-                            "protocol": item.get("protocol") or "tcp",
-                            "bitrate": str(item.get("bitrate") or "1M"),
-                        }
-                    ],
-                )
-                continue
-            if kind not in ("repeat", "run"):
-                raise RecipeError(f"{what} has an unknown kind {kind!r}", "bad_kind")
-            command = str(item.get("command") or "").strip()
-            if not command:
-                raise RecipeError(f"{what} has no command", "empty_command", item=item.get("id"))
-            dest_ips = [[n, home_ip[n]] for n in to_nodes if n in home_ip]
-            if "{to}" in command and not dest_ips:
-                raise RecipeError(
-                    f"{what}: {{to}} needs a group to send to, with addresses", "no_destinations"
-                )
-            every = float(item.get("every_s") or 2.0)
-            prefix = (
-                f"Every {_seconds(every)} s on {src['name']}"
-                if kind == "repeat"
-                else f"On {src['name']}"
-            )
-            block(
-                id=bid[:40],
-                item_id=item.get("id"),
-                section="background",
-                kind="group",
-                run_kind=kind,
-                name=f"{prefix}: {_short(command)}",
-                timing=timing,
-                label=label,
-                group=src["id"],
-                to_group=dst["id"] if dst else "",
-                template=command,
-                every_s=every,
-                members=running,
-                dest_ips=dest_ips,
-                seed=f"{raw.get('id') or ''}:{item.get('id') or bid}",
-                nodes=running,
-                attribution={"targets": to_nodes if dst and dest_ips else []},
-            )
-            continue
-        if kind == "traffic":
-            if not item.get("flows"):
-                raise RecipeError(f"{what} has no flows", "empty_traffic", item=item.get("id"))
-            ends = " · ".join(
-                f"{name_of(f.get('client', ''))} → {name_of(f.get('server', ''))}"
-                for f in item["flows"][:3]
-            )
-            block(
-                id=bid[:40],
-                item_id=item.get("id"),
-                section="background",
-                kind="traffic",
-                name=f"Traffic {ends}",
-                timing=timing,
-                label=label,
-                flows=list(item["flows"]),
-                patterns=[],
-            )
-        elif kind in ("repeat", "run"):
-            node = need(item.get("node"), what, run=True)
-            command = str(item.get("command") or "").strip()
-            if not command:
-                raise RecipeError(f"{what} has no command", "empty_command", item=item.get("id"))
-            every = float(item.get("every_s") or 2.0)
-            line = loop_command(command, every) if kind == "repeat" else command
-            prefix = (
-                f"Every {_seconds(every)} s on {name_of(node)}"
-                if kind == "repeat"
-                else (f"On {name_of(node)}")
-            )
-            block(
-                id=bid[:40],
-                item_id=item.get("id"),
-                section="background",
-                kind="loop" if kind == "repeat" else "command",
-                name=f"{prefix}: {_short(command)}",
-                timing=timing,
-                label=label,
-                node=node,
-                command=line,
-                every_s=every,
-                nodes=[node],
-                attribution={"via": ssh_targets(command, resolve)},
-            )
-        else:
-            raise RecipeError(f"{what} has an unknown kind {kind!r}", "bad_kind")
-
-    for i, item in enumerate(steps):
-        kind = item.get("kind")
-        label = str(item.get("label") or "").strip()
-        bid = f"step{i + 1}" + (f"-{slug(label)}" if label else "")
+        bid = (str(item.get("_prefix") or f"a{n + 1}") + (f"-{slug(label)}" if label else ""))[:40]
+        what = str(item.get("_what") or f"Activity {n + 1}")
+        start = "with" if n and item.get("start") == "with" else "after"
         seconds = item.get("seconds")
-        what = f"Step {i + 1}"
-        timing = {"start": "after", "offset_s": 0.0, "run": "done", "seconds": None}
+        run = RUN_OF_STOP.get(str(item.get("stop") or "exit"), "done")
+        common = {"id": bid, "item_id": item.get("id"), "label": label}
+
         if kind == "wait":
             if not (seconds and float(seconds) > 0):
                 raise RecipeError(f"{what}: say how long to wait", "bad_timing")
-            timing.update(run="for", seconds=float(seconds))
             block(
-                id=bid[:40],
-                item_id=item.get("id"),
+                **common,
                 section="steps",
                 kind="wait",
                 name=f"Wait {_seconds(float(seconds))} s",
-                timing=timing,
-                label=label,
+                timing={"start": start, "offset_s": 0.0, "run": "for", "seconds": float(seconds)},
             )
-        elif kind == "command":
-            node = need(item.get("node"), what, run=True)
-            command = str(item.get("command") or "").strip()
-            if not command:
-                raise RecipeError(f"{what} has no command", "empty_command", item=item.get("id"))
-            if seconds:
-                timing.update(run="for", seconds=float(seconds))
-            also = [need(n, what) for n in item.get("also_from") or []]
+            continue
+        if kind not in ("command", "traffic"):
+            raise RecipeError(f"{what} has an unknown kind {kind!r}", "bad_kind")
+
+        repeat = item.get("repeat_s") if kind == "command" else None
+        every = float(repeat) if repeat else None
+        if run == "done" and (every or kind == "traffic"):
+            run = "until_end"  # a repeating command, or iperf3, never ends by itself
+        if run == "for" and not (seconds and float(seconds) > 0):
+            raise RecipeError(f"{what}: say how long it runs", "bad_timing")
+        timing = {
+            "start": start,
+            "offset_s": 0.0,
+            "run": run,
+            "seconds": float(seconds) if run == "for" else None,
+        }
+        section = "background" if run == "until_end" else "steps"
+        on = item.get("on") or {}
+
+        if kind == "traffic":
+            flows = item.get("_flows")
+            if flows is not None:  # an older recipe's own flows
+                if not flows:
+                    raise RecipeError(f"{what} has no flows", "empty_traffic", item=item.get("id"))
+                ends = " · ".join(
+                    f"{name_of(f.get('client', ''))} → {name_of(f.get('server', ''))}"
+                    for f in flows[:3]
+                )
+                block(
+                    **common,
+                    section=section,
+                    kind="traffic",
+                    name=f"Traffic {ends}",
+                    timing=timing,
+                    flows=list(flows),
+                    patterns=[],
+                )
+                continue
+            if not _has_targets(on):
+                raise RecipeError(f"{what}: pick the devices it sends from", "empty_traffic")
+            if not _has_targets(item.get("to")):
+                raise RecipeError(f"{what}: pick the devices it sends to", "empty_traffic")
+            clients = deployed_in(targets(on, what), what, "no sending device is deployed")
+            servers = deployed_in(
+                targets(item.get("to"), what), what, "no receiving device is deployed"
+            )
             block(
-                id=bid[:40],
-                item_id=item.get("id"),
-                section="steps",
-                kind="command",
-                name=f"{name_of(node)}: {_short(command)}",
+                **common,
+                section=section,
+                kind="traffic",
+                name=f"Traffic {describe(on)} → {describe(item.get('to'))}",
                 timing=timing,
-                label=label,
+                flows=[],
+                patterns=[
+                    {
+                        "id": "p1",
+                        "kind": "clients_to_servers",
+                        "clients": clients,
+                        "servers": servers,
+                        "each": "one",
+                        "protocol": item.get("protocol") or "tcp",
+                        "bitrate": str(item.get("bitrate") or "1M"),
+                    }
+                ],
+            )
+            continue
+
+        # A command.
+        command = str(item.get("command") or "").strip()
+        if not command:
+            raise RecipeError(f"{what} has no command", "empty_command", item=item.get("id"))
+        if not _has_targets(on):
+            raise RecipeError(f"{what}: pick a device", "unknown_node", node="")
+        picked = targets(on, what)
+        for node in on.get("nodes") or []:
+            if node not in deployed:
+                raise RecipeError(
+                    f"{what} runs on {node!r}, which is not deployed",
+                    "node_not_deployed",
+                    node=node,
+                )
+        running = deployed_in(picked, what, "none of its devices is deployed")
+        to_nodes = [x for x in targets(item.get("to"), what) if x in deployed]
+        dest_ips = [[x, home_ip[x]] for x in to_nodes if x in home_ip]
+        uses_to = "{to}" in command
+        if uses_to and not dest_ips:
+            raise RecipeError(f"{what}: {{to}} needs targets with addresses", "no_destinations")
+        also = targets(item.get("also"), what)
+        where = describe(on)
+        if every:
+            prefix = f"Every {_seconds(every)} s on {where}"
+        elif run == "until_end":
+            prefix = f"On {where}"
+        else:
+            prefix = where
+        single = (
+            len(running) == 1 and not uses_to and not on.get("groups") and not on.get("subnets")
+        )
+        if single:
+            node = running[0]
+            block(
+                **common,
+                section=section,
+                kind="loop" if every else "command",
+                name=f"{prefix}: {_short(command)}",
+                timing=timing,
                 node=node,
-                command=command,
+                command=loop_command(command, every) if every else command,
+                every_s=every or 2.0,
                 nodes=[node],
                 attribution={"via": ssh_targets(command, resolve), "also": also},
             )
-        else:
-            raise RecipeError(f"{what} has an unknown kind {kind!r}", "bad_kind")
+            continue
+        block(
+            **common,
+            section=section,
+            kind="group",
+            run_kind="repeat" if every else "run",
+            name=f"{prefix}: {_short(command)}",
+            timing=timing,
+            group=next(iter(on.get("groups") or []), ""),
+            template=command,
+            every_s=every or 2.0,
+            members=running,
+            dest_ips=dest_ips,
+            seed=f"{raw.get('id') or ''}:{item.get('id') or bid}",
+            nodes=running,
+            attribution={"targets": to_nodes if dest_ips else [], "also": also},
+        )
 
     options = dict(raw.get("options") or {})
     duration = options.get("duration_s")
@@ -539,7 +665,7 @@ def expand(
         "chunk_s": max(int(float(options.get("chunk_minutes") or 30) * 60), 10),
         "groups": groups,
         "blocks": blocks,
-        "labeling": labeling_of(raw, known=known, labels=order),
+        "labeling": labeling_of(raw, known=known, labels=order, data=data, groups=groups),
         "outputs": outputs_of(options),
         "source": raw,
     }

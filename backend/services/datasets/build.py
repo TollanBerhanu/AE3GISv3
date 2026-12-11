@@ -125,7 +125,12 @@ def start_build(
             if any(overrides.get(k) is not None for k in keys):
                 raw = dict(recipe.get("source") or {})
                 raw.update({k: overrides[k] for k in keys if overrides.get(k) is not None})
-                labeling = labeling_of(raw, known=known)
+                labeling = labeling_of(
+                    raw,
+                    known=known,
+                    data=(topo.data if topo else {}) or {},
+                    groups=recipe.get("groups") or [],
+                )
             else:
                 labeling = recipe.get("labeling") or {"enabled": False}
         except RecipeError as exc:

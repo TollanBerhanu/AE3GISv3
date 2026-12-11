@@ -114,7 +114,7 @@ class Settings(BaseSettings):
     # space falls below this, and does not start with less than twice it.
     dataset_min_free_bytes: int = 10_000_000_000
     dataset_max_points: int = 4096  # interfaces captured, over all groups
-    dataset_max_blocks: int = 64
+    dataset_max_blocks: int = 200
     dataset_max_active: int = 2  # recordings running at once on this host
     # tcpdump's kernel buffer per capture point (KiB): small, there may be thousands.
     dataset_capture_buffer_kib: int = 512

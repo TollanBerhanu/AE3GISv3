@@ -4,10 +4,12 @@ Each block runs as one coroutine (``BlockRun.run``) and writes what it does to
 the recording's ledger (``domain.datasets.ledger``): every command it starts
 in a node, with when it started and ended; every connection its traffic made.
 
-A ``group`` block (an activity on every member of a capture group) starts
-one command per member with ``exec_detached``: nothing streams back, so a
-thousand members hold no thread or socket; cutting it kills the marked
-processes in every member.
+A ``group`` block (a command on several devices, or with ``{to}``) starts
+one command per device with ``exec_detached``: nothing streams back, so a
+thousand devices hold no thread or socket. One that should end by itself
+ends once no device still runs its marked command (``marked.running_marked``,
+checked every few seconds); cutting it kills the marked processes in every
+device.
 
 Commands run with the engine's ``exec_stream`` (``docker exec`` in the node),
 marked ``AE3GIS_BG=ds-<recording>-<block>`` (``services.marked``): cutting a
@@ -44,6 +46,7 @@ from services.netns_driver import NetnsDriver
 from services.traffic import client_proc, driver_spec, server_proc, split_proc
 
 OUTPUT_KEEP = 4000  # bytes of each command's latest output kept for the live view
+GROUP_POLL_S = 5.0  # longest gap between checks that a group's members finished
 DRIVER_STOP_S = 15.0
 
 
@@ -218,8 +221,9 @@ class BlockRun:
         return status
 
     async def _group(self) -> str:
-        """One detached command per member; runs until cut, then every
-        member's marked processes are killed."""
+        """One detached command per member; runs until every member's command
+        exited (``done``) or until cut, then every member's marked processes
+        are killed."""
         ctx = self.ctx
         members: list[str] = list(self.block["members"])
         procs = [f"m{i}" for i in range(len(members))]
@@ -252,13 +256,49 @@ class BlockRun:
         )
         if not started:
             return "error"
-        await self._cut.wait()
+        if self.block["timing"]["run"] == "done":
+            status, started = await self._until_members_exit(started)
+        else:
+            await self._cut.wait()
+            status = self._cut_status()
         await marked.kill_marked(ctx.engine, ctx.state, [n for _, n in started], self.value)
         t = time.time()
-        status = self._cut_status()
         for proc, node in started:
             self._proc(proc, node, "end", status=status, exit=None, t=t)
         return status if not failed else "failed"
+
+    async def _until_members_exit(
+        self, started: list[tuple[str, str]]
+    ) -> tuple[str, list[tuple[str, str]]]:
+        """Wait until no member still runs the block's marked command (checked
+        at growing intervals, at most every ``GROUP_POLL_S``), it is cut, or the
+        step cap passes. Returns the status and the members still running;
+        each member that finished gets its ledger end when it was seen gone."""
+        ctx = self.ctx
+        cap = self._cap()
+        deadline = time.monotonic() + cap if cap else None
+        left = list(started)
+        wait = 1.0
+        cut = asyncio.ensure_future(self._cut.wait())
+        try:
+            while left:
+                await asyncio.wait({cut}, timeout=wait)
+                if cut.done():
+                    return self._cut_status(), left
+                wait = min(wait + 1.0, GROUP_POLL_S)
+                running = await marked.running_marked(
+                    ctx.engine, ctx.state, [n for _, n in left], self.value
+                )
+                t = time.time()
+                for proc, node in left:
+                    if node not in running:
+                        self._proc(proc, node, "end", status="ok", exit=None, t=t)
+                left = [(proc, node) for proc, node in left if node in running]
+                if left and deadline is not None and time.monotonic() > deadline:
+                    return "timeout", left
+            return "ok", left
+        finally:
+            cut.cancel()
 
     async def _steps(self) -> str:
         worst = "ok"

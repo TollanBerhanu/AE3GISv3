@@ -494,7 +494,8 @@ def test_filters_are_checked_before_recording(client, topology):
     r = client.post(url, json={"recipe": recipe, "group": "a", "display": "modbus"})
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["compiled"] == "(tcp) and (net 10.0.2.0/24) and (port 502)"  # parts ANDed
+    # Protocols and ports are one list; peers ANDed to it.
+    assert out["compiled"] == "(tcp or port 502) and (net 10.0.2.0/24)"
     assert out["direction"] == "out" and out["error"] == ""
     assert out["bpf"]["ok"] is True and "display" in out
     bad = client.post(url, json={"bpf": "tcp port"}).json()["bpf"]

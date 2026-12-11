@@ -1501,10 +1501,11 @@ class DatasetPeer(BaseModel):
 
 
 class DatasetFilter(BaseModel):
-    """What a group keeps, as a capture filter: only (or all but) the
-    ``protocols``, to or from the ``peers``, on the ``ports``, in one
-    ``direction`` (relative to the member's interface: at the group's edge,
-    into or out of the group), and ``raw`` BPF ANDed to it."""
+    """What a group keeps, as a capture filter: only (or all but) any of the
+    ``protocols`` and ``ports`` (one list; a port matches either end), to or
+    from the ``peers``, in one ``direction`` (relative to the member's
+    interface: at the group's edge, into or out of the group), and ``raw``
+    BPF ANDed to it."""
 
     mode: Literal["all", "only", "except"] = "all"
     protocols: list[DatasetProtocol] = Field(default_factory=list, max_length=32)
@@ -1542,8 +1543,52 @@ class DatasetGroup(BaseModel):
         return check_display_filter(v)
 
 
+class DatasetTargets(BaseModel):
+    """A set of devices: these ``nodes``, every member of the capture
+    ``groups``, every host of the ``subnets`` (a leg in one counts; routers
+    and switches only when named)."""
+
+    nodes: list[str] = Field(default_factory=list, max_length=4096)
+    groups: list[str] = Field(default_factory=list, max_length=32)
+    subnets: list[str] = Field(default_factory=list, max_length=512)
+
+
+class DatasetActivity(BaseModel):
+    """One item of the recording's timeline.
+
+    - ``command``: runs on every device of ``on``; ``{to}`` in it is the
+      address of a device of ``to``: without ``repeat_s`` the command runs
+      once per target, in order; with it, again ``repeat_s`` seconds after
+      each run, each device cycling through the targets in its own order.
+    - ``traffic``: iperf3 from the devices of ``on`` to those of ``to``
+      (round-robin), ``protocol`` at ``bitrate`` per flow.
+    - ``wait``: ``seconds`` of nothing.
+
+    It starts ``after`` the previous item ends (the items still running till
+    the end never hold it back) or ``with`` it, and stops when it ``exit``s
+    (a repeating command never does), ``after`` ``seconds``, or at the
+    ``end`` of the recording. Its traffic gets ``label``: what its devices
+    start while it runs, what a host it reaches over ssh starts, what the
+    devices of ``also`` start."""
+
+    id: ItemId = ""
+    kind: Literal["command", "traffic", "wait"]
+    on: DatasetTargets = Field(default_factory=DatasetTargets)
+    to: DatasetTargets = Field(default_factory=DatasetTargets)
+    command: str = Field(default="", max_length=4000)
+    repeat_s: float | None = Field(default=None, ge=0.1, le=3600)
+    start: Literal["after", "with"] = "after"
+    stop: Literal["exit", "after", "end"] = "exit"
+    seconds: float | None = Field(default=None, gt=0, le=172800)
+    protocol: Literal["tcp", "udp"] = "tcp"
+    bitrate: str = Field(default="1M", pattern=r"^\d+(\.\d+)?[KMGkmg]?$")
+    label: Label = ""
+    also: DatasetTargets = Field(default_factory=DatasetTargets)
+
+
 class DatasetBackground(BaseModel):
-    """Something that runs the whole recording: a command repeated every
+    """Before the timeline (read as ``activity``). Something that runs the
+    whole recording: a command repeated every
     ``every_s`` (``repeat``), a command kept running (``run``), or iperf3
     ``traffic``. Its traffic gets ``label`` (empty: none). On a ``group`` it
     runs on every member: ``{to}`` in the command is an address of the
@@ -1564,7 +1609,8 @@ class DatasetBackground(BaseModel):
 
 
 class DatasetStep(BaseModel):
-    """One step of the script: a command on a node (until it finishes, or at
+    """Before the timeline (read as ``activity``). One step of the script: a
+    command on a node (until it finishes, or at
     most ``seconds``), or a ``wait`` of ``seconds``. Its traffic gets ``label``:
     what its node starts while it runs, what a host it reaches over ssh starts,
     and what the nodes in ``also_from`` start."""
@@ -1584,10 +1630,13 @@ class DatasetLabel(BaseModel):
 
 
 class DatasetRule(BaseModel):
-    """Traffic between ``from_nodes`` and ``to_nodes`` (either way; null: any
-    node), optionally one protocol/port, is ``label`` (for what no step starts)."""
+    """Traffic between the devices of ``a`` and those of ``b`` (either way;
+    empty: any device), optionally one protocol/port, is ``label`` (for what
+    no activity starts). ``from_nodes``/``to_nodes``: the older form."""
 
     id: str = Field(default="", max_length=64)
+    a: DatasetTargets = Field(default_factory=DatasetTargets)
+    b: DatasetTargets = Field(default_factory=DatasetTargets)
     from_nodes: list[str] | None = Field(default=None, max_length=64)
     to_nodes: list[str] | None = Field(default=None, max_length=64)
     protocol: Literal["tcp", "udp", "icmp", "icmp6", "ospf", "igmp", "any"] | int = "any"
@@ -1598,7 +1647,7 @@ class DatasetRule(BaseModel):
 class DatasetOptions(BaseModel):
     warmup_s: float = Field(default=3.0, ge=0, le=120)
     tail_s: float = Field(default=3.0, ge=0, le=120)
-    # Seconds to record; null: until the last step ends (required without steps).
+    # Seconds to record; null: until the activity ends (required when nothing ends).
     duration_s: float | None = Field(default=None, ge=1)
     window_s: float = Field(default=1.0, ge=0.1, le=3600)
     flows: bool = True
@@ -1615,9 +1664,11 @@ class DatasetOptions(BaseModel):
 
 class DatasetRecipe(BaseModel):
     """A dataset recipe, as the editor stores it in ``topology.datasets``:
-    where to capture, what runs the whole time, the steps in order, the labels
-    (in priority order: higher wins), what anything else is called, and rules
-    for traffic no step starts."""
+    where to capture (``groups``), what happens and when (``activity``), the
+    labels (in priority order: higher wins), what anything else is called,
+    and rules for traffic no activity starts. ``capture``, ``background`` and
+    ``steps`` are the older form, read as groups and activity when those are
+    empty."""
 
     id: str = Field(default="", max_length=64)
     name: str = Field(min_length=1, max_length=120)
@@ -1625,6 +1676,8 @@ class DatasetRecipe(BaseModel):
     groups: list[DatasetGroup] = Field(default_factory=list, max_length=32)
     # Before groups: capture points (read as groups).
     capture: list[DatasetCapture] = Field(default_factory=list, max_length=32)
+    activity: list[DatasetActivity] = Field(default_factory=list, max_length=200)
+    # Before the timeline: what runs the whole time, then the steps (read as activity).
     background: list[DatasetBackground] = Field(default_factory=list, max_length=32)
     steps: list[DatasetStep] = Field(default_factory=list, max_length=64)
     labels: list[DatasetLabel] = Field(default_factory=list, max_length=64)

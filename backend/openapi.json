@@ -2042,8 +2042,114 @@
         "title": "ContextOut",
         "type": "object"
       },
+      "DatasetActivity": {
+        "description": "One item of the recording's timeline.\n\n- ``command``: runs on every device of ``on``; ``{to}`` in it is the\n  address of a device of ``to``: without ``repeat_s`` the command runs\n  once per target, in order; with it, again ``repeat_s`` seconds after\n  each run, each device cycling through the targets in its own order.\n- ``traffic``: iperf3 from the devices of ``on`` to those of ``to``\n  (round-robin), ``protocol`` at ``bitrate`` per flow.\n- ``wait``: ``seconds`` of nothing.\n\nIt starts ``after`` the previous item ends (the items still running till\nthe end never hold it back) or ``with`` it, and stops when it ``exit``s\n(a repeating command never does), ``after`` ``seconds``, or at the\n``end`` of the recording. Its traffic gets ``label``: what its devices\nstart while it runs, what a host it reaches over ssh starts, what the\ndevices of ``also`` start.",
+        "properties": {
+          "also": {
+            "$ref": "#/components/schemas/DatasetTargets"
+          },
+          "bitrate": {
+            "default": "1M",
+            "pattern": "^\\d+(\\.\\d+)?[KMGkmg]?$",
+            "title": "Bitrate",
+            "type": "string"
+          },
+          "command": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Command",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "pattern": "^[A-Za-z0-9_.-]{0,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "command",
+              "traffic",
+              "wait"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Label",
+            "type": "string"
+          },
+          "on": {
+            "$ref": "#/components/schemas/DatasetTargets"
+          },
+          "protocol": {
+            "default": "tcp",
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
+          "repeat_s": {
+            "anyOf": [
+              {
+                "maximum": 3600.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat S"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 172800.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "start": {
+            "default": "after",
+            "enum": [
+              "after",
+              "with"
+            ],
+            "title": "Start",
+            "type": "string"
+          },
+          "stop": {
+            "default": "exit",
+            "enum": [
+              "exit",
+              "after",
+              "end"
+            ],
+            "title": "Stop",
+            "type": "string"
+          },
+          "to": {
+            "$ref": "#/components/schemas/DatasetTargets"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "DatasetActivity",
+        "type": "object"
+      },
       "DatasetBackground": {
-        "description": "Something that runs the whole recording: a command repeated every\n``every_s`` (``repeat``), a command kept running (``run``), or iperf3\n``traffic``. Its traffic gets ``label`` (empty: none). On a ``group`` it\nruns on every member: ``{to}`` in the command is an address of the\n``to_group``'s members; traffic goes from the members to the\n``to_group``'s at ``bitrate``.",
+        "description": "Before the timeline (read as ``activity``). Something that runs the\nwhole recording: a command repeated every\n``every_s`` (``repeat``), a command kept running (``run``), or iperf3\n``traffic``. Its traffic gets ``label`` (empty: none). On a ``group`` it\nruns on every member: ``{to}`` in the command is an address of the\n``to_group``'s members; traffic goes from the members to the\n``to_group``'s at ``bitrate``.",
         "properties": {
           "bitrate": {
             "default": "1M",
@@ -2384,7 +2490,7 @@
         "type": "object"
       },
       "DatasetFilter": {
-        "description": "What a group keeps, as a capture filter: only (or all but) the\n``protocols``, to or from the ``peers``, on the ``ports``, in one\n``direction`` (relative to the member's interface: at the group's edge,\ninto or out of the group), and ``raw`` BPF ANDed to it.",
+        "description": "What a group keeps, as a capture filter: only (or all but) any of the\n``protocols`` and ``ports`` (one list; a port matches either end), to or\nfrom the ``peers``, in one ``direction`` (relative to the member's\ninterface: at the group's edge, into or out of the group), and ``raw``\nBPF ANDed to it.",
         "properties": {
           "direction": {
             "default": "both",
@@ -2848,8 +2954,16 @@
         "type": "object"
       },
       "DatasetRecipe": {
-        "description": "A dataset recipe, as the editor stores it in ``topology.datasets``:\nwhere to capture, what runs the whole time, the steps in order, the labels\n(in priority order: higher wins), what anything else is called, and rules\nfor traffic no step starts.",
+        "description": "A dataset recipe, as the editor stores it in ``topology.datasets``:\nwhere to capture (``groups``), what happens and when (``activity``), the\nlabels (in priority order: higher wins), what anything else is called,\nand rules for traffic no activity starts. ``capture``, ``background`` and\n``steps`` are the older form, read as groups and activity when those are\nempty.",
         "properties": {
+          "activity": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetActivity"
+            },
+            "maxItems": 200,
+            "title": "Activity",
+            "type": "array"
+          },
           "background": {
             "items": {
               "$ref": "#/components/schemas/DatasetBackground"
@@ -3070,8 +3184,14 @@
         "type": "object"
       },
       "DatasetRule": {
-        "description": "Traffic between ``from_nodes`` and ``to_nodes`` (either way; null: any\nnode), optionally one protocol/port, is ``label`` (for what no step starts).",
+        "description": "Traffic between the devices of ``a`` and those of ``b`` (either way;\nempty: any device), optionally one protocol/port, is ``label`` (for what\nno activity starts). ``from_nodes``/``to_nodes``: the older form.",
         "properties": {
+          "a": {
+            "$ref": "#/components/schemas/DatasetTargets"
+          },
+          "b": {
+            "$ref": "#/components/schemas/DatasetTargets"
+          },
           "from_nodes": {
             "anyOf": [
               {
@@ -3156,7 +3276,7 @@
         "type": "object"
       },
       "DatasetStep": {
-        "description": "One step of the script: a command on a node (until it finishes, or at\nmost ``seconds``), or a ``wait`` of ``seconds``. Its traffic gets ``label``:\nwhat its node starts while it runs, what a host it reaches over ssh starts,\nand what the nodes in ``also_from`` start.",
+        "description": "Before the timeline (read as ``activity``). One step of the script: a\ncommand on a node (until it finishes, or at\nmost ``seconds``), or a ``wait`` of ``seconds``. Its traffic gets ``label``:\nwhat its node starts while it runs, what a host it reaches over ssh starts,\nand what the nodes in ``also_from`` start.",
         "properties": {
           "also_from": {
             "items": {
@@ -3216,6 +3336,37 @@
           "kind"
         ],
         "title": "DatasetStep",
+        "type": "object"
+      },
+      "DatasetTargets": {
+        "description": "A set of devices: these ``nodes``, every member of the capture\n``groups``, every host of the ``subnets`` (a leg in one counts; routers\nand switches only when named).",
+        "properties": {
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Groups",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4096,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "subnets": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 512,
+            "title": "Subnets",
+            "type": "array"
+          }
+        },
+        "title": "DatasetTargets",
         "type": "object"
       },
       "DeployedInterfacesOut": {
