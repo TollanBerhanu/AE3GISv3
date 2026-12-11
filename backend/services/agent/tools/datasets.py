@@ -16,7 +16,7 @@ from api.errors import Invalid, NotFound
 from api.schemas import DatasetRecipe
 from db.models import Job
 from domain.datasets.groups import from_capture
-from domain.datasets.recipe import RecipeError, expand
+from domain.datasets.recipe import RecipeError, activity_of, expand
 from domain.topology import iter_containers, iter_subnets, sites
 from services import jobs, topologies
 from services.agent.tools.base import ToolContext, ToolResult, tool
@@ -88,44 +88,64 @@ def _group_line(g: dict[str, Any], names: dict[str, str], places: dict[str, str]
     )
 
 
+def _targets(
+    t: dict[str, Any] | None, names: dict[str, str], places: dict[str, str], gname: dict
+) -> str:
+    t = t or {}
+    parts = [str(gname.get(g, g)) for g in t.get("groups") or []]
+    parts += [places.get(x, x) for x in t.get("subnets") or []]
+    parts += [names.get(x, x) for x in t.get("nodes") or []]
+    return ", ".join(parts) or "?"
+
+
+def _activity_line(
+    i: int, a: dict[str, Any], names: dict[str, str], places: dict[str, str], gname: dict
+) -> str:
+    where = lambda t: _targets(t, names, places, gname)  # noqa: E731
+    if i == 1:
+        start = "at the start"
+    else:
+        start = "with the previous" if a.get("start") == "with" else "after the previous"
+    if a.get("kind") == "wait":
+        return f"  {i}. wait {a.get('seconds')} s ({start})"
+    stop = {"exit": "until it exits", "after": f"for {a.get('seconds')} s", "end": "till the end"}
+    when = f"{start}, {stop.get(a.get('stop') or 'exit', 'until it exits')}"
+    if a.get("kind") == "traffic":
+        if a.get("_flows") is not None:
+            what = "traffic " + ", ".join(
+                f"{names.get(f['client'], f['client'])}→{names.get(f['server'], f['server'])}"
+                for f in a["_flows"]
+            )
+        else:
+            what = (
+                f"traffic {where(a.get('on'))} → {where(a.get('to'))} "
+                f"({a.get('protocol') or 'tcp'} {a.get('bitrate') or '1M'})"
+            )
+    else:
+        what = f"on {where(a.get('on'))} $ {a.get('command', '')}"
+        if a.get("repeat_s"):
+            what += f" (again {a['repeat_s']:g} s after each run)"
+        if (a.get("to") or {}) and any((a.get("to") or {}).values()):
+            what += f"; {{to}} = {where(a.get('to'))}"
+    label = a.get("label") or "no label"
+    return f"  {i}. [{label}] {what} · {when}"
+
+
 def _summary(
     recipe: dict[str, Any], names: dict[str, str], places: dict[str, str] | None = None
 ) -> str:
     """A recipe in a few lines, the way the panel reads it."""
-    n = lambda node: names.get(node, node)  # noqa: E731
     places = places or {}
     lines = [f"{recipe.get('name')} [{recipe.get('id')}]"]
     groups = recipe.get("groups") or from_capture(recipe.get("capture") or [])
     gname = {g.get("id"): g.get("name") for g in groups}
     lines += [_group_line(g, names, places) for g in groups] or ["  groups: (none yet)"]
-    for b in recipe.get("background") or []:
-        where = (
-            f"each of {gname.get(b['group'], b['group'])}"
-            if b.get("group")
-            else n(b.get("node", ""))
-        )
-        if b.get("kind") == "traffic" and b.get("group"):
-            what = f"traffic {where} → {gname.get(b.get('to_group'), b.get('to_group'))}"
-        elif b.get("kind") == "traffic":
-            what = "traffic " + ", ".join(
-                f"{n(f['client'])}→{n(f['server'])}" for f in b.get("flows") or []
-            )
-        else:
-            what = f"{where} $ {b.get('command', '')}" + (
-                f" (every {b.get('every_s', 2)} s)"
-                if b.get("kind") == "repeat"
-                else " (kept running)"
-            )
-            if b.get("to_group"):
-                what += f" with {{to}} in {gname.get(b['to_group'], b['to_group'])}"
-        lines.append(f"  background [{b.get('label') or 'no label'}]: {what}")
-    for i, s in enumerate(recipe.get("steps") or [], 1):
-        what = (
-            f"wait {s.get('seconds')} s"
-            if s.get("kind") == "wait"
-            else f"{n(s.get('node', ''))} $ {s.get('command', '')}"
-        )
-        lines.append(f"  step {i} [{s.get('label') or 'no label'}]: {what}")
+    try:
+        items = activity_of(recipe)
+    except RecipeError:
+        items = []
+    lines.append("  activity:" if items else "  activity: (none yet)")
+    lines += [_activity_line(i, a, names, places, gname) for i, a in enumerate(items, 1)]
     labels = [x.get("name") for x in recipe.get("labels") or []]
     lines.append(
         f"  labels (higher wins): {', '.join(labels) or '-'}; anything else: "
@@ -169,7 +189,7 @@ async def list_datasets(ctx: ToolContext, args: TopologyArg) -> ToolResult:
 class DraftIn(TopologyArg):
     recipe: DatasetRecipe = Field(
         description="The whole recipe. Give an existing recipe's id to replace it; ids of "
-        "groups, background items and steps may be left empty."
+        "groups and activity items may be left empty."
     )
     expected_version: int | None = Field(
         default=None, description="The topology version you read (optimistic concurrency)."
@@ -182,6 +202,7 @@ def _fill_ids(recipe: dict[str, Any]) -> dict[str, Any]:
     for key, prefix in (
         ("groups", "grp"),
         ("capture", "pt"),
+        ("activity", "act"),
         ("background", "bg"),
         ("steps", "step"),
     ):
@@ -192,6 +213,7 @@ def _fill_ids(recipe: dict[str, Any]) -> dict[str, Any]:
     # The label list holds every label the recipe uses, in its order.
     listed = [x["name"] for x in out.get("labels") or []]
     for item in [
+        *(out.get("activity") or []),
         *(out.get("background") or []),
         *(out.get("steps") or []),
         *(out.get("rules") or []),
@@ -206,10 +228,12 @@ def _fill_ids(recipe: dict[str, Any]) -> dict[str, Any]:
     "draft_dataset",
     "Create or replace a dataset recipe in a topology: its capture groups (devices by subnet, "
     "site, type, Purdue level or by hand; captured on each device or at the group's edge; "
-    "with a capture filter and an optional display filter), what runs the whole time "
-    "(background, on a device or on every member of a group), the steps in order, and the "
-    "label each one's traffic gets. It is saved with the topology and opens in the user's "
-    "Datasets panel for review; record it with record_dataset. Read the 'datasets' doc first.",
+    "with a capture filter and an optional display filter), its activity timeline (commands, "
+    "iperf3 traffic and waits on devices, groups or subnets; each starting after or with the "
+    "previous one and stopping when it exits, after some seconds or at the end; {to} for "
+    "targets), and the label each item's traffic gets. It is saved with the topology and "
+    "opens in the user's Datasets panel for review; record it with record_dataset. Read the "
+    "'datasets' doc first.",
     DraftIn,
     risk="write",
 )
@@ -226,7 +250,7 @@ async def draft_dataset(ctx: ToolContext, args: DraftIn) -> ToolResult:
                 recipe,
                 known=set(names),
                 deployed=set(names),
-                max_blocks=64,
+                max_blocks=ctx.settings.dataset_max_blocks,
                 names=names,
                 data=data,
             )
@@ -275,8 +299,8 @@ class RecordIn(TopologyArg):
 
 @tool(
     "record_dataset",
-    "Record a saved dataset recipe on the deployed lab: every group's capture starts together, the "
-    "background runs while the steps run in order, then a build makes labelled flows and "
+    "Record a saved dataset recipe on the deployed lab: every group's capture starts together, "
+    "the activity plays in order, then a build makes labelled flows and "
     "features. Returns at once with the recording's job id (wait_for_job waits; stop_run ends "
     "it early and keeps what was captured). Nothing else may drive the lab meanwhile.",
     RecordIn,
@@ -292,12 +316,11 @@ async def record_dataset(ctx: ToolContext, args: RecordIn) -> ToolResult:
         params = job.params or {}
         tid, job_id = topo.id, job.id
     recipe = params.get("recipe") or {}
-    steps = [b for b in recipe.get("blocks") or [] if b.get("section") == "steps"]
     text = (
         f"Recording [{job_id}] of {recipe.get('name')} started: "
         f"{len(recipe.get('groups') or [])} group(s), "
         f"{len(params.get('captures') or [])} capture point(s), "
-        f"{len(recipe.get('blocks') or []) - len(steps)} background, {len(steps)} step(s). "
+        f"{len(recipe.get('blocks') or [])} activity item(s). "
         "Its dataset builds by itself when it ends; get_dataset reports both."
     )
     return ToolResult(

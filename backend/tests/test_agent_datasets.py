@@ -22,10 +22,17 @@ RECIPE = {
             "filter": {"mode": "only", "protocols": ["icmp"]},
         },
     ],
-    "background": [{"kind": "repeat", "node": "hB", "command": "poll", "label": "polling"}],
-    "steps": [
+    "activity": [
+        {
+            "kind": "command",
+            "on": {"nodes": ["hB"]},
+            "command": "poll",
+            "repeat_s": 2,
+            "stop": "end",
+            "label": "polling",
+        },
         {"kind": "wait", "seconds": 0.2},
-        {"kind": "command", "node": "hA", "command": "scan", "label": "recon"},
+        {"kind": "command", "on": {"nodes": ["hA"]}, "command": "scan", "label": "recon"},
     ],
     "default_label": "normal",
     "rules": [{"label": "ping", "protocol": "icmp"}],
@@ -39,7 +46,8 @@ def test_draft_record_and_report(client, app, topology, wait_jobs, fake_engine):
     assert not r.is_error, r.text
     rid = r.data["recipe_id"]
     assert rid.startswith("dataset-") and "it is open in the Datasets panel" in r.text
-    assert "step 2 [recon]: Host A $ scan" in r.text
+    assert "3. [recon] on Host A $ scan · after the previous, until it exits" in r.text
+    assert "1. [polling] on Host B $ poll (again 2 s after each run) · at the start" in r.text
     assert "types workstation · group edge · only icmp" in r.text
     assert "not deployed" in r.text
     assert r.ui == [
@@ -49,7 +57,7 @@ def test_draft_record_and_report(client, app, topology, wait_jobs, fake_engine):
     stored = client.get(f"/api/v1/topologies/{tid}").json()["data"]["datasets"]
     [saved] = stored
     # Ids filled in; every label used is in the list, in order.
-    assert all(x["id"] for x in saved["groups"] + saved["background"] + saved["steps"])
+    assert all(x["id"] for x in saved["groups"] + saved["activity"])
     assert [x["name"] for x in saved["labels"]] == ["polling", "recon", "ping"]
 
     # Replacing by id keeps one recipe; a bad node is refused, nothing saved.
@@ -66,14 +74,17 @@ def test_draft_record_and_report(client, app, topology, wait_jobs, fake_engine):
         app,
         "draft_dataset",
         topology_id=tid,
-        recipe={**RECIPE, "steps": [{"kind": "command", "node": "ghost", "command": "x"}]},
+        recipe={
+            **RECIPE,
+            "activity": [{"kind": "command", "on": {"nodes": ["ghost"]}, "command": "x"}],
+        },
     )
     assert bad.is_error and "unknown_node" in bad.text
     data = client.get(f"/api/v1/topologies/{tid}").json()["data"]
     assert [x["name"] for x in data["datasets"]] == ["Renamed"]
 
     listed = call_tool(client, app, "list_datasets", topology_id=tid)
-    assert "Renamed [" in listed.text and "background [polling]: Host B $ poll" in listed.text
+    assert "Renamed [" in listed.text and "[polling] on Host B $ poll" in listed.text
 
     client.post(f"/api/v1/topologies/{tid}/deploy")
     wait_jobs()
@@ -81,7 +92,7 @@ def test_draft_record_and_report(client, app, topology, wait_jobs, fake_engine):
     rec = call_tool(client, app, "record_dataset", topology_id=tid, recipe="Renamed")
     assert not rec.is_error, rec.text
     job_id = rec.data["job_id"]
-    assert "1 background, 2 step(s)" in rec.text
+    assert "3 activity item(s)" in rec.text
     assert {
         "type": "open_view",
         "topology_id": tid,
