@@ -775,8 +775,8 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   `capture` mode runs one tcpdump per point inside its node's network
   namespace (`nsenter`), writing a new pcap file every `chunk_minutes`
   (`-G`) straight onto the data volume, which the helper mounts writable at
-  the backend's own path (`engine.data_mount`: found from this container's
-  mounts, or `AE3GIS_DATA_MOUNT`). No packet passes through the backend: a
+  the backend's own path (`engine.data_mount`: the deepest of this container's mounts holding it,
+  or `AE3GIS_DATA_MOUNT`). No packet passes through the backend: a
   thousand points over days hold the memory of one. The helper reports each
   point's readiness and exit, and every 5 s its packets, kernel drops, bytes
   and files (SIGUSR1 to tcpdump, directory sizes); the live view shows totals
