@@ -15,8 +15,9 @@ from api.datasets import stored_recipe_payload
 from api.errors import Invalid, NotFound
 from api.schemas import DatasetRecipe
 from db.models import Job
+from domain.datasets.groups import from_capture
 from domain.datasets.recipe import RecipeError, expand
-from domain.topology import iter_containers
+from domain.topology import iter_containers, iter_subnets, sites
 from services import jobs, topologies
 from services.agent.tools.base import ToolContext, ToolResult, tool
 from services.agent.tools.common import (
@@ -37,31 +38,86 @@ def _names(data: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def _summary(recipe: dict[str, Any], names: dict[str, str]) -> str:
+def _places(data: dict[str, Any]) -> dict[str, str]:
+    """Subnet and site id → name."""
+    out = {str(s.get("id")): str(s.get("name") or s.get("id")) for s in sites(data)}
+    out.update(
+        {str(sn.get("id")): str(sn.get("name") or sn.get("id")) for _, sn in iter_subnets(data)}
+    )
+    return out
+
+
+def _group_line(g: dict[str, Any], names: dict[str, str], places: dict[str, str]) -> str:
+    m = g.get("members") or {}
+    parts = []
+    for key, label, look in (
+        ("subnets", "subnets", places),
+        ("sites", "sites", places),
+        ("types", "types", {}),
+        ("nodes", "devices", names),
+        ("links", "links", {}),
+    ):
+        if m.get(key):
+            parts.append(f"{label} " + ", ".join(look.get(x, x) for x in m[key]))
+    if m.get("purdue_levels"):
+        parts.append("Purdue " + ", ".join(f"L{x:g}" for x in m["purdue_levels"]))
+    if m.get("only_types"):
+        parts.append("only " + ", ".join(m["only_types"]))
+    if m.get("exclude"):
+        parts.append("except " + ", ".join(names.get(x, x) for x in m["exclude"]))
+    f = g.get("filter") or {}
+    flt = []
+    if f.get("mode") in ("only", "except") and f.get("protocols"):
+        flt.append(f"{f['mode']} {'/'.join(f['protocols'])}")
+    if f.get("peers"):
+        flt.append(f"{len(f['peers'])} peer(s)")
+    if f.get("ports"):
+        flt.append("ports " + ",".join(f["ports"]))
+    if f.get("direction") in ("in", "out"):
+        flt.append(f["direction"])
+    if f.get("raw"):
+        flt.append(f"bpf {f['raw']!r}")
+    if g.get("display_filter"):
+        flt.append(f"display {g['display_filter']!r}")
+    listen = "group edge" if g.get("listen") == "edge" else "each device"
+    return (
+        f"  group {g.get('name')} [{g.get('id')}]: {'; '.join(parts) or '(no devices yet)'}"
+        f" · {listen}"
+        + (f" · {', '.join(flt)}" if flt else "")
+        + (" · headers only" if g.get("headers_only") else "")
+    )
+
+
+def _summary(
+    recipe: dict[str, Any], names: dict[str, str], places: dict[str, str] | None = None
+) -> str:
     """A recipe in a few lines, the way the panel reads it."""
     n = lambda node: names.get(node, node)  # noqa: E731
+    places = places or {}
     lines = [f"{recipe.get('name')} [{recipe.get('id')}]"]
-    caps = []
-    for c in recipe.get("capture") or []:
-        t = c.get("target") or {}
-        caps.append(
-            f"link {t.get('connection_id')}"
-            if t.get("kind") == "link"
-            else f"{n(t.get('node_id', ''))}" + (f" {t['interface']}" if t.get("interface") else "")
-        )
-    lines.append("  record at: " + (", ".join(caps) or "(nowhere yet)"))
+    groups = recipe.get("groups") or from_capture(recipe.get("capture") or [])
+    gname = {g.get("id"): g.get("name") for g in groups}
+    lines += [_group_line(g, names, places) for g in groups] or ["  groups: (none yet)"]
     for b in recipe.get("background") or []:
-        what = (
-            "traffic "
-            + ", ".join(f"{n(f['client'])}→{n(f['server'])}" for f in b.get("flows") or [])
-            if b.get("kind") == "traffic"
-            else f"{n(b.get('node', ''))} $ {b.get('command', '')}"
-            + (
+        where = (
+            f"each of {gname.get(b['group'], b['group'])}"
+            if b.get("group")
+            else n(b.get("node", ""))
+        )
+        if b.get("kind") == "traffic" and b.get("group"):
+            what = f"traffic {where} → {gname.get(b.get('to_group'), b.get('to_group'))}"
+        elif b.get("kind") == "traffic":
+            what = "traffic " + ", ".join(
+                f"{n(f['client'])}→{n(f['server'])}" for f in b.get("flows") or []
+            )
+        else:
+            what = f"{where} $ {b.get('command', '')}" + (
                 f" (every {b.get('every_s', 2)} s)"
                 if b.get("kind") == "repeat"
                 else " (kept running)"
             )
-        )
+            if b.get("to_group"):
+                what += f" with {{to}} in {gname.get(b['to_group'], b['to_group'])}"
         lines.append(f"  background [{b.get('label') or 'no label'}]: {what}")
     for i, s in enumerate(recipe.get("steps") or [], 1):
         what = (
@@ -89,6 +145,7 @@ async def list_datasets(ctx: ToolContext, args: TopologyArg) -> ToolResult:
         topo = own_topology(db, ctx, args.topology_id)
         data = topo.data or {}
         names = _names(data)
+        places = _places(data)
         recipes = [r for r in data.get("datasets") or [] if isinstance(r, dict)]
         recs = jobs.list_jobs(db, topo.id, 10, kinds=(recording.KIND,))
         rows = []
@@ -104,7 +161,7 @@ async def list_datasets(ctx: ToolContext, args: TopologyArg) -> ToolResult:
                     else ""
                 )
             )
-    text = "Recipes:\n" + ("\n".join(_summary(r, names) for r in recipes) or "(none)")
+    text = "Recipes:\n" + ("\n".join(_summary(r, names, places) for r in recipes) or "(none)")
     text += "\n\nRecent recordings:\n" + ("\n".join(rows) or "(none)")
     return ToolResult(text, data={"recipes": [r.get("id") for r in recipes]})
 
@@ -112,7 +169,7 @@ async def list_datasets(ctx: ToolContext, args: TopologyArg) -> ToolResult:
 class DraftIn(TopologyArg):
     recipe: DatasetRecipe = Field(
         description="The whole recipe. Give an existing recipe's id to replace it; ids of "
-        "capture points, background items and steps may be left empty."
+        "groups, background items and steps may be left empty."
     )
     expected_version: int | None = Field(
         default=None, description="The topology version you read (optimistic concurrency)."
@@ -122,7 +179,12 @@ class DraftIn(TopologyArg):
 def _fill_ids(recipe: dict[str, Any]) -> dict[str, Any]:
     out = copy.deepcopy(recipe)
     out["id"] = out.get("id") or f"dataset-{uuid.uuid4().hex[:12]}"
-    for key, prefix in (("capture", "pt"), ("background", "bg"), ("steps", "step")):
+    for key, prefix in (
+        ("groups", "grp"),
+        ("capture", "pt"),
+        ("background", "bg"),
+        ("steps", "step"),
+    ):
         for item in out.get(key) or []:
             item["id"] = item.get("id") or f"{prefix}-{uuid.uuid4().hex[:12]}"
     for rule in out.get("rules") or []:
@@ -142,10 +204,12 @@ def _fill_ids(recipe: dict[str, Any]) -> dict[str, Any]:
 
 @tool(
     "draft_dataset",
-    "Create or replace a dataset recipe in a topology: where to capture, what runs the whole "
-    "time (background), the steps in order, and the label each one's traffic gets. It is saved "
-    "with the topology and opens in the user's Datasets panel for review; record it with "
-    "record_dataset. Read the 'datasets' doc first.",
+    "Create or replace a dataset recipe in a topology: its capture groups (devices by subnet, "
+    "site, type, Purdue level or by hand; captured on each device or at the group's edge; "
+    "with a capture filter and an optional display filter), what runs the whole time "
+    "(background, on a device or on every member of a group), the steps in order, and the "
+    "label each one's traffic gets. It is saved with the topology and opens in the user's "
+    "Datasets panel for review; record it with record_dataset. Read the 'datasets' doc first.",
     DraftIn,
     risk="write",
 )
@@ -158,7 +222,14 @@ async def draft_dataset(ctx: ToolContext, args: DraftIn) -> ToolResult:
         try:
             # Checked like a recording would be (nodes, labels, an end); the lab
             # need not be deployed yet.
-            expand(recipe, known=set(names), deployed=set(names), max_blocks=64, names=names)
+            expand(
+                recipe,
+                known=set(names),
+                deployed=set(names),
+                max_blocks=64,
+                names=names,
+                data=data,
+            )
         except RecipeError as exc:
             raise Invalid(str(exc), code=exc.code, **exc.extra) from None
         saved = [r for r in data.get("datasets") or [] if isinstance(r, dict)]
@@ -178,7 +249,8 @@ async def draft_dataset(ctx: ToolContext, args: DraftIn) -> ToolResult:
         )
         text = (
             f"{'Updated' if at is not None else 'Saved'} the recipe in {topo.name} [{topo.id}] "
-            f"(v{topo.version}); it is open in the Datasets panel.\n" + _summary(recipe, names)
+            f"(v{topo.version}); it is open in the Datasets panel.\n"
+            + _summary(recipe, names, _places(data))
         )
         if topo.status != "deployed":
             text += "\nThe lab is not deployed: deploy it before record_dataset."
@@ -203,7 +275,7 @@ class RecordIn(TopologyArg):
 
 @tool(
     "record_dataset",
-    "Record a saved dataset recipe on the deployed lab: its capture points start together, the "
+    "Record a saved dataset recipe on the deployed lab: every group's capture starts together, the "
     "background runs while the steps run in order, then a build makes labelled flows and "
     "features. Returns at once with the recording's job id (wait_for_job waits; stop_run ends "
     "it early and keeps what was captured). Nothing else may drive the lab meanwhile.",
@@ -223,6 +295,7 @@ async def record_dataset(ctx: ToolContext, args: RecordIn) -> ToolResult:
     steps = [b for b in recipe.get("blocks") or [] if b.get("section") == "steps"]
     text = (
         f"Recording [{job_id}] of {recipe.get('name')} started: "
+        f"{len(recipe.get('groups') or [])} group(s), "
         f"{len(params.get('captures') or [])} capture point(s), "
         f"{len(recipe.get('blocks') or []) - len(steps)} background, {len(steps)} step(s). "
         "Its dataset builds by itself when it ends; get_dataset reports both."
@@ -248,9 +321,9 @@ class GetIn(BaseModel):
 
 @tool(
     "get_dataset",
-    "A dataset recording: its status, how long it ran and why it ended, packets per capture "
-    "point, each activity's outcome, and its latest build: label counts, files and the "
-    "download link.",
+    "A dataset recording: its status, how long it ran and why it ended, what each group "
+    "captured, each activity's outcome, and its latest build: label counts per group, files "
+    "and the download links (the whole dataset, or one group's).",
     GetIn,
 )
 async def get_dataset(ctx: ToolContext, args: GetIn) -> ToolResult:
@@ -263,8 +336,16 @@ async def get_dataset(ctx: ToolContext, args: GetIn) -> ToolResult:
         b = build.builds_of(db, job.id)
         latest: Job | None = b[0] if b else None
         lines = [f"{(job.params or {}).get('label')} [{job.id}] · {job.status}"]
+        names = {
+            g["id"]: g["name"] for g in (job.params or {}).get("recipe", {}).get("groups") or []
+        }
         if live:
             lines.append(f"  live: {live.get('phase')} · {live.get('elapsed', 0)} s")
+            for gid, g in (live.get("groups") or {}).items():
+                lines.append(
+                    f"  - group {names.get(gid, gid)}: {g.get('ready', 0)}/{g.get('points', 0)} "
+                    f"capturing, {g.get('packets', 0)} packets, {g.get('bytes', 0)} bytes"
+                )
             for bid, st in (live.get("blocks") or {}).items():
                 lines.append(f"  - {bid}: {st.get('status')}")
         if result:
@@ -272,8 +353,12 @@ async def get_dataset(ctx: ToolContext, args: GetIn) -> ToolResult:
                 f"  ran {result.get('duration_s', 0):.0f} s, ended: {result.get('stopped_by')}, "
                 f"{result.get('packets', 0)} packets"
             )
-            for p in result.get("points") or []:
-                lines.append(f"  - capture {p['id']}: {p.get('packets', 0)} packets")
+            for g in result.get("groups") or []:
+                failed = f", {g['failed_points']} failed" if g.get("failed_points") else ""
+                lines.append(
+                    f"  - group {g['name']} [{g['id']}]: {g.get('points', 0)} capture point(s)"
+                    f"{failed}, {g.get('packets', 0)} packets, filter {g.get('bpf') or 'none'!r}"
+                )
             for blk in result.get("blocks") or []:
                 lines.append(
                     f"  - {blk['name']} [{blk.get('label') or 'no label'}]: "
@@ -283,15 +368,28 @@ async def get_dataset(ctx: ToolContext, args: GetIn) -> ToolResult:
         if latest is not None:
             res = latest.result or {}
             lines.append(f"  build [{latest.id}]: {latest.status}")
-            for table, counts in (res.get("counts") or {}).items():
-                lines.append(
-                    f"  - {table}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if v)
-                )
+            for g in res.get("groups") or []:
+                for table, counts in (g.get("counts") or {}).items():
+                    lines.append(
+                        f"  - {g['name']} {table}: "
+                        + ", ".join(f"{k} {v}" for k, v in counts.items() if v)
+                    )
+            if not res.get("groups"):
+                for table, counts in (res.get("counts") or {}).items():
+                    lines.append(
+                        f"  - {table}: " + ", ".join(f"{k} {v}" for k, v in counts.items() if v)
+                    )
             if latest.status == "succeeded":
                 url = f"{V1}/datasets/builds/{latest.id}/download"
                 files = ", ".join(f["name"] for f in res.get("files") or [])
                 lines.append(f"  files: {files}\n  download: {url}")
-                data.update(build_id=latest.id, download_url=url)
+                per_group = {g["id"]: f"{url}?group={g['id']}" for g in res.get("groups") or []}
+                if per_group:
+                    lines.append(
+                        "  one group: " + ", ".join(f"{k}: {v}" for k, v in per_group.items())
+                    )
+                lines.append(f"  tables only: {url}?tables_only=true")
+                data.update(build_id=latest.id, download_url=url, group_downloads=per_group)
             elif latest.error:
                 lines.append(f"  error: {latest.error}")
     return ToolResult("\n".join(lines), data=data)

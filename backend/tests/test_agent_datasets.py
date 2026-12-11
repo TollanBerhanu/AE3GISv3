@@ -13,7 +13,15 @@ pytest.importorskip("nfstream")
 
 RECIPE = {
     "name": "Agent dataset",
-    "capture": [{"target": {"kind": "node", "node_id": "hA"}}],
+    "groups": [
+        {"name": "Host A", "members": {"nodes": ["hA"]}},
+        {
+            "name": "Hosts",
+            "members": {"types": ["workstation"]},
+            "listen": "edge",
+            "filter": {"mode": "only", "protocols": ["icmp"]},
+        },
+    ],
     "background": [{"kind": "repeat", "node": "hB", "command": "poll", "label": "polling"}],
     "steps": [
         {"kind": "wait", "seconds": 0.2},
@@ -32,6 +40,7 @@ def test_draft_record_and_report(client, app, topology, wait_jobs, fake_engine):
     rid = r.data["recipe_id"]
     assert rid.startswith("dataset-") and "it is open in the Datasets panel" in r.text
     assert "step 2 [recon]: Host A $ scan" in r.text
+    assert "types workstation · group edge · only icmp" in r.text
     assert "not deployed" in r.text
     assert r.ui == [
         {"type": "topology_changed", "topology_id": tid, "version": 2},
@@ -40,7 +49,7 @@ def test_draft_record_and_report(client, app, topology, wait_jobs, fake_engine):
     stored = client.get(f"/api/v1/topologies/{tid}").json()["data"]["datasets"]
     [saved] = stored
     # Ids filled in; every label used is in the list, in order.
-    assert all(x["id"] for x in saved["capture"] + saved["background"] + saved["steps"])
+    assert all(x["id"] for x in saved["groups"] + saved["background"] + saved["steps"])
     assert [x["name"] for x in saved["labels"]] == ["polling", "recon", "ping"]
 
     # Replacing by id keeps one recipe; a bad node is refused, nothing saved.
@@ -85,7 +94,9 @@ def test_draft_record_and_report(client, app, topology, wait_jobs, fake_engine):
     assert not got.is_error, got.text
     assert "succeeded" in got.text and "ended: completed" in got.text
     assert "Host A: scan [recon]: ok" in got.text
-    assert got.data["download_url"].endswith("/download") and "flows: ping" in got.text
+    assert got.data["download_url"].endswith("/download") and "Host A flows: ping" in got.text
+    assert "group Hosts [" in got.text and "filter 'icmp or icmp6'" in got.text
+    assert len(got.data["group_downloads"]) == 2 and "tables only:" in got.text
 
     missing = call_tool(client, app, "record_dataset", topology_id=tid, recipe="nope")
     assert missing.is_error and "unknown_recipe" in missing.text
