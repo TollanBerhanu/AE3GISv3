@@ -287,6 +287,24 @@ POLL_ONLY = {
 }
 
 
+def test_a_build_without_the_captured_files_fails_and_says_why(
+    client, topology, wait_jobs, fake_engine, app
+):
+    _deploy(client, wait_jobs, topology)
+    fake_engine.exec_results["scan"] = (0, "")
+    rec = _record(client, topology).json()
+    wait_jobs()
+    # The helper wrote its chunks where the backend does not read (a wrong mount).
+    for f in (app.state.artifacts.dir(rec["id"]) / "pcaps").rglob("*.pcap"):
+        f.unlink()
+    r = client.post(f"{V1}/datasets/recordings/{rec['id']}/builds", json={})
+    assert r.status_code == 202, r.text
+    wait_jobs()
+    b = client.get(f"{V1}/datasets/builds/{r.json()['id']}").json()
+    assert b["status"] == "failed"
+    assert "packets, but none of its pcap files are" in b["job"]["error"]
+
+
 def test_stop_keeps_what_was_recorded_and_still_builds(client, topology, wait_jobs, fake_engine):
     _deploy(client, wait_jobs, topology)
     rec = _record(client, topology, _recipe(**POLL_ONLY)).json()

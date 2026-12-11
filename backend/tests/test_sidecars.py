@@ -366,5 +366,18 @@ def test_a_helper_finds_the_backends_data_volume(monkeypatch):
         "/home/u/data",
         "/app/data",
     )
+    # The dev compose: the code bound at /app (listed first), the data volume
+    # at /app/data. The files are on the volume, the deepest mount.
+    code = {"Type": "bind", "Source": "/Users/u/repo/backend", "Destination": "/app"}
+    dev = Client(Api([{"Id": "d", "Mounts": [code, vol]}], {}))
+    assert find(dev, "/app/data/artifacts/job") == ("ae3gis-data", "/app/data")
+    # Two such instances: ours by hostname, then its deepest mount.
+    both = Client(
+        Api(
+            [{"Id": "x", "Mounts": [code, other]}, {"Id": "y", "Mounts": [code, vol]}],
+            {"x": "someone-else", "y": "ae3gis-backend"},
+        )
+    )
+    assert find(both, "/app/data/artifacts/job") == ("ae3gis-data", "/app/data")
     with pytest.raises(LookupError):
         find(Client(Api([{"Id": "c", "Mounts": []}], {})), "/app/data/artifacts")
