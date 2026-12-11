@@ -176,35 +176,35 @@ const RATE = /^\d+(\.\d+)?[KMGkmg]?$/;
 
 export function backgroundProblem(b: BackgroundItem, ctx: RecipeContext): string | null {
   if (b.kind === 'traffic') {
-    if (!b.flows.length) return 'Add a flow';
+    if (!b.flows.length) return 'No flows';
     for (const [i, f] of b.flows.entries()) {
-      if (!ctx.nodes.has(f.client) || !ctx.nodes.has(f.server)) return `Flow ${i + 1}: pick both devices`;
-      if (f.client === f.server) return `Flow ${i + 1} sends to itself`;
-      if (f.bitrate && !RATE.test(f.bitrate.trim())) return `Flow ${i + 1}: a rate like 1M, 500K or 1G`;
+      if (!ctx.nodes.has(f.client) || !ctx.nodes.has(f.server)) return `Flow ${i + 1}: missing device`;
+      if (f.client === f.server) return `Flow ${i + 1}: same sender and receiver`;
+      if (f.bitrate && !RATE.test(f.bitrate.trim())) return `Flow ${i + 1}: invalid rate (e.g. 1M, 500K)`;
     }
     return null;
   }
-  if (!ctx.nodes.has(b.node)) return b.node ? 'Its device is gone from the topology' : 'Pick a device';
-  if (!b.command.trim()) return 'Write the command';
+  if (!ctx.nodes.has(b.node)) return b.node ? 'Device not in the topology' : 'No device';
+  if (!b.command.trim()) return 'No command';
   return null;
 }
 
 export function stepProblem(s: Step, ctx: RecipeContext): string | null {
-  if (s.kind === 'wait') return s.seconds && s.seconds > 0 ? null : 'Say how long to wait';
-  if (!ctx.nodes.has(s.node)) return s.node ? 'Its device is gone from the topology' : 'Pick a device';
-  if (!s.command.trim()) return 'Write the command';
-  if ((s.also_from ?? []).some((n) => !ctx.nodes.has(n))) return 'A device it also labels is gone';
+  if (s.kind === 'wait') return s.seconds && s.seconds > 0 ? null : 'No duration';
+  if (!ctx.nodes.has(s.node)) return s.node ? 'Device not in the topology' : 'No device';
+  if (!s.command.trim()) return 'No command';
+  if ((s.also_from ?? []).some((n) => !ctx.nodes.has(n))) return '"Also label" device not in the topology';
   return null;
 }
 
 /** Everything that keeps the recipe from recording, in reading order. */
 export function recipeProblems(r: Recipe, ctx: RecipeContext): Problem[] {
   const out: Problem[] = [];
-  if (!r.capture.length) out.push({ where: 'capture', text: 'Pick where to record' });
+  if (!r.capture.length) out.push({ where: 'capture', text: 'No capture points' });
   for (const c of r.capture) {
     const t = c.target;
     const ok = t.kind === 'link' ? ctx.connections.has(t.connection_id) : ctx.nodes.has(t.node_id);
-    if (!ok) out.push({ where: 'capture', id: c.id, text: 'A capture point is gone from the topology' });
+    if (!ok) out.push({ where: 'capture', id: c.id, text: 'Capture point not in the topology' });
   }
   r.background.forEach((b, i) => {
     const text = backgroundProblem(b, ctx);
@@ -215,15 +215,15 @@ export function recipeProblems(r: Recipe, ctx: RecipeContext): Problem[] {
     if (text) out.push({ where: 'steps', id: s.id, text: `Step ${i + 1}: ${text}` });
   });
   if (!r.steps.length && !(r.options.duration_s && r.options.duration_s > 0)) {
-    out.push({ where: 'options', text: r.background.length ? 'Add a step, or set how long to record' : 'Add something to record: a step, or a duration' });
+    out.push({ where: 'options', text: 'No steps or fixed duration' });
   }
   for (const rule of r.rules) {
-    if (!rule.label.trim()) out.push({ where: 'labels', id: rule.id, text: 'A rule has no label' });
+    if (!rule.label.trim()) out.push({ where: 'labels', id: rule.id, text: 'Rule without a label' });
     if ([...(rule.from_nodes ?? []), ...(rule.to_nodes ?? [])].some((n) => !ctx.nodes.has(n))) {
-      out.push({ where: 'labels', id: rule.id, text: 'A rule names a device that is gone' });
+      out.push({ where: 'labels', id: rule.id, text: 'Rule device not in the topology' });
     }
   }
-  if (!r.options.formats.length) out.push({ where: 'options', text: 'Pick at least one file format' });
+  if (!r.options.formats.length) out.push({ where: 'options', text: 'No output format' });
   return out;
 }
 

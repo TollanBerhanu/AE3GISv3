@@ -45,20 +45,20 @@ describe('DatasetsSection', () => {
   it('explains itself when empty, and makes a recipe', () => {
     setup();
     renderSection();
-    expect(screen.getByText('Record a labelled dataset')).toBeInTheDocument();
+    expect(screen.getByText('No datasets')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: /New dataset/ })[0]);
     expect(recipes()).toHaveLength(1);
     expect(screen.getByRole('tab', { name: 'Dataset 1' })).toHaveAttribute('aria-selected', 'true');
-    for (const card of ['Record at', 'What happens', 'Labels']) expect(screen.getByRole('region', { name: card })).toBeInTheDocument();
+    for (const card of ['Capture points', 'Activity', 'Labels']) expect(screen.getByRole('region', { name: card })).toBeInTheDocument();
   });
 
   it('adds a background row and a step by menu, labels them, and keeps Record off until it can record', async () => {
     const { hmi } = setup();
     const id = createRecipe();
     renderSection();
-    const happens = screen.getByRole('region', { name: 'What happens' });
+    const happens = screen.getByRole('region', { name: 'Activity' });
     fireEvent.keyDown(within(happens).getByRole('button', { name: /Add/ }), { key: 'Enter' });
-    fireEvent.click(await screen.findByRole('menuitem', { name: /Repeat a command/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Periodic command/ }));
     fireEvent.click(within(happens).getByRole('button', { name: /Step/ }));
     expect(recipes()[0].background.map((b) => b.kind)).toEqual(['repeat']);
     expect(recipes()[0].steps.map((s) => s.kind)).toEqual(['command']);
@@ -66,11 +66,11 @@ describe('DatasetsSection', () => {
     // Record waits: not saved, not deployed, nowhere to record, unfinished rows.
     const record = screen.getByRole('button', { name: 'Record' });
     expect(record).toBeDisabled();
-    expect(screen.getByText('Save the topology')).toBeInTheDocument();
+    expect(screen.getByText('Topology not saved')).toBeInTheDocument();
 
     // The open step takes a new label, typed into its picker.
     fireEvent.click(within(happens).getAllByRole('combobox', { name: 'Label' }).at(-1)!);
-    fireEvent.change(await screen.findByPlaceholderText(/Find or type a new label/), { target: { value: 'recon' } });
+    fireEvent.change(await screen.findByPlaceholderText(/Search or create label/), { target: { value: 'recon' } });
     fireEvent.click(await screen.findByRole('option', { name: /Create .recon./ }));
     expect(recipes()[0].steps[0].label).toBe('recon');
     expect(recipes()[0].labels.map((l) => l.name)).toEqual(['recon']);
@@ -95,7 +95,7 @@ describe('DatasetsSection', () => {
     useAppStore.setState({ backendId: 'topo1', deployStatus: 'deployed' });
     renderSection();
     expect(screen.getByRole('button', { name: 'Record' })).toBeDisabled();
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Record for a set time' })[0]);
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Fixed duration' })[0]);
     expect(recipes()[0].options.duration_s).toBe(300);
     expect(screen.getByRole('button', { name: 'Record' })).toBeEnabled();
   });

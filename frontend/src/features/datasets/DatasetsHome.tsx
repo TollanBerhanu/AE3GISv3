@@ -16,8 +16,8 @@ export function DatasetsHome({ recipes }: { recipes: DatasetRecipe[] }) {
       <EmptyState
         className="flex-1"
         icon={<Database />}
-        title="Record a labelled dataset"
-        description="Pick where to record, say what happens (what runs the whole time, then steps in order) and name each one's label. Record, and get pcaps, labelled flows and window features, ready for an IDS or a model. The agent can draft one for you too."
+        title="No datasets"
+        description="Capture lab traffic and export labelled flows and features as CSV or Parquet."
         action={<Button size="sm" variant="primary" onClick={() => createRecipe()}><Plus /> New dataset</Button>}
       />
     );
@@ -40,7 +40,7 @@ export function DatasetsHome({ recipes }: { recipes: DatasetRecipe[] }) {
                   <button type="button" onClick={() => st().openRecipe(r.id)} className="flex w-full flex-col gap-0.5 px-2.5 py-2 text-left outline-none hover:bg-hover focus-visible:bg-hover">
                     <span className="truncate text-xs font-medium text-fg">{r.name}</span>
                     <span className="truncate text-2xs text-fg-muted">
-                      {r.steps.length} step{r.steps.length === 1 ? '' : 's'}{r.background.length ? ` + ${r.background.length} throughout` : ''} · ~{formatDuration(estimate(r).total)}
+                      {r.steps.length} step{r.steps.length === 1 ? '' : 's'}{r.background.length ? ` · ${r.background.length} background` : ''} · ~{formatDuration(estimate(r).total)}
                       {labels.length ? ` · ${labels.slice(0, 3).join(', ')}${labels.length > 3 ? '…' : ''}` : ''}
                       {runs ? ` · ${runs} recording${runs === 1 ? '' : 's'}` : ''}
                     </span>
@@ -49,7 +49,7 @@ export function DatasetsHome({ recipes }: { recipes: DatasetRecipe[] }) {
               );
             })}
           </ul>
-        ) : <p className="text-2xs text-fg-muted">No recipes in this topology.</p>}
+        ) : <p className="text-2xs text-fg-muted">No recipes</p>}
       </section>
       <section className="space-y-1.5">
         <h3 className="text-xs font-semibold text-fg">Recordings</h3>
@@ -59,7 +59,7 @@ export function DatasetsHome({ recipes }: { recipes: DatasetRecipe[] }) {
           <ul className="divide-y divide-border rounded-md border border-border bg-surface">
             {recordings.map((r) => <RecordingRow key={r.id} rec={r} title={r.name} onDeleted={refresh} />)}
           </ul>
-        ) : <p className="text-2xs text-fg-muted">None yet.</p>}
+        ) : <p className="text-2xs text-fg-muted">No recordings</p>}
       </section>
     </div>
   );

@@ -18,9 +18,9 @@ import { Card, LabelChip } from '../parts';
 import { NumberBox } from './NumberBox';
 
 const BG_KINDS: { kind: BackgroundItem['kind']; icon: React.ReactNode; title: string; hint: string }[] = [
-  { kind: 'repeat', icon: <Repeat />, title: 'Repeat a command', hint: 'every few seconds, e.g. an HMI polling its PLC' },
-  { kind: 'run', icon: <SquareTerminal />, title: 'Keep a command running', hint: 'a server, a capture, a long loop' },
-  { kind: 'traffic', icon: <Waves />, title: 'Traffic between devices', hint: 'iperf3 flows, labelled exactly' },
+  { kind: 'repeat', icon: <Repeat />, title: 'Periodic command', hint: 'Runs at a fixed interval' },
+  { kind: 'run', icon: <SquareTerminal />, title: 'Long-running command', hint: 'Runs for the whole recording' },
+  { kind: 'traffic', icon: <Waves />, title: 'iperf3 traffic', hint: 'Generated flows between devices' },
 ];
 
 /** What happens while recording: what runs the whole time, and the steps in order. */
@@ -54,10 +54,10 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
   };
 
   return (
-    <Card title="What happens" problem={problem}>
+    <Card title="Activity" problem={problem}>
       <div className="space-y-1.5">
         <div className="flex items-center gap-2">
-          <span className="text-2xs font-medium uppercase tracking-wide text-fg-muted">Runs the whole time</span>
+          <span className="text-2xs font-medium uppercase tracking-wide text-fg-muted">Background</span>
           <span className="h-px flex-1 bg-border" />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -77,7 +77,7 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
           </DropdownMenu>
         </div>
         {recipe.background.length === 0 ? (
-          <p className="text-2xs text-fg-subtle">Normal activity that goes on throughout, like polling or user traffic. Optional.</p>
+          <p className="text-2xs text-fg-subtle">None</p>
         ) : (
           <ul className="space-y-1">
             {recipe.background.map((b, i) => (
@@ -97,12 +97,12 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
                 ) : (
                   <>
                     <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-                      <span>On</span>
+                      <span>Device</span>
                       <NodeSelect value={b.node} ctx={ctx} nodeOptions={nodeOptions} onChange={(v) => edit((r) => { r.background[i].node = v; })} />
                       {b.kind === 'repeat' ? (
                         <>
-                          <span>every</span>
-                          <NumberBox value={b.every_s} min={0.1} step={0.5} onChange={(v) => edit((r) => { r.background[i].every_s = Math.max(v, 0.1); })} label="Repeat every (seconds)" />
+                          <span>Interval</span>
+                          <NumberBox value={b.every_s} min={0.1} step={0.5} onChange={(v) => edit((r) => { r.background[i].every_s = Math.max(v, 0.1); })} label="Interval (seconds)" />
                           <span>s</span>
                         </>
                       ) : null}
@@ -111,7 +111,7 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
                   </>
                 )}
                 <div className="flex items-center gap-1.5 text-2xs text-fg-muted">
-                  <span>Its traffic is</span>
+                  <span>Label</span>
                   {label(b.label, (r, v) => { r.background[i].label = v; })}
                 </div>
               </Row>
@@ -122,17 +122,17 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
 
       <div className="space-y-1.5 pt-1">
         <div className="flex items-center gap-2">
-          <span className="text-2xs font-medium uppercase tracking-wide text-fg-muted">Steps, in order</span>
+          <span className="text-2xs font-medium uppercase tracking-wide text-fg-muted">Steps</span>
           <span className="h-px flex-1 bg-border" />
           <Button size="xs" variant="ghost" onClick={() => addStep('command')}><Plus /> Step</Button>
           <Button size="xs" variant="ghost" onClick={() => addStep('wait')}><Hourglass /> Wait</Button>
           {phases.length ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <IconButton label="Steps from a scenario phase" size="icon-xs"><ListOrdered /></IconButton>
+                <IconButton label="Import from scenario" size="icon-xs"><ListOrdered /></IconButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuLabel>Add a scenario phase's steps</DropdownMenuLabel>
+                <DropdownMenuLabel>Import scenario phase</DropdownMenuLabel>
                 {phases.map((p) => (
                   <DropdownMenuItem key={p.id} onSelect={() => edit((r) => { r.steps.push(...stepsFromPhase(p.phase)); })}>{p.title}</DropdownMenuItem>
                 ))}
@@ -141,7 +141,7 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
           ) : null}
         </div>
         {recipe.steps.length === 0 ? (
-          <p className="text-2xs text-fg-subtle">The script: each step runs once the one before has finished. Label each with what its traffic is (e.g. recon).</p>
+          <p className="text-2xs text-fg-subtle">None. Steps run in sequence.</p>
         ) : (
           <>
             <DurationStrip recipe={recipe} order={order} />
@@ -166,7 +166,7 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
                     <div className="flex items-center gap-1.5 text-2xs text-fg-muted">
                       <span>Wait</span>
                       <NumberBox value={s.seconds ?? 30} min={1} step={5} onChange={(v) => edit((r) => { r.steps[i].seconds = Math.max(v, 1); })} label="Wait seconds" width="w-16" />
-                      <span>s (the lab's own traffic goes on)</span>
+                      <span>s</span>
                     </div>
                   ) : (
                     <StepFields step={s} ctx={ctx} nodeOptions={nodeOptions} labelPicker={label(s.label, (r, v) => { r.steps[i].label = v; })} edit={(change) => edit((r) => { change(r.steps[i]); })} />
@@ -184,9 +184,9 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
 function summarizeBackground(b: BackgroundItem, ctx: RecipeContext): React.ReactNode {
   const name = (id: string) => ctx.nodes.get(id)?.name ?? (id || '?');
   if (b.kind === 'traffic') {
-    return <span className="truncate">{b.flows.map((f) => `${name(f.client)} → ${name(f.server)}`).join(', ') || 'no flows yet'}</span>;
+    return <span className="truncate">{b.flows.map((f) => `${name(f.client)} → ${name(f.server)}`).join(', ') || 'No flows'}</span>;
   }
-  if (!b.node && !b.command) return <span className="truncate text-fg-subtle">New: pick a device and write the command</span>;
+  if (!b.node && !b.command) return <span className="truncate text-fg-subtle">Not configured</span>;
   return (
     <>
       <span className="shrink-0 font-medium">{name(b.node)}</span>
@@ -198,7 +198,7 @@ function summarizeBackground(b: BackgroundItem, ctx: RecipeContext): React.React
 
 function summarizeStep(s: Step, ctx: RecipeContext): React.ReactNode {
   if (s.kind === 'wait') return <span className="text-fg-muted">Wait {formatDuration(s.seconds ?? 0)}</span>;
-  if (!s.node && !s.command) return <span className="truncate text-fg-subtle">New: pick a device and write the command</span>;
+  if (!s.node && !s.command) return <span className="truncate text-fg-subtle">Not configured</span>;
   return (
     <>
       <span className="shrink-0 font-medium">{ctx.nodes.get(s.node)?.name ?? (s.node || '?')}</span>
@@ -264,7 +264,7 @@ function NodeSelect({ value, ctx, nodeOptions, onChange, label = 'Device' }: { v
       value={value && ctx.nodes.has(value) ? value : undefined}
       onValueChange={onChange}
       options={nodeOptions}
-      placeholder={value ? 'Device removed' : 'Pick a device'}
+      placeholder={value ? 'Device removed' : 'Select device'}
       aria-label={label}
     />
   );
@@ -283,37 +283,37 @@ function StepFields({ step, ctx, nodeOptions, labelPicker, edit }: {
   return (
     <>
       <div className="flex items-center gap-1.5 text-2xs text-fg-muted">
-        <span>On</span>
+        <span>Device</span>
         <NodeSelect value={step.node} ctx={ctx} nodeOptions={nodeOptions} onChange={(v) => edit((s) => { s.node = v; })} />
       </div>
       <CommitTextarea className="px-1.5 py-1 font-mono text-xs" value={step.command} onCommit={(command) => edit((s) => { s.command = command; })} placeholder="e.g. nmap -sn 10.0.5.0/24" aria-label="Command" spellCheck={false} />
       <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-        <span>Its traffic is</span>
+        <span>Label</span>
         {labelPicker}
-        {via.length ? <span className="text-fg-subtle">· also from {via.map((n) => n.name).join(', ')} (reached over ssh)</span> : null}
+        {via.length ? <span className="text-fg-subtle">+ {via.map((n) => n.name).join(', ')} (via ssh)</span> : null}
       </div>
       {more ? (
         <div className="space-y-1.5 rounded-md bg-surface-2/50 p-1.5 text-2xs text-fg-muted">
           <div className="flex items-center gap-1.5">
-            <span>Stop it after</span>
+            <span>Timeout</span>
             <input
               type="number"
               min={1}
               className="h-6 w-16 rounded-md border border-border bg-surface px-1 text-right text-xs tabular-nums text-fg outline-none focus:border-accent"
               value={step.seconds ?? ''}
-              placeholder="never"
+              placeholder="none"
               onChange={(e) => edit((s) => { s.seconds = e.target.value && Number(e.target.value) > 0 ? Number(e.target.value) : null; })}
-              aria-label="Stop after seconds"
+              aria-label="Timeout (seconds)"
             />
-            <span>s, if it has not finished (floods, listeners)</span>
+            <span>s</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="shrink-0">Also label traffic from</span>
-            <MultiSelect size="sm" className="min-w-0 flex-1" value={step.also_from ?? []} onValueChange={(v) => edit((s) => { s.also_from = v; })} options={pick} placeholder="no other devices" aria-label="Also label traffic from" />
+            <span className="shrink-0">Also label</span>
+            <MultiSelect size="sm" className="min-w-0 flex-1" value={step.also_from ?? []} onValueChange={(v) => edit((s) => { s.also_from = v; })} options={pick} placeholder="Devices" aria-label="Also label traffic from" />
           </div>
         </div>
       ) : (
-        <button type="button" className="text-2xs text-accent hover:underline" onClick={() => setMore(true)}>More: time limit, other devices</button>
+        <button type="button" className="text-2xs text-accent hover:underline" onClick={() => setMore(true)}>Advanced</button>
       )}
     </>
   );
@@ -366,7 +366,7 @@ function DurationStrip({ recipe, order }: { recipe: Recipe; order: readonly stri
       </div>
       <div className="flex justify-between text-[10px] tabular-nums text-fg-subtle">
         <span>0s</span>
-        <span>about {formatDuration(total)}{recipe.options.duration_s ? ' (set)' : ''}</span>
+        <span>≈ {formatDuration(total)}{recipe.options.duration_s ? ' (fixed)' : ''}</span>
       </div>
     </div>
   );

@@ -32,8 +32,8 @@ export function CaptureCard({ recipe, ctx, links, edit, problem }: {
 
   return (
     <Card
-      title="Record at"
-      hint={recipe.capture.length ? undefined : 'the links or devices whose packets you want'}
+      title="Capture points"
+      
       problem={problem}
       action={<AddCapture ctx={ctx} links={links} taken={taken} onAdd={(target) => edit((r) => { r.capture.push({ id: generateId('pt'), target, filter: '', headers_only: false }); })} />}
     >
@@ -55,7 +55,7 @@ export function CaptureCard({ recipe, ctx, links, edit, problem }: {
           })}
         </div>
       ) : (
-        <p className="text-2xs text-fg-muted">Tip: one vantage point, like the link to the switch an IDS would watch, makes the cleanest dataset.</p>
+        <p className="text-2xs text-fg-subtle">None</p>
       )}
     </Card>
   );
@@ -74,24 +74,24 @@ function CaptureChip({ capture, icon, text, gone, onChange, onRemove }: {
     <Popover>
       <span className={cn('inline-flex h-7 items-center overflow-hidden rounded-full border bg-surface-2/60 text-xs', gone ? 'border-warning/60 text-warning' : 'border-border text-fg')}>
         <PopoverTrigger asChild>
-          <button type="button" className="flex h-full min-w-0 items-center gap-1.5 pl-2.5 pr-1.5 outline-none hover:bg-hover focus-visible:bg-hover [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-fg-muted" title={gone ? 'Gone from the topology' : 'Filter and options'}>
+          <button type="button" className="flex h-full min-w-0 items-center gap-1.5 pl-2.5 pr-1.5 outline-none hover:bg-hover focus-visible:bg-hover [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-fg-muted" title={gone ? 'Not in the topology' : 'Filter and options'}>
             {icon}
             <span className="max-w-44 truncate font-medium">{text}</span>
             {extra ? <span className="text-2xs text-fg-subtle">{extra}</span> : null}
           </button>
         </PopoverTrigger>
-        <button type="button" aria-label={`Stop recording at ${text}`} onClick={onRemove} className="flex h-full items-center pl-0.5 pr-2 text-fg-subtle outline-none hover:text-fg focus-visible:text-fg">
+        <button type="button" aria-label={`Remove ${text}`} onClick={onRemove} className="flex h-full items-center pl-0.5 pr-2 text-fg-subtle outline-none hover:text-fg focus-visible:text-fg">
           <X className="size-3" />
         </button>
       </span>
       <PopoverContent className="w-72 space-y-2.5 p-3">
         <div className="space-y-1">
-          <label className="text-2xs font-medium text-fg">Only packets matching (optional)</label>
-          <CommitInput className="h-7 font-mono text-xs" value={capture.filter} onCommit={(filter) => onChange({ filter })} placeholder="e.g. tcp port 2404, not port 22" aria-label="Capture filter" spellCheck={false} />
+          <label className="text-2xs font-medium text-fg">BPF filter</label>
+          <CommitInput className="h-7 font-mono text-xs" value={capture.filter} onCommit={(filter) => onChange({ filter })} placeholder="Optional, e.g. tcp port 2404" aria-label="Capture filter" spellCheck={false} />
         </div>
         <label className="flex items-center gap-2 text-2xs text-fg">
           <Switch checked={capture.headers_only} onCheckedChange={(headers_only) => onChange({ headers_only })} aria-label="Headers only" />
-          Headers only: smaller files, same flows
+          Headers only (128-byte snaplen)
         </label>
       </PopoverContent>
     </Popover>
@@ -117,9 +117,9 @@ function AddCapture({ ctx, links, taken, onAdd }: {
         <Command>
           <CommandInput placeholder="Search links and devices" autoFocus />
           <CommandList>
-            <CommandEmpty>Nothing left to add</CommandEmpty>
+            <CommandEmpty>No matches</CommandEmpty>
             {linkItems.length ? (
-              <CommandGroup heading="A link (everything on it)">
+              <CommandGroup heading="Links">
                 {linkItems.map((l) => (
                   <CommandItem key={l.id} value={`link ${name(l.from)} ${name(l.to)} ${l.id}`} onSelect={() => { onAdd({ kind: 'link', connection_id: l.id, endpoint: null }); setOpen(false); }}>
                     <Network className="size-3.5 text-fg-muted" /> {name(l.from)} ↔ {name(l.to)}
@@ -128,7 +128,7 @@ function AddCapture({ ctx, links, taken, onAdd }: {
               </CommandGroup>
             ) : null}
             {nodeItems.length ? (
-              <CommandGroup heading="A device (all its interfaces)">
+              <CommandGroup heading="Devices (all interfaces)">
                 {nodeItems.map((n) => (
                   <CommandItem key={n.id} value={`device ${n.name} ${n.ip ?? ''} ${n.id}`} onSelect={() => { onAdd({ kind: 'node', node_id: n.id }); setOpen(false); }}>
                     <Server className="size-3.5 text-fg-muted" /> {n.name}

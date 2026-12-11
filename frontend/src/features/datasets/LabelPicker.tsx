@@ -41,9 +41,9 @@ export function LabelPicker({ value, order, defaultLabel, onChange, allowNone = 
       </PopoverTrigger>
       <PopoverContent className="w-60 p-0" align="start">
         <Command>
-          <CommandInput placeholder="Find or type a new label" value={search} onValueChange={setSearch} autoFocus />
+          <CommandInput placeholder="Search or create label" value={search} onValueChange={setSearch} autoFocus />
           <CommandList>
-            <CommandEmpty>{typed ? null : 'No labels yet: type one'}</CommandEmpty>
+            <CommandEmpty>{typed ? null : 'No labels'}</CommandEmpty>
             <CommandGroup>
               {order.map((name) => (
                 <CommandItem key={name} value={name} onSelect={() => pick(name)}>

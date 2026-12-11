@@ -29,22 +29,22 @@ interface RecResult {
 }
 
 const PHASES: Record<string, string> = {
-  capture: 'Starting the captures',
-  warmup: 'Warming up',
+  capture: 'Starting captures',
+  warmup: 'Warm-up',
   recording: 'Recording',
-  tail: 'Ending the activity',
-  finish: 'Stopping the captures',
+  tail: 'Tail',
+  finish: 'Stopping captures',
 };
 
 const STOPPED: Record<string, string> = {
-  completed: 'every step ran',
-  duration: 'its set time ran out',
-  user: 'stopped',
-  destroy: 'the lab was destroyed',
-  shutdown: 'the server restarted',
-  'limit:time': 'it reached the time limit',
-  'limit:size': 'it reached the size limit',
-  capture_exit: 'a capture stopped',
+  completed: 'completed',
+  duration: 'duration reached',
+  user: 'stopped by user',
+  destroy: 'lab destroyed',
+  shutdown: 'server restarted',
+  'limit:time': 'time limit',
+  'limit:size': 'size limit',
+  capture_exit: 'capture stopped',
 };
 
 /** A dataset recording in the dock: live while it runs (timeline, packets per
@@ -94,7 +94,7 @@ export function RecordingView({ jobId }: { jobId: string }) {
         </span>
         <div className="ml-auto flex items-center gap-1">
           {live ? (
-            <Button size="xs" variant="danger-soft" onClick={() => void stopRecording(jobId)} title="End the activity now; what was captured is kept and built">
+            <Button size="xs" variant="danger-soft" onClick={() => void stopRecording(jobId)} title="Stop now; captured data is kept and built">
               <Square /> Stop
             </Button>
           ) : (
@@ -108,14 +108,14 @@ export function RecordingView({ jobId }: { jobId: string }) {
           {rec.status === 'failed' && rec.job.error ? (
             <div className="rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">{rec.job.error}</div>
           ) : null}
-          <TimelinePreview bars={bars} total={total} order={order} defaultLabel={defaultLabel} playhead={live ? elapsed : null} emptyText="No activity: a baseline recording" />
+          <TimelinePreview bars={bars} total={total} order={order} defaultLabel={defaultLabel} playhead={live ? elapsed : null} emptyText="No activity (baseline)" />
           <BlockList blocks={blocks} order={order} defaultLabel={defaultLabel} stream={stream} result={result} origin={origin} />
         </div>
         <div className="min-w-0 space-y-3">
           <PointTable points={points} live={live} jobId={jobId} />
           {!live ? <BuildPanel rec={rec} topologyId={topologyId} order={order} defaultLabel={defaultLabel} /> : (
             <p className="rounded-md border border-dashed border-border px-3 py-2 text-2xs text-fg-muted">
-              When the recording ends, its dataset is built: flows, window and count features, labels.
+              The dataset is built when the recording ends.
             </p>
           )}
         </div>
@@ -241,11 +241,11 @@ type BuildResult = {
 };
 
 const TIER_TEXT: Record<string, string> = {
-  exact: 'exact connection',
-  declared: 'ssh or listed devices',
-  node: 'the device running a step',
-  rule: 'a rule',
-  none: 'no match',
+  exact: 'exact',
+  declared: 'declared',
+  node: 'step device',
+  rule: 'rule',
+  none: 'default',
 };
 
 /** The recording's dataset: building, then what it holds and the download. */
@@ -292,7 +292,7 @@ function BuildPanel({ rec, topologyId, order: recorded, defaultLabel: recordedDe
     return (
       <div className="space-y-2 rounded-md border border-border bg-surface p-2.5">
         {header}
-        <p className="text-2xs text-fg-muted">{(rec.result as RecResult | null)?.packets ? 'Not built yet.' : 'Nothing was captured, so there is nothing to build.'}</p>
+        <p className="text-2xs text-fg-muted">{(rec.result as RecResult | null)?.packets ? 'Not built yet.' : 'No packets captured.'}</p>
       </div>
     );
   }
@@ -303,7 +303,7 @@ function BuildPanel({ rec, topologyId, order: recorded, defaultLabel: recordedDe
         {header}
         <div className="flex items-center gap-2 text-2xs text-fg-muted">
           <Spinner className="size-3" />
-          <span className="min-w-0 flex-1 truncate">{message ?? steps.find((s) => s.status === 'running')?.message ?? 'Waiting to build'}</span>
+          <span className="min-w-0 flex-1 truncate">{message ?? steps.find((s) => s.status === 'running')?.message ?? 'Queued'}</span>
           {build ? <Button size="xs" variant="ghost" onClick={() => void cancelBuild(build.id)}>Cancel</Button> : null}
         </div>
         <ol className="flex gap-1 text-2xs">
@@ -337,7 +337,7 @@ function BuildPanel({ rec, topologyId, order: recorded, defaultLabel: recordedDe
       {header}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="primary" onClick={() => download(api.datasetDownloadHref(build.id))}><Download /> Download dataset</Button>
-        <Button size="sm" variant="secondary" onClick={() => download(api.datasetDownloadHref(build.id, false))} title="Without the pcaps: tables, labels, README">Tables only</Button>
+        <Button size="sm" variant="secondary" onClick={() => download(api.datasetDownloadHref(build.id, false))} title="Excludes pcaps">Tables only</Button>
       </div>
       {build.labeled ? (
         <div className="space-y-2">
@@ -349,7 +349,7 @@ function BuildPanel({ rec, topologyId, order: recorded, defaultLabel: recordedDe
           ))}
           {Object.keys(tiers).length ? (
             <p className="text-2xs text-fg-muted">
-              Flows labelled by: {Object.entries(tiers).map(([t, n]) => `${TIER_TEXT[t] ?? t} ${n}`).join(' · ')}
+              Label source: {Object.entries(tiers).map(([t, n]) => `${TIER_TEXT[t] ?? t} ${n}`).join(' · ')}
             </p>
           ) : null}
         </div>

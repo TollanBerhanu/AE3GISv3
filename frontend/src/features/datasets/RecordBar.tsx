@@ -30,24 +30,24 @@ export function RecordBar({ recipe, ctx, edit }: { recipe: Recipe; ctx: RecipeCo
   const total = estimate(recipe).total + recipe.options.warmup_s + recipe.options.tail_s;
 
   const checks: Check[] = [
-    { ok: !!backendId, text: backendId ? 'Saved' : 'Save the topology' },
-    { ok: deployStatus === 'deployed', text: deployStatus === 'deployed' ? 'The lab is deployed' : 'Deploy the topology' },
+    { ok: !!backendId, text: backendId ? 'Topology saved' : 'Topology not saved' },
+    { ok: deployStatus === 'deployed', text: deployStatus === 'deployed' ? 'Lab deployed' : 'Lab not deployed' },
     problems.length
-      ? { ok: false, text: `${problems.length} thing${problems.length === 1 ? '' : 's'} to fix: ${problems[0].text}` }
-      : { ok: true, text: 'The recipe is complete' },
+      ? { ok: false, text: `${problems.length} issue${problems.length === 1 ? '' : 's'}: ${problems[0].text}` }
+      : { ok: true, text: 'Recipe valid' },
     drivers.length
       ? {
           ok: false,
-          text: `${drivers.map((d) => DRIVER_NAMES[d.kind] ?? d.kind).join(', ')} running: the dataset should hold only what the recipe does`,
+          text: `${drivers.map((d) => DRIVER_NAMES[d.kind] ?? d.kind).join(', ')} running`,
           action: (
             <Button size="xs" variant="outline" onClick={() => void Promise.all(drivers.map((d) => api.stopJob(d.job_id))).then(() => backendId && startPolling(backendId))}>
               Stop
             </Button>
           ),
         }
-      : { ok: true, text: 'Nothing else drives the lab' },
+      : { ok: true, text: 'No other runs active' },
   ];
-  if (terminals) checks.push({ ok: true, warn: true, text: `${terminals} terminal${terminals === 1 ? ' is' : 's are'} open: anything typed there is recorded and left unlabeled` });
+  if (terminals) checks.push({ ok: true, warn: true, text: `${terminals} open terminal${terminals === 1 ? '' : 's'} (traffic gets the default label)` });
   const blocking = checks.filter((c) => !c.ok);
   const ready = blocking.length === 0 && !recording;
 
@@ -77,13 +77,13 @@ export function RecordBar({ recipe, ctx, edit }: { recipe: Recipe; ctx: RecipeCo
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs text-fg">{blocking.length ? blocking[0].text : 'Ready to record'}</span>
                   <span className="block truncate text-2xs text-fg-muted">
-                    about {formatDuration(total)} · {recipe.capture.length} capture point{recipe.capture.length === 1 ? '' : 's'} · {recipe.steps.length} step{recipe.steps.length === 1 ? '' : 's'}
+                    ≈ {formatDuration(total)} · {recipe.capture.length} capture point{recipe.capture.length === 1 ? '' : 's'} · {recipe.steps.length} step{recipe.steps.length === 1 ? '' : 's'}
                   </span>
                 </span>
               </button>
             </PopoverTrigger>
             <PopoverContent className="w-80 space-y-1.5 p-3" align="start" side="top">
-              <p className="text-xs font-medium text-fg">Before recording</p>
+              <p className="text-xs font-medium text-fg">Checks</p>
               {checks.map((c, i) => (
                 <div key={i} className="flex items-start gap-2 text-2xs">
                   {c.warn ? <AlertTriangle className="mt-0.5 size-3 shrink-0 text-warning" /> : c.ok ? <Check className="mt-0.5 size-3 shrink-0 text-success" /> : <X className="mt-0.5 size-3 shrink-0 text-danger" />}

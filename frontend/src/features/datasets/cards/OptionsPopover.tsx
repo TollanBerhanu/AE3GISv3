@@ -23,16 +23,16 @@ export function DurationField({ recipe, edit }: { recipe: Recipe; edit: (change:
       <Checkbox
         checked={set}
         onCheckedChange={(v) => edit((o) => { o.duration_s = v === true ? o.duration_s || 300 : null; })}
-        aria-label="Record for a set time"
+        aria-label="Fixed duration"
       />
-      <span>Record for</span>
+      <span>Duration</span>
       {set ? (
         <>
           <NumberBox value={Math.round((recipe.options.duration_s ?? 300) / 6) / 10} onChange={(v) => edit((o) => { o.duration_s = Math.max(Math.round(v * 60), 1); })} label="Minutes" step={0.5} min={0.1} width="w-14" />
-          <span>min{recipe.steps.length ? ', however long the steps take' : ''}</span>
+          <span>min</span>
         </>
       ) : (
-        <span>as long as the steps take</span>
+        <span>until the steps finish</span>
       )}
     </label>
   );
@@ -51,15 +51,15 @@ export function OptionsPopover({ recipe, edit }: { recipe: Recipe; edit: (change
           <p className="text-xs font-medium text-fg">Recording</p>
           <DurationField recipe={recipe} edit={edit} />
           <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-            <span>Capture</span>
+            <span>Warm-up</span>
             <NumberBox value={o.warmup_s} onChange={(v) => edit((x) => { x.warmup_s = v; })} label="Warm-up seconds" step={1} />
-            <span>s before and</span>
+            <span>s · Tail</span>
             <NumberBox value={o.tail_s} onChange={(v) => edit((x) => { x.tail_s = v; })} label="Tail seconds" step={1} />
-            <span>s after the activity</span>
+            <span>s</span>
           </div>
         </div>
         <div className="space-y-2">
-          <p className="text-xs font-medium text-fg">Tables (the pcaps are always kept)</p>
+          <p className="text-xs font-medium text-fg">Outputs</p>
           <OutputFields options={o} edit={edit} />
         </div>
       </PopoverContent>
@@ -72,25 +72,25 @@ export function OutputFields({ options: o, edit }: { options: Options; edit: (ch
   const format = (f: 'csv' | 'parquet', on: boolean) => edit((x) => { x.formats = on ? [...new Set([...x.formats, f])] : x.formats.filter((y) => y !== f); });
   return (
     <div className="space-y-2">
-      <Check checked={o.flows} onChange={(v) => edit((x) => { x.flows = v; })} label="Flows" hint="A row per two-way flow: NFStream's statistics, the devices at each end, the label." />
-      <Check checked={o.windows} onChange={(v) => edit((x) => { x.windows = v; })} label="Window features" hint="Per capture point and time window: packets, bytes, protocol mix, new connections." />
-      <Check checked={o.counts} onChange={(v) => edit((x) => { x.counts = v; })} label="Count features" hint="Per window and device: connections, distinct peers and ports, SYNs, resets." />
+      <Check checked={o.flows} onChange={(v) => edit((x) => { x.flows = v; })} label="Flows" hint="Bidirectional flows with NFStream statistics" />
+      <Check checked={o.windows} onChange={(v) => edit((x) => { x.windows = v; })} label="Window features" hint="Per capture point and time window" />
+      <Check checked={o.counts} onChange={(v) => edit((x) => { x.counts = v; })} label="Count features" hint="Per device and time window" />
       <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-        <span>Windows of</span>
+        <span>Window</span>
         <NumberBox value={o.window_s} onChange={(v) => edit((x) => { x.window_s = Math.max(v, 0.1); })} label="Window seconds" min={0.1} step={0.5} />
-        <span>s · as</span>
+        <span>s · Format</span>
         <label className="flex items-center gap-1"><Checkbox checked={o.formats.includes('csv')} onCheckedChange={(v) => format('csv', v === true)} aria-label="CSV" /> CSV</label>
         <label className="flex items-center gap-1"><Checkbox checked={o.formats.includes('parquet')} onCheckedChange={(v) => format('parquet', v === true)} aria-label="Parquet" /> Parquet</label>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-        <span>A flow ends after</span>
+        <span>Flow idle timeout</span>
         <NumberBox value={o.idle_timeout_s} onChange={(v) => edit((x) => { x.idle_timeout_s = Math.max(Math.round(v), 1); })} label="Flow idle timeout" step={10} min={1} width="w-14" />
-        <span>s idle</span>
+        <span>s</span>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted" title="NFStream's early-flow features: size, direction and gap of each of a flow's first packets">
-        <span>First-packet features for</span>
+        <span>First-packet features</span>
         <NumberBox value={o.splt} onChange={(v) => edit((x) => { x.splt = Math.min(Math.round(v), 32); })} label="First packets" step={1} min={0} />
-        <span>packets (0: off)</span>
+        <span>packets (0 = off)</span>
       </div>
     </div>
   );

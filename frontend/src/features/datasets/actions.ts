@@ -42,16 +42,16 @@ export async function startRecording(recipe: Recipe): Promise<api.DatasetRecordi
     if (err instanceof api.ApiError && err.code === 'lab_busy') {
       const jobs = (err.data.jobs as { job_id: string; kind: string; label: string }[] | undefined) ?? [];
       const what = jobs.map((j) => (j.label ? `${KIND_NAMES[j.kind] ?? j.kind} (${j.label})` : KIND_NAMES[j.kind] ?? j.kind)).join(', ');
-      toast.error('Something else is driving the lab', {
-        description: `Stop ${what || 'it'} first, so the dataset only holds what the recipe does.`,
-        action: jobs.length ? { label: 'Stop it', onClick: () => void Promise.all(jobs.map((j) => api.stopJob(j.job_id))).then(() => startPolling(id)) } : undefined,
+      toast.error('Lab is busy', {
+        description: `Stop ${what || 'the running job'} before recording.`,
+        action: jobs.length ? { label: 'Stop', onClick: () => void Promise.all(jobs.map((j) => api.stopJob(j.job_id))).then(() => startPolling(id)) } : undefined,
       });
       return null;
     }
     const running = err instanceof api.ApiError && err.code === 'recording_active' ? String(err.data.job_id ?? '') : '';
     toast.error('Could not start the recording', {
       description: api.errorMessage(err),
-      action: running ? { label: 'Show it', onClick: () => openRecording(running) } : undefined,
+      action: running ? { label: 'Open', onClick: () => openRecording(running) } : undefined,
     });
     return null;
   }

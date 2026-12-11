@@ -35,12 +35,12 @@ export function LabelsCard({ recipe, nodeOptions, edit, problem }: {
   return (
     <Card
       title="Labels"
-      hint={recipe.labeled ? (order.length > 1 ? 'higher in the list wins' : undefined) : 'off: the tables have no label columns'}
+      hint={recipe.labeled ? (order.length > 1 ? 'By priority' : undefined) : 'Off'}
       problem={problem}
       action={
         <label className="flex items-center gap-1.5 text-2xs text-fg-muted">
-          Label the data
-          <Switch checked={recipe.labeled} onCheckedChange={(labeled) => edit((r) => { r.labeled = labeled; })} aria-label="Label the data" />
+          Enabled
+          <Switch checked={recipe.labeled} onCheckedChange={(labeled) => edit((r) => { r.labeled = labeled; })} aria-label="Labelling enabled" />
         </label>
       }
     >
@@ -57,7 +57,7 @@ export function LabelsCard({ recipe, nodeOptions, edit, problem }: {
                       className="h-6 border-transparent bg-transparent px-1 text-xs font-medium hover:border-border focus:bg-surface"
                       value={name}
                       onCommit={(to) => edit((r) => { ensureLabel(r, name); renameLabel(r, name, to); })}
-                      validate={(v) => (!v.trim() ? 'A label needs a name' : v.trim() !== name && order.includes(v.trim()) ? 'That label exists' : null)}
+                      validate={(v) => (!v.trim() ? 'Name required' : v.trim() !== name && order.includes(v.trim()) ? 'Already exists' : null)}
                       aria-label={`Label ${name}`}
                     />
                   </div>
@@ -71,7 +71,7 @@ export function LabelsCard({ recipe, nodeOptions, edit, problem }: {
                       <DropdownMenuItem disabled={i === order.length - 1} onSelect={() => edit((r) => { move(r, order, i, 1); })}><ChevronDown /> Lower priority</DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem variant="danger" onSelect={() => edit((r) => { removeLabel(r, name); })}>
-                        <Trash2 /> {uses ? `Remove (${uses} item${uses === 1 ? '' : 's'} lose${uses === 1 ? 's' : ''} it)` : 'Remove'}
+                        <Trash2 /> Remove
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -88,13 +88,13 @@ export function LabelsCard({ recipe, nodeOptions, edit, problem }: {
             <Button size="xs" variant="ghost" onClick={() => setAdding(true)}><Plus /> Label</Button>
           )}
           <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-            <span>Anything nothing explains is</span>
+            <span>Default label</span>
             <div className="w-32">
               <CommitInput
                 className="h-6 text-xs"
                 value={recipe.default_label}
                 onCommit={(v) => edit((r) => { r.default_label = v.trim() || 'unlabeled'; })}
-                validate={(v) => (order.includes(v.trim()) ? 'Pick a name not in the list' : null)}
+                validate={(v) => (order.includes(v.trim()) ? 'Already a label' : null)}
                 aria-label="Default label"
               />
             </div>
@@ -102,17 +102,17 @@ export function LabelsCard({ recipe, nodeOptions, edit, problem }: {
 
           <div className="space-y-1.5 pt-1">
             <div className="flex items-center gap-2">
-              <span className="text-2xs font-medium uppercase tracking-wide text-fg-muted">Traffic you didn't script</span>
+              <span className="text-2xs font-medium uppercase tracking-wide text-fg-muted">Rules</span>
               <span className="h-px flex-1 bg-border" />
               {!hasInfra ? (
-                <Button size="xs" variant="ghost" onClick={() => edit((r) => { r.rules.push(...infrastructureRules()); ensureLabel(r, 'infrastructure'); })} title="OSPF, IGMP and ICMPv6 housekeeping">
-                  <ServerCog /> Lab infrastructure
+                <Button size="xs" variant="ghost" onClick={() => edit((r) => { r.rules.push(...infrastructureRules()); ensureLabel(r, 'infrastructure'); })} title="Label OSPF, IGMP and ICMPv6 as infrastructure">
+                  <ServerCog /> Infrastructure
                 </Button>
               ) : null}
               <Button size="xs" variant="ghost" onClick={() => edit((r) => { r.rules.push(newRule(order[0] ?? '')); })}><Plus /> Rule</Button>
             </div>
             {recipe.rules.length === 0 ? (
-              <p className="text-2xs text-fg-subtle">E.g. routing between the routers, or a service you did not start. Activities win over rules.</p>
+              <p className="text-2xs text-fg-subtle">For traffic no activity starts. Activities take precedence.</p>
             ) : (
               recipe.rules.map((rule, i) => (
                 <RuleRow
@@ -164,15 +164,15 @@ function RuleRow({ rule, order, defaultLabel, nodes, onChange, onRemove }: {
         <IconButton label="Remove rule" size="icon-xs" className="opacity-50 group-hover/rule:opacity-100" onClick={onRemove}><Trash2 /></IconButton>
       </div>
       <div className="flex items-center gap-1">
-        <span className="shrink-0">and</span>
+        <span className="shrink-0">And</span>
         <MultiSelect size="sm" className="min-w-0 flex-1" value={rule.to_nodes ?? []} onValueChange={(v) => onChange((x) => { x.to_nodes = v.length ? v : null; })} options={nodes} placeholder="any device" aria-label="And" />
       </div>
       <div className="flex flex-wrap items-center gap-1">
         {more ? (
           <>
-            <span>over</span>
+            <span>Protocol</span>
             <Select size="sm" className="h-6 w-auto min-w-20 text-xs" value={String(rule.protocol)} onValueChange={(protocol) => onChange((x) => { x.protocol = protocol as Rule['protocol']; })} options={PROTOCOLS} aria-label="Protocol" />
-            <span>port</span>
+            <span>Port</span>
             <input
               type="number"
               min={0}
@@ -185,9 +185,9 @@ function RuleRow({ rule, order, defaultLabel, nodes, onChange, onRemove }: {
             />
           </>
         ) : (
-          <button type="button" className="text-accent hover:underline" onClick={() => setMore(true)}>protocol, port</button>
+          <button type="button" className="text-accent hover:underline" onClick={() => setMore(true)}>Protocol / port</button>
         )}
-        <span>is</span>
+        <span>Label</span>
         <LabelPicker value={rule.label} order={order} defaultLabel={defaultLabel} allowNone={false} onChange={(label) => onChange((x) => { x.label = label; })} />
       </div>
     </div>
@@ -206,7 +206,7 @@ function NewLabel({ taken, onDone }: { taken: string[]; onDone: (name: string) =
         autoFocus
         className="h-6 text-xs"
         value={draft}
-        placeholder="e.g. recon, scada-poll, exfiltration"
+        placeholder="Label name"
         aria-label="New label"
         aria-invalid={dupe || undefined}
         onChange={(e) => setDraft(e.target.value)}
@@ -216,7 +216,7 @@ function NewLabel({ taken, onDone }: { taken: string[]; onDone: (name: string) =
           if (e.key === 'Escape') onDone('');
         }}
       />
-      {dupe ? <span className="text-2xs text-danger">That label exists</span> : null}
+      {dupe ? <span className="text-2xs text-danger">Already exists</span> : null}
     </div>
   );
 }

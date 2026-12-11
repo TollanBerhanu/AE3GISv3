@@ -5,7 +5,7 @@ import { formatDuration, labelColor, type TimelineBar } from './model';
  *  label. Before a block starts its bar is planned ("until done" ones are a
  *  guess and hatched; "until the end" ones fade out); during and after one
  *  they are what happened, with a playhead. */
-export function TimelinePreview({ bars, total, order, defaultLabel, playhead, className, emptyText = 'Nothing scheduled' }: {
+export function TimelinePreview({ bars, total, order, defaultLabel, playhead, className, emptyText = 'No activity' }: {
   bars: TimelineBar[];
   order: readonly string[];
   defaultLabel?: string;

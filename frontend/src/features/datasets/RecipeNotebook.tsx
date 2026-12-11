@@ -57,7 +57,7 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
               className="h-7 border-transparent bg-transparent px-1 text-sm font-semibold hover:border-border focus:bg-surface"
               value={recipe.name}
               onCommit={(name) => edit((r) => { r.name = name; })}
-              validate={(v) => (v ? null : 'Give the dataset a name')}
+              validate={(v) => (v ? null : 'Name required')}
               aria-label="Dataset name"
             />
           </div>
@@ -76,13 +76,13 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
           className="min-h-0 border-transparent bg-transparent px-1 py-0.5 text-2xs text-fg-muted hover:border-border focus:bg-surface"
           value={recipe.notes ?? ''}
           onCommit={(notes) => edit((r) => { r.notes = notes; })}
-          placeholder="What this dataset is for (goes into its README)"
+          placeholder="Description (included in the README)"
           aria-label="Notes"
         />
         {unsaved ? (
           <div className="flex items-center gap-1.5 text-2xs text-fg-muted">
             <span className="size-1.5 rounded-full bg-warning" aria-hidden />
-            Unsaved (it records as it is; save to keep it)
+            Unsaved changes
             <Button size="xs" variant="link" className="h-auto px-1" onClick={onSave}>Save</Button>
             <Kbd>{MOD}S</Kbd>
           </div>

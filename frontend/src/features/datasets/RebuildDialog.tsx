@@ -57,8 +57,8 @@ export function RebuildDialog({ rec, open, onOpenChange, onStarted }: {
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Rebuild the dataset"
-      description="Builds again from this recording's pcaps and activity log; the earlier build is kept."
+      title="Rebuild dataset"
+      description="Rebuilds from this recording. Earlier builds are kept."
       size="md"
       footer={
         <>
@@ -70,11 +70,11 @@ export function RebuildDialog({ rec, open, onOpenChange, onStarted }: {
       <div className="space-y-4">
         <div className="space-y-2">
           <label className="flex items-center gap-2 text-xs text-fg">
-            <Switch checked={labeled} onCheckedChange={setLabeled} aria-label="Label the data" /> Label the data
+            <Switch checked={labeled} onCheckedChange={setLabeled} aria-label="Labels" /> Labels
           </label>
           {labeled ? (
             <div className="flex items-center gap-2 text-2xs text-fg-muted">
-              <span>Label order and rules</span>
+              <span>Labels and rules</span>
               <Select
                 size="sm"
                 className="h-6 w-auto text-xs"
@@ -82,13 +82,13 @@ export function RebuildDialog({ rec, open, onOpenChange, onStarted }: {
                 onValueChange={setLabels}
                 options={[
                   { value: 'recorded', label: 'as recorded' },
-                  { value: 'current', label: current ? 'from the recipe as it is now' : 'from the recipe (deleted)', disabled: !current },
+                  { value: 'current', label: current ? 'current recipe' : 'current recipe (deleted)', disabled: !current },
                 ]}
                 aria-label="Which labels and rules"
               />
             </div>
           ) : null}
-          {labeled ? <p className="text-2xs text-fg-subtle">Each activity keeps the label it ran with: that is part of what was recorded.</p> : null}
+          {labeled ? <p className="text-2xs text-fg-subtle">Activity labels are fixed at recording time.</p> : null}
         </div>
         <OutputFields options={options} edit={(change) => setOptions((o) => { const next = { ...o, formats: [...o.formats] }; change(next); return next; })} />
       </div>

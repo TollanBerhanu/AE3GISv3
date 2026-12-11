@@ -38,10 +38,10 @@ describe('a recipe', () => {
     r.rules.push({ ...infrastructureRules()[0], label: '' });
     r.options.formats = [];
     expect(recipeProblems(r, ctx).map((p) => p.text)).toEqual([
-      'Background 2: Add a flow',
-      'Step 2: Its device is gone from the topology',
-      'A rule has no label',
-      'Pick at least one file format',
+      'Background 2: No flows',
+      'Step 2: Device not in the topology',
+      'Rule without a label',
+      'No output format',
     ]);
   });
 
