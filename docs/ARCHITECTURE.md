@@ -1283,18 +1283,18 @@ opening it never remounts the page; ⌘J, the top bars and ⌘K toggle it.
 stays `tutorials` so saved sizes survive) and opens the live lab view like
 them. A recipe is a name and notes, then three cards (`cards/`):
 
-- **Record at**: capture points as chips; "Add" searches links and devices;
+- **Capture points**: chips; "Add" searches links and devices;
   each chip holds its filter and "headers only".
-- **What happens**: "Runs the whole time" rows (repeat / keep running /
-  traffic) and numbered "Steps, in order" (a command or a wait, or a scenario
-  phase's commands copied in). A row is one line (device, `$ command`, label)
+- **Activity**: "Background" rows (periodic command / long-running command /
+  iperf3 traffic) and numbered "Steps" (a command or a wait, or a scenario
+  phase's commands imported). A row is one line (device, `$ command`, label)
   until opened. A strip above the steps shows them end to end in label
   colours (`model.estimate`; an unfinished command is a 5 s guess). With no
-  steps, "Record for N min" shows under the card.
+  steps, "Duration N min" shows under the card.
 - **Labels**: the ordered list (rename, move, remove; colour by place from
   `--chart-N`, the default label muted), the default label, and rules
-  ("Traffic between [devices] and [devices] is [label]", protocol and port
-  behind a link; the "Lab infrastructure" preset).
+  (Between [devices] And [devices], protocol and port behind a link, Label;
+  the "Infrastructure" preset).
 
 Every activity and rule picks its label in `LabelPicker` (a combobox that
 creates a label as you type). The footer lists what blocks recording (unsaved,

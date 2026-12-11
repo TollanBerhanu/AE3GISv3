@@ -445,9 +445,8 @@ tables record every long operation.
   have no UI on main: run and read them headless (`./bench.sh`).
   Datasets: `features/datasets` (ARCHITECTURE §6.8; staff): recipes in
   `topology.datasets`, stored as the API's `DatasetRecipe` (undoable,
-  `editDatasetRecipe`), as three cards (`cards/`: Record at · What happens (runs
-  the whole time + steps in order) · Labels (ordered custom labels, the default
-  label, sentence rules)), `LabelPicker` creating labels inline, a footer with
+  `editDatasetRecipe`), as three cards (`cards/`: Capture points · Activity (background
+  + steps) · Labels (ordered custom labels, the default label, rules)), `LabelPicker` creating labels inline, a footer with
   the preflight, Options and Record; `RecordingView` (dock) follows a recording,
   then its build (label breakdowns in the recipe's colours, files, streamed
   download, Rebuild).
