@@ -74,9 +74,11 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   agent's typed edit operations, mirroring the editor's store actions; all or
   nothing; `$N` names what op N made), `agent_views.py` (bounded text views a
   tool hands a model: an outline with ids in `[brackets]`, job/runtime digests),
-  `datasets/` (`recipe.expand`: the simple recipe (capture groups, background +
-  steps, custom labels, ssh-reached hosts, group activity with `{to}`) → staged
-  blocks; `groups`: a group's members (subnets, sites, types, Purdue levels,
+  `datasets/` (`recipe.expand`: the simple recipe (capture groups, one activity
+  timeline of commands / iperf3 / waits on devices, groups or subnets, each
+  after or with the previous one, stopping when it exits, after N s or at the
+  end; `{to}` targets; custom labels, ssh-reached hosts; older background +
+  steps read as a timeline) → staged blocks; `groups`: a group's members (subnets, sites, types, Purdue levels,
   devices; only / except), its capture points (each device, or the group's
   edge; each link once) and its tcpdump filter; a recording's stage timeline, IP →
   node addressing, the activity ledger, labels by tier exact → declared → node →
@@ -120,8 +122,9 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   every group's capture points through one helper (`capture`: the netns
   driver's capture mode, a tcpdump per point writing rotating pcap chunks onto
   the data volume itself), blocks in stages (`blocks`: marked commands, loops,
-  steps, iperf3 through its own driver, waits, group activity as detached
-  execs), the activity ledger; it ends at 48 h, a byte budget, or before the
+  iperf3 through its own driver, waits, commands on many devices as detached
+  execs, ending once no device still runs them (`marked.running_marked`)),
+  the activity ledger; it ends at 48 h, a byte budget, or before the
   disk fills; the lab is the recording's
   (`activity.refuse_if_recording` → 409 `recording_active`, its own start 409
   `lab_busy`); `build` runs `worker` (one unit per capture point on a process
@@ -462,12 +465,15 @@ tables record every long operation.
   `topology.datasets`, stored as the API's `DatasetRecipe` (undoable,
   `editDatasetRecipe`), as three cards (`cards/`: Capture groups (inline
   expanding; members by search, canvas selection or the canvas menu's "Add to
-  capture group", each device / group edge, filter chips, display filter; the
-  open group's members outlined on the canvas: `activeGroupId` +
-  `project({marks})`) · Activity (background on a device or a group, + steps) ·
-  Labels (ordered custom labels, the default label, rules)), `groups.ts`
-  mirroring the backend's member and capture-point rules, `LabelPicker`
-  creating labels inline, a footer with the preflight, Options and Record;
+  capture group", every device / group boundary, protocol and port chips,
+  the rest under "More options"; the open (or hovered) group spotlighted on
+  the canvas: `activeGroupId` / `previewGroupId` + `project({marks,
+  markLinks})`, "Show on canvas") · Activity (one timeline: run on, command,
+  `{to}` targets, repeat, start, stop, label) · Labeling (rules, everything
+  else, the Labels list)); field help in tooltips (`FieldLabel`), one
+  `TargetPicker` for devices / groups / subnets, `groups.ts` mirroring the
+  backend's member, capture-point and target rules, `LabelPicker` creating
+  labels inline, a footer with the preflight, Options and Record;
   `RecordingView` (dock) follows a recording per group, then its build (label
   breakdowns and downloads per group, Download all / Tables only, Rebuild with
   display filters).
