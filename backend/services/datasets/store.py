@@ -75,6 +75,7 @@ def build_out(job: Job, store: ArtifactStore) -> dict[str, Any]:
         "topology_id": job.topology_id or "",
         "status": job.status,
         "live": job.is_active,
+        "warnings": list(params.get("warnings") or []),
         "labeled": bool((params.get("labeling") or {}).get("enabled")),
         "options": {
             "labeling": params.get("labeling"),
@@ -109,6 +110,7 @@ def recording_out(
         "name": params.get("label") or "",
         "status": job.status,
         "live": job.is_active,
+        "warnings": list(params.get("warnings") or []),
         "captures": (params.get("captures") or []) if full else [],
         "groups": groups,
         "recipe": recipe if full else {},

@@ -13,7 +13,8 @@ The lab is the recording's while it runs (``services.activity``): traffic,
 scenario and background runs are refused, and a recording does not start
 over them. A recording ends when its activity does, at its duration, when
 stopped, past ``dataset_max_seconds``, past ``dataset_max_bytes`` (if set),
-when the data volume's free space falls under ``dataset_min_free_bytes``, or
+when the data volume's free space falls under ``dataset_min_free_bytes`` (it
+starts with a warning under ``dataset_warn_free_bytes``), or
 when every capture point has stopped; a single point that stops (its node
 went away) is reported and the rest go on.
 
@@ -45,6 +46,7 @@ from sqlalchemy.orm import Session
 
 import catalog
 from api.errors import Conflict, Invalid
+from config import Settings
 from db.models import Job, Topology
 from domain.datasets import groups as groups_mod
 from domain.datasets.addressing import AddressBook, address_map
@@ -247,14 +249,14 @@ def start_recording(db: Session, runner: JobRunner, topo: Topology, req: dict[st
                 jobs=busy,
             )
         free = _free_bytes(runner.artifacts.directory)
-        need = max(2 * settings.dataset_min_free_bytes, settings.dataset_max_bytes)
-        if free < need:
+        if free < settings.dataset_min_free_bytes:
             raise Conflict(
-                f"Only {free / 1e9:.1f} GB of disk is free; a recording needs at least "
-                f"{need / 1e9:.1f} GB",
+                f"Only {_gb(free)} of disk is free on the server; a recording stops "
+                f"under {_gb(settings.dataset_min_free_bytes)}, so it would end at once",
                 code="low_disk",
                 free=free,
             )
+        warnings = disk_warnings(free, settings)
         state = EngineState.from_dict(topo.engine_state)
         assert state is not None
         data = topo.data or {}
@@ -291,6 +293,7 @@ def start_recording(db: Session, runner: JobRunner, topo: Topology, req: dict[st
             )
         )
         params = {
+            "warnings": warnings,
             "label": recipe["name"],
             "recipe_id": recipe["recipe_id"],
             "recipe": recipe,
@@ -322,6 +325,28 @@ def start_recording(db: Session, runner: JobRunner, topo: Topology, req: dict[st
     db.refresh(job)
     runner.submit(job.id)
     return job
+
+
+def _gb(n: float) -> str:
+    return f"{n / 1e9:.1f} GB"
+
+
+def disk_warnings(free: int, settings: Settings) -> list[str]:
+    """What a recording starting with ``free`` bytes of disk should be told."""
+    out: list[str] = []
+    if free < settings.dataset_warn_free_bytes:
+        out.append(
+            f"Only {_gb(free)} of disk is free on the server. The recording stops by "
+            f"itself (keeping what it captured) if that falls under "
+            f"{_gb(settings.dataset_min_free_bytes)}; packet captures can grow fast, "
+            "so capture fewer points, use Headers only, or record for less time."
+        )
+    if settings.dataset_max_bytes and settings.dataset_max_bytes > free:
+        out.append(
+            f"The recording's byte budget ({_gb(settings.dataset_max_bytes)}) is more "
+            f"than the free disk ({_gb(free)}); the disk floor will end it first."
+        )
+    return out
 
 
 # ── the job ───────────────────────────────────────────────────────────

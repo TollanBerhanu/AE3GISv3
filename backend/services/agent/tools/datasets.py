@@ -323,6 +323,8 @@ async def record_dataset(ctx: ToolContext, args: RecordIn) -> ToolResult:
         f"{len(recipe.get('blocks') or [])} activity item(s). "
         "Its dataset builds by itself when it ends; get_dataset reports both."
     )
+    for warning in params.get("warnings") or []:
+        text += f"\nWarning: {warning}"
     return ToolResult(
         text,
         data={"job_id": job_id},

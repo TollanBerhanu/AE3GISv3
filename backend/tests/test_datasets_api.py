@@ -473,6 +473,21 @@ def test_a_nearly_full_disk_stops_the_recording(client, topology, wait_jobs, fak
     assert again.status_code == 409 and again.json()["code"] == "low_disk"
 
 
+def test_little_free_disk_warns_instead_of_refusing(client, topology, wait_jobs, app):
+    _deploy(client, wait_jobs, topology)
+    app.state.settings.dataset_warn_free_bytes = 10**18
+    app.state.settings.dataset_max_bytes = 10**18
+    short = {**POLL_ONLY, "options": {"warmup_s": 0, "tail_s": 0, "duration_s": 1}}
+    res = _record(client, topology, _recipe(**short))
+    assert res.status_code == 202
+    warnings = res.json()["warnings"]
+    assert len(warnings) == 2 and "of disk is free on the server" in warnings[0]
+    assert "byte budget" in warnings[1]
+    wait_jobs()
+    out = client.get(f"{V1}/datasets/recordings/{res.json()['id']}").json()
+    assert out["status"] == "succeeded" and out["warnings"] == warnings
+
+
 def test_filters_are_checked_before_recording(client, topology):
     url = f"{V1}/topologies/{topology['id']}/datasets/filters/check"
     recipe = _recipe(

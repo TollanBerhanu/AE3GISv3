@@ -89,10 +89,12 @@ def test_draft_record_and_report(client, app, topology, wait_jobs, fake_engine):
     client.post(f"/api/v1/topologies/{tid}/deploy")
     wait_jobs()
     fake_engine.exec_results["scan"] = (0, "")
+    app.state.settings.dataset_warn_free_bytes = 10**18  # little free disk: a warning
     rec = call_tool(client, app, "record_dataset", topology_id=tid, recipe="Renamed")
     assert not rec.is_error, rec.text
     job_id = rec.data["job_id"]
     assert "3 activity item(s)" in rec.text
+    assert "Warning: Only" in rec.text and "of disk is free on the server" in rec.text
     assert {
         "type": "open_view",
         "topology_id": tid,

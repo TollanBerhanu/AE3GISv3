@@ -3138,6 +3138,14 @@
             "title": "Topology Id",
             "type": "string"
           },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
           "ws_path": {
             "title": "Ws Path",
             "type": "string"

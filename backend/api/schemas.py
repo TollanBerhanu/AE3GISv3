@@ -1774,6 +1774,8 @@ class DatasetRecordingOut(BaseModel):
     name: str
     status: str
     live: bool
+    # Said when it started, e.g. little free disk on the server.
+    warnings: list[str] = []
     # The capture points as interfaces: {id, group, name, endpoint, dir, bpf,
     # direction, snaplen} (empty in listings).
     captures: list[dict[str, Any]] = []
