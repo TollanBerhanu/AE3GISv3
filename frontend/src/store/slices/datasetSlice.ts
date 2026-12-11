@@ -6,16 +6,19 @@ export const createDatasetSlice: SliceCreator<DatasetSlice> = (set) => ({
   datasetsOpen: false,
   openRecipeIds: [],
   activeRecipeId: null,
+  activeGroupId: null,
 
   setDatasetsOpen: (open) =>
     set((s) => {
       s.datasetsOpen = open;
       if (open) s.tutorialsOpen = false;
+      else s.activeGroupId = null;
     }, false, 'setDatasetsOpen'),
 
   openRecipe: (recipeId) =>
     set((s) => {
       if (!s.openRecipeIds.includes(recipeId)) s.openRecipeIds.push(recipeId);
+      if (s.activeRecipeId !== recipeId) s.activeGroupId = null;
       s.activeRecipeId = recipeId;
       s.datasetsOpen = true;
       s.tutorialsOpen = false;
@@ -26,10 +29,15 @@ export const createDatasetSlice: SliceCreator<DatasetSlice> = (set) => ({
       const at = s.openRecipeIds.indexOf(recipeId);
       if (at === -1) return;
       s.openRecipeIds.splice(at, 1);
-      if (s.activeRecipeId === recipeId) s.activeRecipeId = s.openRecipeIds[Math.max(0, at - 1)] ?? null;
+      if (s.activeRecipeId === recipeId) {
+        s.activeRecipeId = s.openRecipeIds[Math.max(0, at - 1)] ?? null;
+        s.activeGroupId = null;
+      }
     }, false, 'closeRecipe'),
 
-  setActiveRecipe: (activeRecipeId) => set({ activeRecipeId }, false, 'setActiveRecipe'),
+  setActiveRecipe: (activeRecipeId) => set({ activeRecipeId, activeGroupId: null }, false, 'setActiveRecipe'),
 
-  resetDatasetSession: () => set({ openRecipeIds: [], activeRecipeId: null }, false, 'resetDatasetSession'),
+  setActiveGroup: (activeGroupId) => set({ activeGroupId }, false, 'setActiveGroup'),
+
+  resetDatasetSession: () => set({ openRecipeIds: [], activeRecipeId: null, activeGroupId: null }, false, 'resetDatasetSession'),
 });

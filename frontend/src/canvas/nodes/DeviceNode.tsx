@@ -22,7 +22,7 @@ const STATUS_CLASS = {
 } as const;
 
 export const DeviceNode = memo(function DeviceNode({ id, data, selected, dragging }: NodeProps<DeviceNodeType>) {
-  const { container, status, isGateway, captureJobId, traffic, legs, guest, busy } = data;
+  const { container, status, isGateway, captureJobId, traffic, legs, guest, busy, mark } = data;
   // colorFor/labelFor read the catalog's lookup maps: re-render when it changes
   // (a registry sync can add the type a placed node uses).
   useAppStore((s) => s.catalog);
@@ -43,11 +43,15 @@ export const DeviceNode = memo(function DeviceNode({ id, data, selected, draggin
         // Something runs here: a steady ring in the node's tutorial colour
         // (selection keeps its own ring).
         ...(busy && !selected ? { borderColor: busy.color, boxShadow: `0 0 0 2px color-mix(in srgb, ${busy.color} 30%, transparent)` } : null),
+        // A member of the dataset group being edited: an outline in its colour.
+        ...(mark ? { outline: `2px solid ${mark.color}`, outlineOffset: 3 } : null),
       }}
       data-testid={`node-${id}`}
       data-node-type={container.type}
       data-capturing={captureJobId ? '' : undefined}
       data-busy={busy ? '' : undefined}
+      data-marked={mark ? '' : undefined}
+      title={mark ? `In ${mark.label}` : undefined}
     >
       {/* A guest is edited (or deleted) in its own subnet, not from here. */}
       <NodeActions id={id} visible={!!selected && !dragging && !guest} container={container} />

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronUp, Copy, Ellipsis, Hourglass, ListOrdered, Plus, Repeat, SquareTerminal, Trash2, Waves } from 'lucide-react';
+import { ArrowRight, Boxes, ChevronDown, ChevronUp, Copy, Ellipsis, Hourglass, ListOrdered, Plus, Repeat, SquareTerminal, Trash2, Waves } from 'lucide-react';
 import type { Scenario } from '@/types/topology';
 import { generateId } from '@/lib/ids';
 import { cn } from '@/lib/cn';
@@ -14,7 +14,7 @@ import {
   type BackgroundItem, type Recipe, type RecipeContext, type Step,
 } from '../model';
 import { LabelPicker } from '../LabelPicker';
-import { Card, LabelChip } from '../parts';
+import { Card, LabelChip, Segmented } from '../parts';
 import { NumberBox } from './NumberBox';
 
 const BG_KINDS: { kind: BackgroundItem['kind']; icon: React.ReactNode; title: string; hint: string }[] = [
@@ -86,19 +86,47 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
                 open={openId === b.id}
                 onToggle={() => toggle(b.id)}
                 icon={BG_KINDS.find((k) => k.kind === b.kind)?.icon}
-                summary={summarizeBackground(b, ctx)}
+                summary={summarizeBackground(b, ctx, recipe)}
                 label={<LabelChip label={b.label} order={order} defaultLabel={recipe.default_label} />}
-                problem={backgroundProblem(b, ctx)}
+                problem={backgroundProblem(b, ctx, recipe.groups)}
                 onRemove={() => edit((r) => { r.background.splice(i, 1); })}
                 onDuplicate={() => edit((r) => { r.background.splice(i + 1, 0, { ...structuredClone(b), id: generateId('bg') }); })}
               >
                 {b.kind === 'traffic' ? (
-                  <TrafficFlows item={b} ctx={ctx} nodeOptions={nodeOptions} edit={(change) => edit((r) => { change(r.background[i]); })} />
+                  <>
+                    {recipe.groups.length ? (
+                      <Segmented
+                        label="Traffic between"
+                        value={b.group ? 'groups' : 'flows'}
+                        onChange={(v) => edit((r) => { const x = r.background[i]; if (v === 'groups') { x.group = r.groups[0]?.id ?? ''; x.to_group = r.groups[1]?.id ?? r.groups[0]?.id ?? ''; } else { x.group = ''; x.to_group = ''; } })}
+                        options={[{ value: 'flows', label: 'Device flows' }, { value: 'groups', label: 'Between groups' }]}
+                      />
+                    ) : null}
+                    {b.group ? (
+                      <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
+                        <GroupSelect value={b.group} groups={recipe.groups} onChange={(v) => edit((r) => { r.background[i].group = v; })} label="From group" />
+                        <ArrowRight className="size-3 shrink-0 text-fg-subtle" aria-hidden />
+                        <GroupSelect value={b.to_group} groups={recipe.groups} onChange={(v) => edit((r) => { r.background[i].to_group = v; })} label="To group" />
+                        <Select size="sm" className="h-6 w-16 text-xs" value={b.protocol} onValueChange={(protocol) => edit((r) => { r.background[i].protocol = protocol; })} options={[{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' }]} aria-label="Protocol" />
+                        <div className="w-16">
+                          <CommitInput className="h-6 font-mono text-xs" value={b.bitrate} onCommit={(bitrate) => edit((r) => { r.background[i].bitrate = bitrate || '1M'; })} placeholder="1M" aria-label="Rate per flow" />
+                        </div>
+                      </div>
+                    ) : (
+                      <TrafficFlows item={b} ctx={ctx} nodeOptions={nodeOptions} edit={(change) => edit((r) => { change(r.background[i]); })} />
+                    )}
+                  </>
                 ) : (
                   <>
                     <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-                      <span>Device</span>
-                      <NodeSelect value={b.node} ctx={ctx} nodeOptions={nodeOptions} onChange={(v) => edit((r) => { r.background[i].node = v; })} />
+                      <span>On</span>
+                      <TargetSelect
+                        item={b}
+                        groups={recipe.groups}
+                        ctx={ctx}
+                        nodeOptions={nodeOptions}
+                        onChange={(v) => edit((r) => { const x = r.background[i]; if (v.startsWith('group:')) { x.group = v.slice(6); x.node = ''; } else { x.node = v; x.group = ''; x.to_group = ''; } })}
+                      />
                       {b.kind === 'repeat' ? (
                         <>
                           <span>Interval</span>
@@ -107,7 +135,21 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
                         </>
                       ) : null}
                     </div>
-                    <CommitTextarea className="px-1.5 py-1 font-mono text-xs" value={b.command} onCommit={(command) => edit((r) => { r.background[i].command = command; })} placeholder={b.kind === 'repeat' ? 'e.g. c104-poll 10.0.3.50' : 'e.g. python3 -m http.server 80'} aria-label="Command" spellCheck={false} />
+                    <CommitTextarea
+                      className="px-1.5 py-1 font-mono text-xs"
+                      value={b.command}
+                      onCommit={(command) => edit((r) => { r.background[i].command = command; })}
+                      placeholder={b.group ? 'e.g. curl -s http://{to}/ >/dev/null' : b.kind === 'repeat' ? 'e.g. c104-poll 10.0.3.50' : 'e.g. python3 -m http.server 80'}
+                      aria-label="Command"
+                      spellCheck={false}
+                    />
+                    {b.group ? (
+                      <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
+                        <span>{'{to}'}</span>
+                        <GroupSelect value={b.to_group} groups={recipe.groups} onChange={(v) => edit((r) => { r.background[i].to_group = v; })} label="Destination group" none="No destination" />
+                        <span className="text-fg-subtle">each device cycles through its addresses</span>
+                      </div>
+                    ) : null}
                   </>
                 )}
                 <div className="flex items-center gap-1.5 text-2xs text-fg-muted">
@@ -181,8 +223,23 @@ export function ActivityCard({ recipe, ctx, nodeOptions, scenarios, edit, proble
   );
 }
 
-function summarizeBackground(b: BackgroundItem, ctx: RecipeContext): React.ReactNode {
+function summarizeBackground(b: BackgroundItem, ctx: RecipeContext, recipe: Recipe): React.ReactNode {
   const name = (id: string) => ctx.nodes.get(id)?.name ?? (id || '?');
+  const group = (id: string) => recipe.groups.find((g) => g.id === id)?.name ?? (id ? 'removed group' : '?');
+  if (b.group) {
+    return (
+      <>
+        <Boxes className="size-3 shrink-0 text-fg-subtle" aria-hidden />
+        <span className="shrink-0 font-medium">{group(b.group)}</span>
+        {b.kind === 'traffic' ? (
+          <span className="truncate text-fg-muted">→ {group(b.to_group)} · {b.bitrate}</span>
+        ) : (
+          <span className="truncate font-mono text-fg-muted">$ {b.command || '…'}</span>
+        )}
+        {b.kind === 'repeat' ? <span className="shrink-0 text-fg-subtle">every {b.every_s}s</span> : null}
+      </>
+    );
+  }
   if (b.kind === 'traffic') {
     return <span className="truncate">{b.flows.map((f) => `${name(f.client)} → ${name(f.server)}`).join(', ') || 'No flows'}</span>;
   }
@@ -266,6 +323,41 @@ function NodeSelect({ value, ctx, nodeOptions, onChange, label = 'Device' }: { v
       options={nodeOptions}
       placeholder={value ? 'Device removed' : 'Select device'}
       aria-label={label}
+    />
+  );
+}
+
+function GroupSelect({ value, groups, onChange, label, none }: { value: string; groups: Recipe['groups']; onChange: (v: string) => void; label: string; none?: string }) {
+  const options: SelectOption[] = [...(none ? [{ value: '-', label: none }] : []), ...groups.map((g) => ({ value: g.id, label: g.name }))];
+  return (
+    <Select
+      size="sm"
+      className="h-6 w-auto min-w-24 max-w-[45%] text-xs"
+      value={value && groups.some((g) => g.id === value) ? value : none ? '-' : undefined}
+      onValueChange={(v) => onChange(v === '-' ? '' : v)}
+      options={options}
+      placeholder={value ? 'Group removed' : 'Select group'}
+      aria-label={label}
+    />
+  );
+}
+
+/** Where a command runs: a device, or every device of a group. */
+function TargetSelect({ item, groups, ctx, nodeOptions, onChange }: { item: BackgroundItem; groups: Recipe['groups']; ctx: RecipeContext; nodeOptions: SelectOption[]; onChange: (v: string) => void }) {
+  const options: SelectOption[] = [
+    ...groups.map((g) => ({ value: `group:${g.id}`, label: `Each of ${g.name}`, group: 'Groups' })),
+    ...nodeOptions.map((o) => ({ ...o, group: groups.length ? 'Devices' : undefined })),
+  ];
+  const value = item.group ? `group:${item.group}` : item.node && ctx.nodes.has(item.node) ? item.node : undefined;
+  return (
+    <Select
+      size="sm"
+      className="h-6 w-auto min-w-28 max-w-[60%] text-xs"
+      value={value}
+      onValueChange={onChange}
+      options={options}
+      placeholder={item.node || item.group ? 'Removed' : 'Select device or group'}
+      aria-label="Runs on"
     />
   );
 }

@@ -1,4 +1,4 @@
-import { Activity, ArrowDownRight, Cable, Copy, Gauge, ListPlus, Maximize2, Minimize2, MousePointerSquareDashed, Plus, Radio, Sparkles, Square, Terminal, Trash2, Maximize } from 'lucide-react';
+import { Activity, ArrowDownRight, Boxes, Cable, Copy, Gauge, ListPlus, Maximize2, Minimize2, MousePointerSquareDashed, Plus, Radio, Sparkles, Square, Terminal, Trash2, Maximize } from 'lucide-react';
 import { useReactFlow } from '@xyflow/react';
 import type { Position } from '@/types/topology';
 import type { Scope } from '@/lib/topology';
@@ -45,15 +45,36 @@ export interface CanvasContextMenuProps {
   onAutoLayout: () => void;
   onBulkDevices?: () => void;
   onBulkConnections?: () => void;
+  /** The open dataset recipe's capture groups (while the Datasets panel shows one). */
+  datasetGroups?: { id: string; name: string; color: string }[];
+  /** Add these canvas items to a group (null: a new one). */
+  onAddToGroup?: (groupId: string | null, nodeIds: string[]) => void;
 }
 
 export function CanvasContextMenu({
   scope, target, readOnly, isExpanded, canOpenTerminal, canCapture, captureOf, children,
   onAdd, onDrill, onToggleExpand, onTerminal, onCaptureLink, onCaptureNode, onOpenCapture, onStopCapture, onTraffic, onMonitor,
-  onDuplicate, onDelete, onSelectAll, onAutoLayout, onBulkDevices, onBulkConnections,
+  onDuplicate, onDelete, onSelectAll, onAutoLayout, onBulkDevices, onBulkConnections, datasetGroups, onAddToGroup,
 }: CanvasContextMenuProps) {
   const { fitView } = useReactFlow();
   const tree = useCatalogTree();
+
+  /** "Add to group ▸": the open dataset recipe's groups, and a new one. */
+  const groupItems = (ids: string[]) =>
+    datasetGroups && onAddToGroup ? (
+      <ContextMenuSub>
+        <ContextMenuSubTrigger><Boxes /> Add to capture group</ContextMenuSubTrigger>
+        <ContextMenuSubContent className="min-w-48">
+          {datasetGroups.map((g) => (
+            <ContextMenuItem key={g.id} onSelect={() => onAddToGroup(g.id, ids)}>
+              <span className="size-2 rounded-full" style={{ background: g.color }} aria-hidden /> {g.name}
+            </ContextMenuItem>
+          ))}
+          {datasetGroups.length ? <ContextMenuSeparator /> : null}
+          <ContextMenuItem onSelect={() => onAddToGroup(null, ids)}><Plus /> New group</ContextMenuItem>
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+    ) : null;
 
   const addItems = (at?: Position) => {
     const items: React.ReactNode[] = [];
@@ -124,6 +145,7 @@ export function CanvasContextMenu({
             <ContextMenuItem onSelect={() => onMonitor(n.id)} disabled={!canCapture}><Gauge /> Monitor this node…</ContextMenuItem>
           </>
         ) : null}
+        {n.type !== 'group' ? groupItems([n.id]) : null}
         {!readOnly ? (
           <>
             <ContextMenuSeparator />
@@ -158,6 +180,7 @@ export function CanvasContextMenu({
     content = (
       <>
         <ContextMenuLabel>{target.nodeIds.length} selected</ContextMenuLabel>
+        {groupItems(target.nodeIds)}
         {!readOnly ? (
           <>
             <ContextMenuItem onSelect={() => onDuplicate(target.nodeIds)} shortcut="⌘D"><Copy /> Duplicate</ContextMenuItem>

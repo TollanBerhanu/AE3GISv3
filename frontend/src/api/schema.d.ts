@@ -573,8 +573,9 @@ export interface paths {
         };
         /**
          * Download Build
-         * @description The dataset as a zip, streamed: README, manifest, tables, labels and
-         *     (``pcaps``) the recording's pcaps, ledger and recipe.
+         * @description The dataset as a zip, streamed: README, manifest, labels, each group's
+         *     tables and (``pcaps``) the recording's pcap files, ledger and recipe; or
+         *     one ``group``'s share; or (``tables_only``) no pcaps and no recording.
          */
         get: operations["download_build_api_v1_datasets_builds__job_id__download_get"];
         put?: never;
@@ -1328,6 +1329,29 @@ export interface paths {
          *     else copying, makes an unlinked duplicate the caller owns (201).
          */
         post: operations["copy_topology_api_v1_topologies__topology_id__copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/datasets/filters/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Filters
+         * @description Check filters before recording: a recipe ``group``'s filter is compiled
+         *     as the recording would (``compiled``, ``direction``) and checked, like a
+         *     ``bpf`` given as text (libpcap) and a Wireshark ``display`` filter
+         *     (tshark). ``checked`` is false where the tool is missing here.
+         */
+        post: operations["check_filters_api_v1_topologies__topology_id__datasets_filters_check_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2762,9 +2786,17 @@ export interface components {
          * DatasetBackground
          * @description Something that runs the whole recording: a command repeated every
          *     ``every_s`` (``repeat``), a command kept running (``run``), or iperf3
-         *     ``traffic``. Its traffic gets ``label`` (empty: none).
+         *     ``traffic``. Its traffic gets ``label`` (empty: none). On a ``group`` it
+         *     runs on every member: ``{to}`` in the command is an address of the
+         *     ``to_group``'s members; traffic goes from the members to the
+         *     ``to_group``'s at ``bitrate``.
          */
         DatasetBackground: {
+            /**
+             * Bitrate
+             * @default 1M
+             */
+            bitrate: string;
             /**
              * Command
              * @default
@@ -2777,6 +2809,11 @@ export interface components {
             every_s: number;
             /** Flows */
             flows?: components["schemas"]["Iperf3Flow"][];
+            /**
+             * Group
+             * @default
+             */
+            group: string;
             /**
              * Id
              * @default
@@ -2797,6 +2834,17 @@ export interface components {
              * @default
              */
             node: string;
+            /**
+             * Protocol
+             * @default tcp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+            /**
+             * To Group
+             * @default
+             */
+            to_group: string;
         };
         /** DatasetBuildOut */
         DatasetBuildOut: {
@@ -2841,6 +2889,10 @@ export interface components {
         DatasetBuildRequest: {
             /** Default Label */
             default_label?: string | null;
+            /** Display Filters */
+            display_filters?: {
+                [key: string]: string;
+            } | null;
             /** Labeled */
             labeled?: boolean | null;
             /** Labels */
@@ -2879,6 +2931,11 @@ export interface components {
              * @default
              */
             description: string;
+            /**
+             * Group
+             * @default
+             */
+            group: string;
             /** Name */
             name: string;
             /** Rows */
@@ -2887,6 +2944,121 @@ export interface components {
             size: number;
             /** Url */
             url: string;
+        };
+        /**
+         * DatasetFilter
+         * @description What a group keeps, as a capture filter: only (or all but) the
+         *     ``protocols``, to or from the ``peers``, on the ``ports``, in one
+         *     ``direction`` (relative to the member's interface: at the group's edge,
+         *     into or out of the group), and ``raw`` BPF ANDed to it.
+         */
+        DatasetFilter: {
+            /**
+             * Direction
+             * @default both
+             * @enum {string}
+             */
+            direction: "both" | "in" | "out";
+            /**
+             * Mode
+             * @default all
+             * @enum {string}
+             */
+            mode: "all" | "only" | "except";
+            /** Peers */
+            peers?: components["schemas"]["DatasetPeer"][];
+            /** Ports */
+            ports?: string[];
+            /** Protocols */
+            protocols?: ("tcp" | "udp" | "icmp" | "arp" | "dns" | "http" | "https" | "ssh" | "telnet" | "ftp" | "smb" | "rdp" | "ntp" | "snmp" | "modbus" | "iec104" | "s7" | "dnp3" | "opcua" | "mqtt" | "ospf" | "igmp")[];
+            /**
+             * Raw
+             * @default
+             */
+            raw: string;
+        };
+        /**
+         * DatasetFilterCheck
+         * @description Filters to check before recording: a recipe's ``group`` (its filter
+         *     compiled as the recording would, then checked), a capture (BPF) filter
+         *     and/or a Wireshark display filter.
+         */
+        DatasetFilterCheck: {
+            /** Bpf */
+            bpf?: string | null;
+            /** Display */
+            display?: string | null;
+            /**
+             * Group
+             * @default
+             */
+            group: string;
+            recipe?: components["schemas"]["DatasetRecipe"] | null;
+        };
+        /** DatasetFilterCheckOut */
+        DatasetFilterCheckOut: {
+            bpf?: components["schemas"]["DatasetFilterVerdict"] | null;
+            /** Compiled */
+            compiled?: string | null;
+            /** Direction */
+            direction?: string | null;
+            display?: components["schemas"]["DatasetFilterVerdict"] | null;
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+        };
+        /** DatasetFilterVerdict */
+        DatasetFilterVerdict: {
+            /** Checked */
+            checked: boolean;
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /**
+         * DatasetGroup
+         * @description A capture group: devices captured together, into their own folder of
+         *     the dataset. ``listen``: on every link a member is on (``devices``), or
+         *     only where the group meets the rest of the network (``edge``). A
+         *     Wireshark ``display_filter`` is applied when the dataset is built.
+         */
+        DatasetGroup: {
+            /**
+             * Color
+             * @default
+             */
+            color: string;
+            /**
+             * Display Filter
+             * @default
+             */
+            display_filter: string;
+            filter?: components["schemas"]["DatasetFilter"];
+            /**
+             * Headers Only
+             * @default false
+             */
+            headers_only: boolean;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Listen
+             * @default devices
+             * @enum {string}
+             */
+            listen: "devices" | "edge";
+            members?: components["schemas"]["DatasetMembers"];
+            /** Name */
+            name: string;
         };
         /** DatasetLabel */
         DatasetLabel: {
@@ -2898,8 +3070,38 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * DatasetMembers
+         * @description A group's devices: the union of ``nodes``, every device of the
+         *     ``subnets`` / ``sites`` / ``types`` / Purdue ``purdue_levels``; then only
+         *     ``only_types`` (when given), minus ``exclude``. ``links`` are captured as
+         *     they are.
+         */
+        DatasetMembers: {
+            /** Exclude */
+            exclude?: string[];
+            /** Links */
+            links?: string[];
+            /** Nodes */
+            nodes?: string[];
+            /** Only Types */
+            only_types?: string[];
+            /** Purdue Levels */
+            purdue_levels?: number[];
+            /** Sites */
+            sites?: string[];
+            /** Subnets */
+            subnets?: string[];
+            /** Types */
+            types?: string[];
+        };
         /** DatasetOptions */
         DatasetOptions: {
+            /**
+             * Chunk Minutes
+             * @default 30
+             */
+            chunk_minutes: number;
             /**
              * Counts
              * @default true
@@ -2945,6 +3147,16 @@ export interface components {
              */
             windows: boolean;
         };
+        /** DatasetPeer */
+        DatasetPeer: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "node" | "group" | "subnet" | "site";
+        };
         /**
          * DatasetRecipe
          * @description A dataset recipe, as the editor stores it in ``topology.datasets``:
@@ -2962,6 +3174,8 @@ export interface components {
              * @default unlabeled
              */
             default_label: string;
+            /** Groups */
+            groups?: components["schemas"]["DatasetGroup"][];
             /**
              * Id
              * @default
@@ -3001,6 +3215,13 @@ export interface components {
             captures: {
                 [key: string]: unknown;
             }[];
+            /**
+             * Groups
+             * @default []
+             */
+            groups: {
+                [key: string]: unknown;
+            }[];
             /** Id */
             id: string;
             job: components["schemas"]["JobOut"];
@@ -3012,11 +3233,6 @@ export interface components {
             } | null;
             /** Name */
             name: string;
-            /**
-             * Pcap Files
-             * @default []
-             */
-            pcap_files: components["schemas"]["DatasetFileOut"][];
             /**
              * Recipe
              * @default {}
@@ -5934,8 +6150,12 @@ export interface operations {
     download_build_api_v1_datasets_builds__job_id__download_get: {
         parameters: {
             query?: {
-                /** @description Include the recording's pcaps and ledger */
+                /** @description Include the recording's pcap files */
                 pcaps?: boolean;
+                /** @description Only this group (its id) */
+                group?: string | null;
+                /** @description Only the tables, README, manifest and labels */
+                tables_only?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -7426,6 +7646,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TopologyRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_filters_api_v1_topologies__topology_id__datasets_filters_check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatasetFilterCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetFilterCheckOut"];
                 };
             };
             /** @description Validation Error */

@@ -7,6 +7,7 @@ import { CATALOG } from '@/test/catalogFixture';
 import type { TopologyData } from '@/types/topology';
 import { DatasetsSection } from '../DatasetsSection';
 import { createRecipe } from '../actions';
+import { newGroup } from '../groups';
 
 // No backend here: the panel's live lab view and its recordings list are seams.
 vi.mock('@/features/pulse/useLabPulse', () => ({ useLabPulse: () => {} }));
@@ -49,7 +50,7 @@ describe('DatasetsSection', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /New dataset/ })[0]);
     expect(recipes()).toHaveLength(1);
     expect(screen.getByRole('tab', { name: 'Dataset 1' })).toHaveAttribute('aria-selected', 'true');
-    for (const card of ['Capture points', 'Activity', 'Labels']) expect(screen.getByRole('region', { name: card })).toBeInTheDocument();
+    for (const card of ['Capture groups', 'Activity', 'Labels']) expect(screen.getByRole('region', { name: card })).toBeInTheDocument();
   });
 
   it('adds a background row and a step by menu, labels them, and keeps Record off until it can record', async () => {
@@ -77,7 +78,7 @@ describe('DatasetsSection', () => {
 
     act(() => {
       S().editDatasetRecipe(id, (r) => {
-        r.capture.push({ id: 'p1', target: { kind: 'node', node_id: hmi }, filter: '', headers_only: false });
+        r.groups.push(newGroup('OT', { nodes: [hmi] }));
         Object.assign(r.background[0], { node: hmi, command: 'poll' });
         Object.assign(r.steps[0], { node: hmi, command: 'nmap -sn 10.0.3.0/24' });
       });
@@ -91,7 +92,7 @@ describe('DatasetsSection', () => {
   it('asks how long to record when there are no steps', () => {
     const { hmi } = setup();
     const id = createRecipe();
-    S().editDatasetRecipe(id, (r) => { r.capture.push({ id: 'p1', target: { kind: 'node', node_id: hmi }, filter: '', headers_only: false }); });
+    S().editDatasetRecipe(id, (r) => { r.groups.push(newGroup('OT', { nodes: [hmi] })); });
     useAppStore.setState({ backendId: 'topo1', deployStatus: 'deployed' });
     renderSection();
     expect(screen.getByRole('button', { name: 'Record' })).toBeDisabled();
@@ -100,11 +101,51 @@ describe('DatasetsSection', () => {
     expect(screen.getByRole('button', { name: 'Record' })).toBeEnabled();
   });
 
+  it('makes a group from the canvas selection, marks its members, and edits where and what it captures', async () => {
+    const { hmi, plc } = setup();
+    createRecipe();
+    act(() => { S().selectNodes([hmi, plc]); });
+    renderSection();
+    const groups = screen.getByRole('region', { name: 'Capture groups' });
+    fireEvent.click(within(groups).getByRole('button', { name: /Group/ }));
+    const [g] = recipes()[0].groups;
+    expect(g.members.nodes).toEqual([hmi, plc]);
+    // It opens: the canvas marks its members.
+    expect(S().activeGroupId).toBe(g.id);
+    expect(within(groups).getByText(/2 devices · each device/)).toBeInTheDocument();
+    fireEvent.click(within(groups).getByRole('radio', { name: 'Group edge' }));
+    expect(recipes()[0].groups[0].listen).toBe('edge');
+    fireEvent.click(within(groups).getByRole('radio', { name: 'Only' }));
+    fireEvent.click(within(groups).getByRole('button', { name: 'TCP' }));
+    fireEvent.click(within(groups).getByRole('button', { name: 'DNS' }));
+    expect(recipes()[0].groups[0].filter).toMatchObject({ mode: 'only', protocols: ['tcp', 'dns'] });
+    expect(within(groups).getByText(/TCP, DNS only/)).toBeInTheDocument();
+    fireEvent.click(within(groups).getByRole('radio', { name: 'Headers only' }));
+    expect(recipes()[0].groups[0].headers_only).toBe(true);
+    // Excluding a member from its list.
+    fireEvent.click(within(groups).getByRole('button', { name: '2 devices' }));
+    fireEvent.click(within(groups).getByRole('button', { name: 'Exclude plc' }));
+    expect(recipes()[0].groups[0].members).toMatchObject({ nodes: [hmi], exclude: [plc] });
+    // Collapsing it clears the mark.
+    fireEvent.click(within(groups).getByRole('button', { name: /^Group 1/, expanded: true }));
+    expect(S().activeGroupId).toBeNull();
+  });
+
+  it('turns an older recipe\'s capture points into a group', () => {
+    const { hmi } = setup();
+    const id = createRecipe();
+    S().editDatasetRecipe(id, (r) => { r.capture.push({ id: 'p1', target: { kind: 'node', node_id: hmi }, filter: 'tcp', headers_only: true }); });
+    renderSection();
+    const groups = screen.getByRole('region', { name: 'Capture groups' });
+    expect(within(groups).getByText('Capture points')).toBeInTheDocument();
+    expect(within(groups).getByText(/1 device · each device · custom · headers/)).toBeInTheDocument();
+  });
+
   it('refuses to record while something else drives the lab', () => {
     const { hmi } = setup();
     const id = createRecipe();
     S().editDatasetRecipe(id, (r) => {
-      r.capture.push({ id: 'p1', target: { kind: 'node', node_id: hmi }, filter: '', headers_only: false });
+      r.groups.push(newGroup('OT', { nodes: [hmi] }));
       r.options.duration_s = 30;
     });
     useAppStore.setState({

@@ -3,7 +3,8 @@
 // backend takes it (api.DatasetRecipe), so recording sends it as it is.
 import type * as api from '@/api/client';
 import { generateId } from '@/lib/ids';
-import type { DatasetBackground, DatasetCapture, DatasetLabel, DatasetOptions, DatasetRecipe, DatasetRule, DatasetStep } from '@/types/topology';
+import type { DatasetBackground, DatasetCapture, DatasetLabel, DatasetOptions, DatasetRecipe, DatasetRule, DatasetStep, TopologyData } from '@/types/topology';
+import { completeGroup, devicesOf, fromCapture, groupColor, groupMembers, groupPoints, groupProblem, type Device, type Group, type Link } from './groups';
 
 export type Recipe = DatasetRecipe;
 export type BackgroundItem = DatasetBackground;
@@ -21,6 +22,21 @@ export interface RecipeContext {
   nodes: ReadonlyMap<string, RecipeNode>;
   /** The topology's (or deployed lab's) link ids. */
   connections: ReadonlySet<string>;
+  topology: TopologyData;
+  devices: readonly Device[];
+  /** The deployed lab's links, else the topology's (capture points). */
+  links: readonly Link[];
+}
+
+/** Each group's devices and capture points, in the recipe's order. */
+export interface GroupView { group: Group; members: string[]; points: ReturnType<typeof groupPoints>; problem: string | null }
+
+export function groupViews(r: Pick<Recipe, 'groups'>, ctx: Pick<RecipeContext, 'topology' | 'devices' | 'links'>): GroupView[] {
+  return r.groups.map((group) => {
+    const members = groupMembers(group, ctx.devices, ctx.topology);
+    const points = groupPoints(group, members, ctx.links, ctx.devices);
+    return { group, members, points, problem: groupProblem(group, members, points, r.groups, ctx.topology) };
+  });
 }
 
 export const DEFAULT_LABEL = 'unlabeled';
@@ -39,6 +55,7 @@ export const DEFAULT_OPTIONS: Options = {
   formats: ['csv', 'parquet'],
   idle_timeout_s: 120,
   splt: 0,
+  chunk_minutes: 30,
 };
 
 export function defaultRecipe(name: string): Recipe {
@@ -46,6 +63,7 @@ export function defaultRecipe(name: string): Recipe {
     id: generateId('dataset'),
     name,
     notes: '',
+    groups: [],
     capture: [],
     background: [],
     steps: [],
@@ -57,9 +75,12 @@ export function defaultRecipe(name: string): Recipe {
   };
 }
 
-/** A recipe as stored, with every field there (older, hand-made or agent-made ones may lack some). */
+/** A recipe as stored, with every field there (older, hand-made or agent-made
+ *  ones may lack some; an older one's capture points become groups). */
 export function complete(r: Partial<Raw> & { id?: string; name?: string }): Recipe {
   const base = defaultRecipe(r.name ?? 'Dataset');
+  const capture = (r.capture ?? []).map((c) => ({ ...c, filter: c.filter ?? '', headers_only: c.headers_only ?? false, id: c.id || generateId('pt') }));
+  const groups = r.groups?.length ? r.groups.map((g) => completeGroup(g as Partial<Group>)) : fromCapture(capture);
   return {
     ...base,
     ...r,
@@ -67,7 +88,8 @@ export function complete(r: Partial<Raw> & { id?: string; name?: string }): Reci
     notes: r.notes ?? '',
     labeled: r.labeled ?? true,
     default_label: r.default_label || DEFAULT_LABEL,
-    capture: (r.capture ?? []).map((c) => ({ ...c, filter: c.filter ?? '', headers_only: c.headers_only ?? false, id: c.id || generateId('pt') })),
+    groups,
+    capture: [],
     background: (r.background ?? []).map((b) => ({ ...newBackground(b.kind), ...b, id: b.id || generateId('bg') }) as BackgroundItem),
     steps: (r.steps ?? []).map((x) => ({ ...newStep(x.kind), ...x, id: x.id || generateId('step') }) as Step),
     labels: (r.labels ?? []).map((l) => ({ ...l, color: l.color ?? '' })),
@@ -76,8 +98,20 @@ export function complete(r: Partial<Raw> & { id?: string; name?: string }): Reci
   };
 }
 
-export function newBackground(kind: BackgroundItem['kind'], near?: string): BackgroundItem {
-  return { id: generateId('bg'), kind, node: near ?? '', command: '', every_s: 2, flows: [], label: '' };
+/** The members of a recipe's group, each in the group's colour (the canvas
+ *  marks them while the group is open). */
+export function groupMarks(t: TopologyData, recipeId: string, groupId: string): Map<string, { color: string; label: string }> | undefined {
+  const stored = t.datasets?.find((r) => r.id === recipeId);
+  if (!stored) return undefined;
+  const r = complete(stored);
+  const g = r.groups.find((x) => x.id === groupId);
+  if (!g) return undefined;
+  const mark = { color: groupColor(r.groups, g.id), label: g.name };
+  return new Map(groupMembers(g, devicesOf(t), t).map((id) => [id, mark]));
+}
+
+export function newBackground(kind: BackgroundItem['kind'], near?: string, group = ''): BackgroundItem {
+  return { id: generateId('bg'), kind, node: group ? '' : near ?? '', group, to_group: '', command: '', every_s: 2, flows: [], protocol: 'tcp', bitrate: '1M', label: '' };
 }
 
 export function newStep(kind: Step['kind'], near?: string): Step {
@@ -174,7 +208,19 @@ export interface Problem { where: 'capture' | 'background' | 'steps' | 'labels' 
 
 const RATE = /^\d+(\.\d+)?[KMGkmg]?$/;
 
-export function backgroundProblem(b: BackgroundItem, ctx: RecipeContext): string | null {
+export function backgroundProblem(b: BackgroundItem, ctx: RecipeContext, groups: readonly Group[] = []): string | null {
+  if (b.group) {
+    const ids = new Set(groups.map((g) => g.id));
+    if (!ids.has(b.group)) return 'Group removed';
+    if (b.to_group && !ids.has(b.to_group)) return 'Destination group removed';
+    if (b.kind === 'traffic') {
+      if (!b.to_group) return 'No destination group';
+      return b.bitrate && !RATE.test(b.bitrate.trim()) ? 'Invalid rate (e.g. 1M, 500K)' : null;
+    }
+    if (!b.command.trim()) return 'No command';
+    if (b.command.includes('{to}') && !b.to_group) return '{to} needs a destination group';
+    return null;
+  }
   if (b.kind === 'traffic') {
     if (!b.flows.length) return 'No flows';
     for (const [i, f] of b.flows.entries()) {
@@ -184,7 +230,7 @@ export function backgroundProblem(b: BackgroundItem, ctx: RecipeContext): string
     }
     return null;
   }
-  if (!ctx.nodes.has(b.node)) return b.node ? 'Device not in the topology' : 'No device';
+  if (!ctx.nodes.has(b.node)) return b.node ? 'Device not in the topology' : groups.length ? 'No device or group' : 'No device';
   if (!b.command.trim()) return 'No command';
   return null;
 }
@@ -198,16 +244,14 @@ export function stepProblem(s: Step, ctx: RecipeContext): string | null {
 }
 
 /** Everything that keeps the recipe from recording, in reading order. */
-export function recipeProblems(r: Recipe, ctx: RecipeContext): Problem[] {
+export function recipeProblems(r: Recipe, ctx: RecipeContext, views: readonly GroupView[] = groupViews(r, ctx)): Problem[] {
   const out: Problem[] = [];
-  if (!r.capture.length) out.push({ where: 'capture', text: 'No capture points' });
-  for (const c of r.capture) {
-    const t = c.target;
-    const ok = t.kind === 'link' ? ctx.connections.has(t.connection_id) : ctx.nodes.has(t.node_id);
-    if (!ok) out.push({ where: 'capture', id: c.id, text: 'Capture point not in the topology' });
+  if (!r.groups.length) out.push({ where: 'capture', text: 'No capture groups' });
+  for (const v of views) {
+    if (v.problem) out.push({ where: 'capture', id: v.group.id, text: `${v.group.name || 'Group'}: ${v.problem}` });
   }
   r.background.forEach((b, i) => {
-    const text = backgroundProblem(b, ctx);
+    const text = backgroundProblem(b, ctx, r.groups);
     if (text) out.push({ where: 'background', id: b.id, text: `Background ${i + 1}: ${text}` });
   });
   r.steps.forEach((s, i) => {

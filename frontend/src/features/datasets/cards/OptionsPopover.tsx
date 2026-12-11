@@ -57,6 +57,11 @@ export function OptionsPopover({ recipe, edit }: { recipe: Recipe; edit: (change
             <NumberBox value={o.tail_s} onChange={(v) => edit((x) => { x.tail_s = v; })} label="Tail seconds" step={1} />
             <span>s</span>
           </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted" title="Each capture point starts a new pcap file this often; flows are cut where files meet">
+            <span>New file every</span>
+            <NumberBox value={o.chunk_minutes} onChange={(v) => edit((x) => { x.chunk_minutes = Math.min(Math.max(v, 0.5), 1440); })} label="File length (minutes)" step={5} min={0.5} width="w-14" />
+            <span>min</span>
+          </div>
         </div>
         <div className="space-y-2">
           <p className="text-xs font-medium text-fg">Outputs</p>
