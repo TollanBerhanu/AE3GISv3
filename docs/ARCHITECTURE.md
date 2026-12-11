@@ -317,8 +317,9 @@ rather than matching message text.
 | `POST/GET /topologies/{id}/traffic/runs`, `GET /traffic/runs/{id}[/samples\|/export]` | Traffic runs: flows and patterns (§5.7) |
 | `POST/GET /topologies/{id}/monitors`, `GET /monitors/{id}[/samples\|/export]` | Monitors: CPU, memory, network of nodes and host (§5.7) |
 | `POST /topologies/{id}/scenario/steps/run`, `…/scenario/phases/{phaseId}/run`, `GET /scenario/runs/{id}[/samples\|/export]` | Scenario runner: step through commands on nodes (§5.7) |
-| `POST/GET /topologies/{id}/datasets/recordings`, `GET/DELETE /datasets/recordings/{id}` | Dataset recordings: capture points + labelled activity (§5.7b) |
-| `POST /datasets/recordings/{id}/builds`, `GET /datasets/builds/{id}[/download]` | Build (again) into flows and features; the bundle, streamed (§5.7b) |
+| `POST/GET /topologies/{id}/datasets/recordings`, `GET/DELETE /datasets/recordings/{id}` | Dataset recordings: capture groups + labelled activity (§5.7b) |
+| `POST /topologies/{id}/datasets/filters/check` | Compile and check a group's capture filter, and a display filter (§5.7b) |
+| `POST /datasets/recordings/{id}/builds`, `GET /datasets/builds/{id}[/download?group=&tables_only=]` | Build (again) into flows and features; the bundle, streamed (§5.7b) |
 | `POST /topologies/generate` | A topology from a few numbers (the benchmarks' generator) |
 | `POST/GET /benchmarks`, `GET /benchmarks/{id}[/report.md\|/export]` | Sweeps, climbs, image censuses, traffic matrices (§5.8) |
 | `GET /system/health`, `/system/labs`, `/system/environment`, `POST /system/reconcile`, `/system/labs/{hash}/purge` | Operations |
@@ -703,53 +704,91 @@ new backend capability is `engine.exec_stream` (see §5.7 intro).
   loop died when the next run started). A tutorial's background traffic is one
   such run (plus an ordinary traffic run for its iperf3 rows).
 
-### 5.7b Datasets: recordings, the activity ledger, builds
+### 5.7b Datasets: capture groups, recordings, the activity ledger, builds
 
 Researchers record **labelled datasets** from a lab: pcaps, bidirectional flow
 records and time-window features, each row carrying one of the recipe's own
 **labels** (custom names, e.g. `scada-poll`, `recon`, `iec104-control`) or the
 recipe's default label (`unlabeled`) for what nothing explains. A recipe is
 stored in `topology.datasets` exactly as the API's `DatasetRecipe`
-(`api/schemas.py`, snake_case, the frontend types generated from it): where to
-record (`capture`), what **runs the whole time** (`background`: repeat a
-command every N s, keep one running, or iperf3 traffic), the **steps, in
-order** (a command on a device, or a wait), the ordered `labels` (priority),
-the `default_label`, `rules` for traffic nothing scripted, and `options`. The
-browser sends it inline; the agent records a stored one by id or name
-(`recording.stored_recipe`).
+(`api/schemas.py`, snake_case, the frontend types generated from it): its
+**capture groups** (`groups`), what **runs the whole time** (`background`:
+repeat a command every N s, keep one running, or iperf3 traffic, on a device
+or on every member of a group), the **steps, in order** (a command on a
+device, or a wait), the ordered `labels` (priority), the `default_label`,
+`rules` for traffic nothing scripted, and `options`. The browser sends it
+inline; the agent records a stored one by id or name
+(`recording.stored_recipe`). An older recipe's `capture` points read as
+groups (`groups.from_capture`).
 
-`domain/datasets/recipe.expand` turns that simple shape into the internal
-blocks the recording plays: background items start together at the
-beginning and run until the end (the first *after*, the rest *with*), steps
-follow one after another (*after*; a command until done, or for its
-`seconds`; a wait for its seconds). A recipe with no steps needs
-`options.duration_s` (`no_end`). A step's command that drives another host
-with `ssh`/`sshpass … ssh [user@]host` (resolved through the address book by
-IP or node name) also labels that host's traffic while it runs
-(`attribution.via`), and `also_from` names more devices by hand.
+**Capture groups** (`domain/datasets/groups.py`, pure; the editor mirrors it
+in `features/datasets/groups.ts`). A group is captured on its own and is its
+own folder of the dataset:
+
+- *members*: the union of hand-picked devices and every device of its
+  subnets (a leg counts), sites, types and Purdue levels; then `only_types`
+  narrows and `exclude` removes. Hand-picked `links` are captured as they are.
+- *listen*: `devices` captures every link a member is on, each collision
+  domain once, at a member's end (a host before a router before a switch: a
+  switch port carries what its host sends); `edge` only the links with a
+  member on one end and not the other (what enters and leaves the group).
+- *filter*: protocol keys (only / all except), peers (devices, groups,
+  subnets, sites → `host`/`net`, adjacent addresses merged), ports, direction
+  (tcpdump `-Q`, relative to the member's interface) and raw BPF, compiled to
+  one tcpdump filter when the recording starts (`compile_filter`), so a
+  redeploy never leaves addresses stale. A Wireshark *display filter* is
+  applied by the build (tshark), and a rebuild can change it.
+  `POST /topologies/{id}/datasets/filters/check` compiles a group's filter the
+  same way and checks it (libpcap through `ctypes`; tshark on an empty pcap).
+
+`domain/datasets/recipe.expand` turns the recipe into the internal blocks the
+recording plays: background items start together at the beginning and run
+until the end (the first *after*, the rest *with*), steps follow one after
+another (*after*; a command until done, or for its `seconds`; a wait for its
+seconds). A recipe with no steps needs `options.duration_s` (`no_end`). A
+step's command that drives another host with `ssh`/`sshpass … ssh
+[user@]host` (resolved through the address book by IP or node name) also
+labels that host's traffic while it runs (`attribution.via`), and `also_from`
+names more devices by hand. A background item on a group becomes a `group`
+block: one command per member (`group_command`); `{to}` in it is an address of
+the `to_group`, each member cycling through its own seeded order of up to 32,
+and repeats start spread over their first interval. Traffic on a group is an
+iperf3 pattern from its members to the `to_group`'s.
 
 ```
-recipe ──POST──► recording job ──► pcaps + ledger.ndjson ──► build job (child process) ──► bundle
-                 (dataset_record)     (artifacts, kept)        (dataset_build: NFStream,      (README, manifest,
-                                                                features, labels)              CSV/Parquet, pcaps)
+recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap + ledger ──► build job ──► bundle
+                 (dataset_record)   (written by tcpdump itself, kept)      (dataset_build:   (README, manifest,
+                                                                            units on a pool)  groups/<group>/…)
 ```
 
 - **Recording** (`services/datasets/recording.py`, kind `dataset_record`,
   subject `dataset:<topology>`, stoppable). Steps `images → prepare → capture →
-  warmup → timeline → tail → finish`. Every capture point (a link, an
-  interface, or every interface of a node) is a `CaptureSession`
-  (`services/capture.py`, the capture job's own tcpdump sidecar), all started
-  and confirmed ready before anything runs. Blocks play in **stages**
-  (`domain/datasets/schedule.py`): a block runs *after* the blocks above or
-  *with* the one above; a stage starts when every finite block of the one
-  before has ended, and one that runs until the end never holds it back. Run
-  modes: until done (capped like a scenario step), for N s, until the end.
-- **Blocks** (`services/datasets/blocks.py`): command, loop, steps (a scenario
-  phase, copied in by the editor), traffic (iperf3 through its own netns
-  driver) and wait. Commands run with `exec_stream`, marked
-  `AE3GIS_BG=ds-<recording>-<block>` (`services/marked.py`); a cut removes the
-  stream and kills its marked processes, so a block's end time is taken after
-  whatever it started is gone.
+  warmup → timeline → tail → finish`. Every group's points are captured by
+  **one helper** (`services/datasets/capture.py`): the netns driver in
+  `capture` mode runs one tcpdump per point inside its node's network
+  namespace (`nsenter`), writing a new pcap file every `chunk_minutes`
+  (`-G`) straight onto the data volume, which the helper mounts writable at
+  the backend's own path (`engine.data_mount`: found from this container's
+  mounts, or `AE3GIS_DATA_MOUNT`). No packet passes through the backend: a
+  thousand points over days hold the memory of one. The helper reports each
+  point's readiness and exit, and every 5 s its packets, kernel drops, bytes
+  and files (SIGUSR1 to tcpdump, directory sizes); the live view shows totals
+  per group. A point that cannot start or stops later is reported and the rest
+  go on; a group with no point listening fails the start. Blocks play in
+  **stages** (`domain/datasets/schedule.py`). The recording ends with its
+  activity or `duration_s`, by hand, past `dataset_max_seconds` (48 h), past
+  `dataset_max_bytes` (0: no budget), when the data volume's free space falls
+  under `dataset_min_free_bytes` (`limit:disk`; a recording needs twice that
+  to start), or when every point has stopped.
+- **Blocks** (`services/datasets/blocks.py`): command, loop, steps, traffic
+  (iperf3 through its own netns driver), wait, and `group`. Commands run with
+  `exec_stream`, marked `AE3GIS_BG=ds-<recording>-<block>`
+  (`services/marked.py`); a cut removes the stream and kills its marked
+  processes, so a block's end time is taken after whatever it started is gone.
+  A group block starts one command per member with `engine.exec_detached` (no
+  stream, no thread; started on a pool of `dataset_exec_parallel`), writes one
+  start and one end per member to the ledger, and is cut by killing the marked
+  processes in every member (`kill_marked`, a few nodes at a time).
 - **The activity ledger** (`ledger.ndjson`, `domain/datasets/ledger.py`): each
   block's and each command's start and end (epoch seconds), and each iperf3
   connection with its ports (iperf3 names them in its `start` event). Pcap
@@ -762,33 +801,45 @@ recipe ──POST──► recording job ──► pcaps + ledger.ndjson ──�
   view are passive and stay allowed; open terminals are only warned about.
 - **Build** (`services/datasets/build.py`, kind `dataset_build`, subject
   `dataset-build:<recording>`, cancellable). A recording that ends (stopped or
-  not, except by a shutdown) starts one; a rebuild takes other labeling or
-  outputs without recording again. The work runs in a child process
-  (`python -m services.datasets.worker`, its own process group, so a cancel
-  kills NFStream's meters too) that writes into `.work/` and is adopted only
-  when it finishes. At most `dataset_max_concurrent_builds` at once.
+  not, except by a shutdown) starts one; a rebuild takes other labeling,
+  outputs or display filters without recording again. The work runs in a
+  child process at a low priority (`python -m services.datasets.worker`, its
+  own process group, so a cancel kills NFStream's meters too) that writes into
+  `.work/` and is adopted only when it finishes. It splits into **units**, one
+  per capture point, on a pool of `dataset_build_workers` processes; a unit
+  reads its point's chunks a batch at a time (consecutive chunks up to
+  512 MB, joined; a display filter through tshark first), runs NFStream on
+  the batch (flows are cut where batches meet, as the active timeout cuts long
+  ones), feeds the feature sets, writes every window that ended and forgets
+  it, and appends rows to its part files (Parquet row groups / CSV). Each
+  group's parts are then joined into `groups/<group>/{flows,windows,counts}`.
+  Memory follows one batch, not the recording.
 - **Labels** (`domain/datasets/labels.py`): a flow takes the label of the
   activity that caused it, found in tiers, most specific first: *exact* (a
   connection a traffic item made), *declared* (the devices a step reaches over
-  ssh, or its `also_from`), *node* (started by the step's own device while it
-  ran, ± the guard margins), then the recipe's *rules*, else the default
-  label. Inside the winning tier the label higher in the recipe's list wins;
-  every label that matched is kept in `labels_matched`. Activity tiers need
-  the flow to *start* during the activity. A traffic item claims only its own
-  connections (an iperf3 client on the HMI must not take the HMI's polling).
-  A window or count row takes the highest-priority label among its packets
-  (else the default), lists every label present (`labels`) and counts packets
-  per label (`pkts_<label>`).
+  ssh, or its `also_from`), *node* (started by the activity's own devices
+  while it ran, ± the guard margins; a group activity with a `to_group` only
+  toward its members), then the recipe's *rules*, else the default label.
+  Inside the winning tier the label higher in the recipe's list wins; every
+  label that matched is kept in `labels_matched`. Activity tiers need the flow
+  to *start* during the activity. A traffic item claims only its own
+  connections. A window or count row takes the highest-priority label among
+  its packets (else the default), lists every label present (`labels`) and
+  counts packets per label (`pkts_<label>`).
 - **Features** (`domain/datasets/features.py`, plugins with documented
   columns): window features per capture point and window, count features per
-  window and node; each packet carries its flow's label. NFStream's columns are
-  documented from their names (`flowcols.py`). The bundle's `README.md` is a
-  data dictionary of every column.
+  window and node; each packet carries its flow's label; `flush(upto)` emits
+  finished windows. NFStream's columns are documented from their names
+  (`flowcols.py`). The bundle's `README.md` describes each group (members,
+  where it listens, the filter as compiled, the display filter) and is a data
+  dictionary of every column; `manifest.json` and `labels.json` carry counts
+  per group.
 - **Kept until deleted.** Artifact garbage collection skips dataset jobs
   (`main.KEPT_ARTIFACT_KINDS`); deleting a recording removes its builds.
-  Pcaps are flat in the recording's directory (`capture-NN-<machine>-<iface>.pcap`);
-  the download is a store-only zip streamed as it is written (nginx/vite pass
-  it unbuffered).
+  Artifact names may be nested paths (`services/artifacts.py`, each segment
+  checked). The download is a store-only zip streamed as it is written
+  (nginx/vite pass it unbuffered): the whole dataset, one group's share
+  (`?group=`), or the tables only (`?tables_only=true`).
 
 ### 5.8 Benchmarks
 
@@ -980,12 +1031,13 @@ browser sidebar ──REST + WS /api/v1/agent──▶ services/agent/runner.py 
   digests of jobs, runtime, packets; ~8 KB per result).
 - **Datasets** (`tools/datasets.py`, tier `full`): `list_datasets` (recipes and
   recent recordings), `draft_dataset` (create or replace a recipe in the
-  `DatasetRecipe` shape: ids filled in, devices checked through `expand`,
-  saved with the topology's version, then shown in the Datasets panel),
-  `record_dataset` (a stored recipe by id or name, through
-  `recording.start_recording`; its view opens in the dock) and `get_dataset`
-  (status, activities, the latest build's label counts, files and download
-  URL). All `write` or `read`, so no approval; stopping is `stop_run`.
+  `DatasetRecipe` shape, capture groups included: ids filled in, devices,
+  subnets and sites checked through `expand`, saved with the topology's
+  version, then shown in the Datasets panel), `record_dataset` (a stored
+  recipe by id or name, through `recording.start_recording`; its view opens in
+  the dock) and `get_dataset` (status, what each group captured, activities,
+  the latest build's label counts per group, files and download URLs: whole,
+  per group, tables only). All `write` or `read`, so no approval; stopping is `stop_run`.
   `agent_docs/datasets.md` teaches the shape through `read_docs`.
 - **Editing** is `domain/topology_edit.py`: typed operations (`add_subnet`,
   `add_device`, `connect`, `update`, `remove`, tutorial and scenario ops) applied
@@ -1283,12 +1335,28 @@ opening it never remounts the page; ⌘J, the top bars and ⌘K toggle it.
 stays `tutorials` so saved sizes survive) and opens the live lab view like
 them. A recipe is a name and notes, then three cards (`cards/`):
 
-- **Capture points**: chips; "Add" searches links and devices;
-  each chip holds its filter and "headers only".
+- **Capture groups** (`cards/GroupsCard.tsx`): one line per group (colour,
+  name, devices · where it listens · filter, capture points) that expands in
+  place, one at a time. Open, it lists its members as chips (subnets, sites,
+  types, Purdue levels, devices, links), adds more from one search or from the
+  canvas selection ("Add selection"), narrows to types ("Only"), shows its
+  devices by subnet (× excludes one), and sets where it listens (Each device /
+  Group edge, with the point count), what it keeps (All / Only / All except
+  with protocol chips, "With" peers, ports, direction, a custom BPF), a display
+  filter and Full / Headers only. The filter as tcpdump will get it is shown
+  under it, compiled and checked by the backend (`filters/check`). The open
+  group is `activeGroupId` in the dataset slice: the canvas outlines its
+  members in its colour and counts them on collapsed subnet and site cards
+  (`project({marks})`), and the canvas menu offers "Add to capture group ▸"
+  (a group, or a new one) for a device, a card or a selection. Counts mirror
+  the backend (`groups.ts`: members, points over the deployed links, else the
+  topology's).
 - **Activity**: "Background" rows (periodic command / long-running command /
-  iperf3 traffic) and numbered "Steps" (a command or a wait, or a scenario
-  phase's commands imported). A row is one line (device, `$ command`, label)
-  until opened. A strip above the steps shows them end to end in label
+  iperf3 traffic, on a device or "Each of <group>"; a group's command may use
+  `{to}`, an address in a destination group; traffic may run between groups)
+  and numbered "Steps" (a command or a wait, or a scenario phase's commands
+  imported). A row is one line (device or group, `$ command`, label) until
+  opened. A strip above the steps shows them end to end in label
   colours (`model.estimate`; an unfinished command is a 5 s guess). With no
   steps, "Duration N min" shows under the card.
 - **Labels**: the ordered list (rename, move, remove; colour by place from
@@ -1299,18 +1367,20 @@ them. A recipe is a name and notes, then three cards (`cards/`):
 Every activity and rule picks its label in `LabelPicker` (a combobox that
 creates a label as you type). The footer lists what blocks recording (unsaved,
 undeployed, problems in the recipe, something else driving the lab), holds
-the Options popover (warm-up and tail, duration, tables, window size,
-formats, flow settings) and Record. Recipe edits are undoable topology edits
+the Options popover (warm-up and tail, duration, how often a capture point
+starts a new file, tables, window size, formats, flow settings) and Record. Recipe edits are undoable topology edits
 (`editDatasetRecipe`, behind the agent's editor lock); the session slice holds
 the open tabs.
 
 The recording runs in a dock tab (`RecordingView`, kind `dataset`): a live
 timeline with a playhead (`model.planBlocks` mirrors the backend's stages),
-packets per capture point, each activity's state and output, then the build:
-its progress, label breakdowns in the recipe's colours, files, and the
-download (a plain link with `?token=`, streamed by the server, never a blob).
-A rebuild can turn labels off, take the labels and rules as recorded or as
-the recipe is now, and change the tables.
+a row per group (capture points, failed ones, packets, rate, kernel drops)
+and the server's free disk, each activity's state and output, then the build:
+its progress, and per group its label breakdowns in the recipe's colours, its
+files and its download; "Download all" and "Tables only" for the whole
+dataset (plain links with `?token=`, streamed by the server, never a blob). A
+rebuild can turn labels off, take the labels and rules as recorded or as the
+recipe is now, change each group's display filter, and change the tables.
 
 The agent drafts and records recipes too (§5.11): `draft_dataset` saves one
 and opens it here, `record_dataset` opens its recording in the dock.
