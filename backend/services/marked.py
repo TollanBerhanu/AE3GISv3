@@ -23,6 +23,7 @@ from typing import Any
 from engine.base import EngineState
 
 MARKER = "AE3GIS_BG"
+PARALLEL = 8  # nodes scanned at once by ``kill_marked``
 _VALUE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
@@ -69,13 +70,17 @@ async def kill_marked(
     *,
     prefix: bool = False,
     timeout: float = 5.0,
+    parallel: int = PARALLEL,
 ) -> None:
-    """Kill marked processes in each node, in parallel. Best effort: a node
-    that is down, or lacks ``tr``/``grep``, is skipped."""
+    """Kill marked processes in each node, ``parallel`` nodes at a time (a
+    thousand at once would hold every thread of the app's executor). Best
+    effort: a node that is down, or lacks ``tr``/``grep``, is skipped."""
     script = kill_script(value, prefix=prefix)
+    gate = asyncio.Semaphore(max(parallel, 1))
 
     async def one(node_id: str) -> None:
-        with contextlib.suppress(Exception):
-            await engine.exec_output(state, node_id, ["sh", "-c", script], timeout=timeout)
+        async with gate:
+            with contextlib.suppress(Exception):
+                await engine.exec_output(state, node_id, ["sh", "-c", script], timeout=timeout)
 
     await asyncio.gather(*(one(n) for n in dict.fromkeys(node_ids)))

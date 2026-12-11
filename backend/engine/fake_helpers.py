@@ -1,9 +1,11 @@
-"""The fake engine's helper containers: a collector and a netns driver.
+"""The fake engine's helper containers: a collector, a netns driver and the
+dataset capture helper.
 
 They print what the real helpers (``tools/nettools/ae3gis_collect.py`` and
 ``ae3gis_netns.py``) print, driven by the fake engine's labs instead of a
-kernel, so the monitor, traffic and benchmark services run unchanged on
-``AE3GIS_ENGINE=fake``.
+kernel, so the monitor, traffic, benchmark and dataset services run unchanged
+on ``AE3GIS_ENGINE=fake``. The capture helper really writes pcap chunks (pings
+between each point's node and its peer) where the spec says, as tcpdump would.
 
 The collector's host memory falls by ``FakeEngine.fake_mem_per_node`` for
 every running node (plus a fixed base), so marginal-memory math has a known
@@ -16,11 +18,13 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import os
 import time
 import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from domain.pcap import global_header, record
 from engine import fake_tools as tools
 from engine.base import HelperSpec
 
@@ -428,3 +432,116 @@ class FakeDriver(FakeHelper):
         self.out(sid, tools.iperf_end(args, float(i), client=False, interrupted=False))
         self.line({"k": "exit", "p": cid, "code": 0, "t": now()})
         self.line({"k": "exit", "p": sid, "code": 0, "t": now()})
+
+
+class FakeCapture(FakeHelper):
+    """Prints ``ae3gis-netns`` capture events and writes each point's pcap
+    chunks: pings between its node and its peer at ``capture_pps`` (or the
+    engine's ``capture_packets``, once), a new file every ``-G`` seconds.
+    Nodes in ``capture_fail_nodes`` cannot start; those in
+    ``capture_die_nodes`` stop after their first chunk."""
+
+    def __init__(self, engine: FakeEngine, spec: HelperSpec) -> None:
+        super().__init__(engine, spec)
+        self.spec_doc = json.loads(spec.files.get("/ae3gis/spec.json", b"{}"))
+
+    async def run(self) -> None:
+        points = []
+        for p in self.spec_doc.get("points", []):
+            argv = list(p["argv"])
+            node = self.engine.node_for_pid(int(p["pid"]))
+            if node is None or node in self.engine.capture_fail_nodes:
+                self.line({"k": "err", "p": p["id"], "line": "cannot start: no such process"})
+                self.line({"k": "exit", "p": p["id"], "code": -2, "t": round(time.time(), 3)})
+                points.append({"id": p["id"], "dir": p["dir"], "alive": False, "packets": 0})
+                continue
+            lab = self.engine.lab_for_pid(int(p["pid"]))
+            iface = arg(argv, "-i", "eth0") or "eth0"
+            src, dst = self.engine._ping_pair(lab, node, iface) if lab else ("10.0.0.1", "10.0.0.2")
+            os.makedirs(p["dir"], exist_ok=True)
+            pt = {
+                "id": p["id"],
+                "node": node,
+                "dir": p["dir"],
+                "pattern": arg(argv, "-w", os.path.join(p["dir"], "%Y%m%dT%H%M%S.pcap")),
+                "rotate": float(arg(argv, "-G", "0") or 0),
+                "src": src,
+                "dst": dst,
+                "seq": 0,
+                "packets": 0,
+                "alive": True,
+                "fh": None,
+                "opened": 0.0,
+                "chunks": 0,
+            }
+            self.line({"k": "started", "p": p["id"], "t": round(time.time(), 3), "attempt": 1})
+            self._open(pt)
+            self.line({"k": "ready", "p": p["id"], "t": round(time.time(), 3)})
+            frames = self.engine.capture_packets
+            if frames is not None:
+                for frame in frames:
+                    pt["fh"].write(record(time.time(), frame))
+                    pt["packets"] += 1
+                pt["fh"].flush()
+            points.append(pt)
+        every = max(float(self.spec_doc.get("stats_every_s", 5)), 0.05)
+        tick = min(max(2 / max(self.engine.capture_pps, 0.001), 0.01), every)
+        last_stats = time.monotonic()
+        while not await self.sleep(tick):
+            for pt in points:
+                if not pt["alive"]:
+                    continue
+                now = time.time()
+                if pt["rotate"] and now - pt["opened"] >= pt["rotate"]:
+                    if pt["node"] in self.engine.capture_die_nodes:
+                        self._close(pt)
+                        pt["alive"] = False
+                        self.line({"k": "exit", "p": pt["id"], "code": 1, "t": round(now, 3)})
+                        continue
+                    self._close(pt)
+                    self._open(pt)
+                if self.engine.capture_packets is None:
+                    pt["seq"] += 1
+                    pt["fh"].write(tools.ping_records(pt["src"], pt["dst"], pt["seq"], now))
+                    pt["fh"].flush()
+                    pt["packets"] += 2
+            if time.monotonic() - last_stats >= every:
+                last_stats = time.monotonic()
+                self._stats(points)
+        for pt in points:
+            if pt["alive"]:
+                self._close(pt)
+                pt["alive"] = False
+                self.line({"k": "exit", "p": pt["id"], "code": 0, "t": round(time.time(), 3)})
+        self._stats(points)
+        self.line({"k": "done", "exited": {}})
+        self.exit(0)
+
+    def _open(self, pt: dict[str, Any]) -> None:
+        now = time.time()
+        name = time.strftime(pt["pattern"], time.localtime(now))
+        if pt["chunks"] and os.path.exists(name):  # rotations within one second
+            name = name.replace(".pcap", f"-{pt['chunks']}.pcap")
+        pt["fh"] = open(name, "ab")  # noqa: SIM115 - closed at rotation or stop
+        pt["fh"].write(global_header())
+        pt["opened"] = now
+        pt["chunks"] += 1
+
+    @staticmethod
+    def _close(pt: dict[str, Any]) -> None:
+        if pt["fh"] is not None:
+            with contextlib.suppress(OSError):
+                pt["fh"].close()
+            pt["fh"] = None
+
+    def _stats(self, points: list[dict[str, Any]]) -> None:
+        out = {}
+        for pt in points:
+            size = files = 0
+            with contextlib.suppress(OSError), os.scandir(pt["dir"]) as it:
+                for e in it:
+                    if e.name.endswith(".pcap"):
+                        size += e.stat().st_size
+                        files += 1
+            out[pt["id"]] = [pt["packets"], 0, size, files]
+        self.line({"k": "stats", "t": round(time.time(), 3), "points": out})

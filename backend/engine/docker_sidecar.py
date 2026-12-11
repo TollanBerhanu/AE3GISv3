@@ -220,10 +220,10 @@ class DockerSidecar:
             create["pid_mode"] = "host"
         if spec.cgroupns_host:
             create["cgroupns"] = "host"
-        if spec.binds:
-            create["volumes"] = {
-                src: {"bind": dst, "mode": "ro"} for src, dst in spec.binds.items()
-            }
+        volumes = {src: {"bind": dst, "mode": "ro"} for src, dst in spec.binds.items()}
+        volumes.update({src: {"bind": dst, "mode": "rw"} for src, dst in spec.volumes.items()})
+        if volumes:
+            create["volumes"] = volumes
         if spec.nofile:
             create["ulimits"] = [Ulimit(name="nofile", soft=spec.nofile, hard=spec.nofile)]
         return cls._launch(client, spec.image, spec.command, "", spec.files, **create)

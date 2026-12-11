@@ -70,7 +70,13 @@ from engine.base import (
     normalize_ref,
 )
 from engine.docker_sidecar import helper_labels, sidecar_labels
-from engine.fake_helpers import FakeCollector, FakeDriver, FakeHelper, fake_container_id
+from engine.fake_helpers import (
+    FakeCapture,
+    FakeCollector,
+    FakeDriver,
+    FakeHelper,
+    fake_container_id,
+)
 from engine.kathara.naming import lab_hash as hash_for_name
 
 LOCAL_PREFIX = "ae3gis.local/"
@@ -323,6 +329,13 @@ class FakeEngine:
         self.web_ui_pages: dict[str, str] = {}
         self.capture_packets: list[bytes] | None = None
         self.capture_pps = 20.0
+        # The dataset capture helper: nodes whose capture cannot start, or
+        # stops after its first chunk.
+        self.capture_fail_nodes: set[str] = set()
+        self.capture_die_nodes: set[str] = set()
+        # ``exec_detached``: every (node id, argv) started, and nodes refusing.
+        self.detached: list[tuple[str, list[str]]] = []
+        self.fail_detached: set[str] = set()
         self.traffic_interval = 0.0
         self.calls: list[tuple[str, str]] = []
         self.started_sidecars: list[SidecarSpec] = []
@@ -588,6 +601,23 @@ class FakeEngine:
         code, out = result[0] or 0, result[1]
         return code, out if isinstance(out, bytes) else str(out).encode(), b""
 
+    async def exec_detached(
+        self, state: EngineState, commands: list[tuple[str, list[str]]], *, parallel: int = 16
+    ) -> list[str | None]:
+        lab = self._lab_for(state)
+        out: list[str | None] = []
+        for node_id, argv in commands:
+            if node_id not in lab.running or node_id in self.fail_detached:
+                out.append(f"Device '{node_id}' is not running")
+                continue
+            self.detached.append((node_id, list(argv)))
+            self.calls.append(("exec_detached", f"{node_id} {' '.join(argv)}"))
+            out.append(None)
+        return out
+
+    async def data_mount(self, path: str) -> tuple[str, str]:
+        return path, path
+
     async def list_sidecars(
         self, *, lab_hash: str | None = None, owner: str | None = None
     ) -> list[SidecarInfo]:
@@ -651,6 +681,7 @@ class FakeEngine:
             "collector": FakeCollector,
             "driver": FakeDriver,
             "probe": FakeDriver,
+            "capture": FakeCapture,
         }
         helper = kinds.get(spec.purpose, FakeHelper)(self, spec)
         self.helpers[helper.name] = helper
@@ -672,6 +703,13 @@ class FakeEngine:
             for n in lab.plan.nodes if lab.plan else []:
                 if n.id == node:
                     return next((i.ip for i in n.interfaces if i.ip), None)
+        return None
+
+    def lab_for_pid(self, pid: int) -> _Lab | None:
+        for (h, nid), p in self._pids.items():
+            lab = self.labs.get(h)
+            if p == pid and lab is not None and nid in lab.running:
+                return lab
         return None
 
     def node_for_pid(self, pid: int) -> str | None:

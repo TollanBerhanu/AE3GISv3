@@ -107,7 +107,7 @@ def list_artifacts(
 
 
 @router.get(
-    "/jobs/{job_id}/artifacts/{name}",
+    "/jobs/{job_id}/artifacts/{name:path}",
     response_class=FileResponse,
     responses={200: {"content": {"application/octet-stream": {}}}},
 )
@@ -126,4 +126,4 @@ def download_artifact(
         raise NotFound("Artifact") from None
     if not path.is_file():
         raise NotFound("Artifact")
-    return FileResponse(path, media_type=content_type(name), filename=name)
+    return FileResponse(path, media_type=content_type(name), filename=path.name)

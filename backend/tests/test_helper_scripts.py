@@ -7,6 +7,7 @@ import asyncio
 import importlib.util
 import json
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -106,6 +107,84 @@ def test_the_driver_says_when_every_client_has_started(monkeypatch):
     started_at = max(i for i, e in enumerate(events) if e["k"] == "started")
     assert kinds.index("servers_ready") < started_at < kinds.index("clients_started")
     assert kinds.index("clients_started") < kinds.index("done")
+
+
+# Stands in for tcpdump: says it listens, writes a pcap, reports its counters
+# on SIGUSR1 and its totals on SIGINT.
+FAKE_TCPDUMP = r"""
+import os, signal, sys, time
+n = [0]
+def report(*_):
+    sys.stderr.write(f"{n[0]} packets captured\n{n[0]} packets received by filter\n"
+                     "1 packet dropped by kernel\n")
+    sys.stderr.flush()
+def stop(*_):
+    report()
+    sys.exit(0)
+signal.signal(signal.SIGUSR1, report)
+signal.signal(signal.SIGINT, stop)
+sys.stderr.write("tcpdump: listening on eth0, link-type EN10MB (Ethernet)\n")
+sys.stderr.write("some warning\n")
+sys.stderr.flush()
+with open(os.path.join(sys.argv[1], "20260101T000000.pcap"), "wb") as fh:
+    fh.write(b"x" * 100)
+while True:
+    n[0] += 1
+    time.sleep(0.02)
+"""
+
+
+def test_tcpdump_counters():
+    assert netns.tcpdump_counter("12 packets captured") == ("captured", 12)
+    assert netns.tcpdump_counter("1 packet dropped by kernel") == ("dropped", 1)
+    assert netns.tcpdump_counter("30 packets received by filter") == ("received", 30)
+    assert netns.tcpdump_counter("tcpdump: listening on eth0") is None
+
+
+def test_capture_mode_runs_one_tcpdump_per_point(tmp_path, monkeypatch):
+    # Each point's tcpdump writes into its own directory; the helper reports
+    # readiness, periodic counters + directory usage, a point that could not
+    # start, and stops them all on a stop.
+    events: list[dict] = []
+    monkeypatch.setattr(netns, "emit", events.append)
+
+    async def spawn(pid, argv, **kwargs):
+        if argv[0] == "refused":
+            raise PermissionError("setns refused")
+        return await asyncio.create_subprocess_exec(
+            sys.executable, "-c", FAKE_TCPDUMP, argv[-1], **kwargs
+        )
+
+    d1 = tmp_path / "pcaps" / "office" / "pc1-eth0"
+    spec = {
+        "mode": "capture",
+        "stats_every_s": 0.3,
+        "grace_s": 3,
+        "points": [
+            {"id": "p1", "pid": 1, "dir": str(d1), "argv": ["tcpdump", str(d1)]},
+            {"id": "p2", "pid": 1, "dir": str(tmp_path / "p2"), "argv": ["refused"]},
+        ],
+    }
+
+    async def main() -> int:
+        stop = asyncio.Event()
+        task = asyncio.ensure_future(netns.capture(spec, stop, spawn))
+        await asyncio.sleep(1.5)
+        stop.set()
+        return await task
+
+    assert asyncio.run(main()) == 0
+    kinds = [e["k"] for e in events]
+    assert any(e["k"] == "ready" and e["p"] == "p1" for e in events)
+    assert any(e["k"] == "err" and e["p"] == "p1" and e["line"] == "some warning" for e in events)
+    assert {e["p"]: e["code"] for e in events if e["k"] == "exit"} == {"p2": -2, "p1": 0}
+    stats = [e for e in events if e["k"] == "stats"]
+    assert len(stats) >= 2
+    packets, dropped, size, files = stats[-1]["points"]["p1"]
+    assert packets > 0 and dropped == 1 and size == 100 and files == 1
+    assert stats[-1]["points"]["p2"] == [0, 0, 0, 0]
+    assert kinds[-1] == "done" and kinds[-2] == "stats"
+    assert d1.is_dir()
 
 
 def _cgroup(root: Path, rel: str, pid: int, usage: int, mem: int) -> None:

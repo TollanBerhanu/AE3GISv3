@@ -237,6 +237,9 @@ class HelperSpec:
     cap_add: tuple[str, ...] = ()
     security_opt: tuple[str, ...] = ()
     binds: dict[str, str] = field(default_factory=dict)  # host path -> container path (ro)
+    # Writable mounts: a named volume or host path -> container path (the
+    # capture helper writes pcaps into the backend's data volume).
+    volumes: dict[str, str] = field(default_factory=dict)
     files: dict[str, bytes] = field(default_factory=dict)
     nofile: int | None = None
 
@@ -404,6 +407,22 @@ class DeploymentEngine(Protocol):
         """Run ``argv`` in the node and return ``(exit_code, stdout, stderr)`` once
         it finishes. The buffered sibling of ``exec_stream``; used by the web-UI
         relay to ``curl`` a node's own HTTP view and hand the bytes back."""
+        ...
+
+    async def exec_detached(
+        self, state: EngineState, commands: list[tuple[str, list[str]]], *, parallel: int = 16
+    ) -> list[str | None]:
+        """Start each ``(node_id, argv)`` in its node and return at once, nothing
+        attached (no stream, no thread held per command): for commands that run
+        until something kills them, many nodes at a time. Per command, ``None``
+        once started, else why not. At most ``parallel`` start at once."""
+        ...
+
+    async def data_mount(self, path: str) -> tuple[str, str]:
+        """How a helper container mounts the backend's ``path`` (a directory in
+        its data dir) so both see the same files: ``(source, target)``, a named
+        volume or host path and where it appears, ``path`` being the same
+        inside the helper. Raises ``LookupError`` if no mount can share it."""
         ...
 
     async def list_sidecars(
