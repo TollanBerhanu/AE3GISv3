@@ -110,16 +110,18 @@ def test_the_driver_says_when_every_client_has_started(monkeypatch):
 
 
 # Stands in for tcpdump: says it listens, writes a pcap, reports its counters
-# on SIGUSR1 and its totals on SIGINT.
+# on SIGUSR1 (one line, as tcpdump does) and its totals on SIGINT (a line each).
 FAKE_TCPDUMP = r"""
 import os, signal, sys, time
 n = [0]
 def report(*_):
+    sys.stderr.write(f"tcpdump: {n[0]} packets captured, {n[0]} packets received by "
+                     "filter, 1 packet dropped by kernel\n")
+    sys.stderr.flush()
+def stop(*_):
     sys.stderr.write(f"{n[0]} packets captured\n{n[0]} packets received by filter\n"
                      "1 packet dropped by kernel\n")
     sys.stderr.flush()
-def stop(*_):
-    report()
     sys.exit(0)
 signal.signal(signal.SIGUSR1, report)
 signal.signal(signal.SIGINT, stop)
@@ -135,10 +137,17 @@ while True:
 
 
 def test_tcpdump_counters():
-    assert netns.tcpdump_counter("12 packets captured") == ("captured", 12)
-    assert netns.tcpdump_counter("1 packet dropped by kernel") == ("dropped", 1)
-    assert netns.tcpdump_counter("30 packets received by filter") == ("received", 30)
-    assert netns.tcpdump_counter("tcpdump: listening on eth0") is None
+    # Its totals at exit, one per line.
+    assert netns.tcpdump_counters("12 packets captured") == {"captured": 12}
+    assert netns.tcpdump_counters("1 packet dropped by kernel") == {"dropped": 1}
+    assert netns.tcpdump_counters("30 packets received by filter") == {"received": 30}
+    # Its SIGUSR1 report: all three on one line.
+    assert netns.tcpdump_counters(
+        "tcpdump: 10204 packets captured, 10206 packets received by filter, "
+        "3 packets dropped by kernel"
+    ) == {"captured": 10204, "received": 10206, "dropped": 3}
+    assert netns.tcpdump_counters("tcpdump: listening on eth0") == {}
+    assert netns.tcpdump_counters("tcpdump: eth9: No such device exists") == {}
 
 
 def test_capture_mode_runs_one_tcpdump_per_point(tmp_path, monkeypatch):
@@ -180,6 +189,9 @@ def test_capture_mode_runs_one_tcpdump_per_point(tmp_path, monkeypatch):
     assert {e["p"]: e["code"] for e in events if e["k"] == "exit"} == {"p2": -2, "p1": 0}
     stats = [e for e in events if e["k"] == "stats"]
     assert len(stats) >= 2
+    # The SIGUSR1 reports count while it runs, and are not taken for errors.
+    assert stats[0]["points"]["p1"][0] > 0
+    assert not any(e["k"] == "err" and "packets captured" in e["line"] for e in events)
     packets, dropped, size, files = stats[-1]["points"]["p1"]
     assert packets > 0 and dropped == 1 and size == 100 and files == 1
     assert stats[-1]["points"]["p2"] == [0, 0, 0, 0]

@@ -401,20 +401,26 @@ async def probe(spec: dict, stop: asyncio.Event) -> int:
 
 # ── capture ──────────────────────────────────────────────────────────────
 
-_COUNTER = re.compile(r"^(\d+) packets? (captured|received by filter|dropped by kernel)")
+_COUNTER = re.compile(r"(\d+) packets? (captured|received by filter|dropped by kernel)")
+_COUNTER_LINE = re.compile(
+    r"^(?:tcpdump: )?\d+ packets? (?:captured|received by filter|dropped by kernel)"
+)
+_COUNTER_NAMES = {
+    "captured": "captured",
+    "received by filter": "received",
+    "dropped by kernel": "dropped",
+}
 
 
-def tcpdump_counter(line: str) -> tuple[str, int] | None:
-    """``"12 packets captured"`` → ``("captured", 12)`` (tcpdump's totals and
-    its SIGUSR1 report)."""
-    m = _COUNTER.match(line.strip())
-    if not m:
-        return None
-    return {
-        "captured": "captured",
-        "received by filter": "received",
-        "dropped by kernel": "dropped",
-    }[m.group(2)], int(m.group(1))
+def tcpdump_counters(line: str) -> dict[str, int]:
+    """tcpdump's counters in ``line``, by name: its totals at exit, one per line
+    (``"12 packets captured"``), and its SIGUSR1 report, all on one line
+    (``"tcpdump: 12 packets captured, 12 packets received by filter, 0 packets
+    dropped by kernel"``). Empty for any other line."""
+    line = line.strip()
+    if not _COUNTER_LINE.match(line):
+        return {}
+    return {_COUNTER_NAMES[m.group(2)]: int(m.group(1)) for m in _COUNTER.finditer(line)}
 
 
 def dir_usage(path: str) -> tuple[int, int]:
@@ -491,9 +497,9 @@ async def _watch(point: Point, spawn: Spawner) -> None:
         if not raw:
             break
         line = raw.decode("utf-8", "replace").rstrip("\n")
-        counter = tcpdump_counter(line)
-        if counter is not None:
-            point.counters[counter[0]] = counter[1]
+        counters = tcpdump_counters(line)
+        if counters:
+            point.counters.update(counters)
         elif "listening on" in line:
             if not point.ready:
                 point.ready = True
