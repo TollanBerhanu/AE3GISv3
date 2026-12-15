@@ -28,6 +28,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    TypeDecorator,
     false,
 )
 
@@ -36,6 +37,25 @@ from db.session import Base
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+class UtcDateTime(TypeDecorator):
+    """A UTC time, stored naive (SQLite keeps no zone) and read back aware, so
+    the API sends ``…+00:00`` and a browser shows its own local time (a naive
+    value is read as local time there: hours off outside UTC)."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: object) -> datetime | None:
+        if value is not None and value.tzinfo is not None:
+            value = value.astimezone(UTC).replace(tzinfo=None)
+        return value
+
+    def process_result_value(self, value: datetime | None, dialect: object) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value
 
 
 def new_id() -> str:
@@ -87,9 +107,9 @@ class Topology(Base):
     source_version = Column(Integer, nullable=True)
     # A student's copy whose lesson was unpublished or deleted: hidden at once,
     # its lab destroyed and the row deleted in the background (services.lessons).
-    retired_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=utcnow)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+    retired_at = Column(UtcDateTime, nullable=True)
+    created_at = Column(UtcDateTime, default=utcnow)
+    updated_at = Column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
 
 class Job(Base):
@@ -110,9 +130,9 @@ class Job(Base):
     # What the job produced, e.g. a capture's packet counts or a traffic run's
     # summary. Bulk output (pcaps, time series) lives in its artifacts directory.
     result = Column(JSON, nullable=True)
-    created_at = Column(DateTime, default=utcnow, nullable=False)
-    started_at = Column(DateTime, nullable=True)
-    finished_at = Column(DateTime, nullable=True)
+    created_at = Column(UtcDateTime, default=utcnow, nullable=False)
+    started_at = Column(UtcDateTime, nullable=True)
+    finished_at = Column(UtcDateTime, nullable=True)
 
     __table_args__ = (
         Index("ix_jobs_topology_created", "topology_id", "created_at"),
@@ -130,7 +150,7 @@ class Event(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     topology_id = Column(String, nullable=True, index=True)
     job_id = Column(String, nullable=True)
-    ts = Column(DateTime, default=utcnow, nullable=False)
+    ts = Column(UtcDateTime, default=utcnow, nullable=False)
     level = Column(String, default="info", nullable=False)  # info | warning | error
     type = Column(String, nullable=False)  # e.g. job.step, deploy.finished, reconcile.stale
     message = Column(Text, nullable=False)
@@ -152,8 +172,8 @@ class Registry(Base):
     namespace = Column(String, nullable=False, unique=True)
     # What the user entered (e.g. https://hub.docker.com/u/<namespace>).
     url = Column(String, nullable=False)
-    created_at = Column(DateTime, default=utcnow, nullable=False)
-    synced_at = Column(DateTime, nullable=True)
+    created_at = Column(UtcDateTime, default=utcnow, nullable=False)
+    synced_at = Column(UtcDateTime, nullable=True)
     snapshot = Column(JSON, nullable=True)
 
 
@@ -182,8 +202,8 @@ class User(Base):
     env_managed = Column(Boolean, default=False, server_default=false(), nullable=False)
     # A temporary password (new account, reset) is to be replaced at the next sign-in.
     must_change_password = Column(Boolean, default=False, server_default=false(), nullable=False)
-    created_at = Column(DateTime, default=utcnow, nullable=False)
-    last_seen_at = Column(DateTime, nullable=True)
+    created_at = Column(UtcDateTime, default=utcnow, nullable=False)
+    last_seen_at = Column(UtcDateTime, nullable=True)
 
 
 class Class(Base):
@@ -201,7 +221,7 @@ class Class(Base):
     signup_open = Column(Boolean, default=False, server_default=false(), nullable=False)
     # The agent's read-only tutor for this class's students (off until switched on).
     tutor_enabled = Column(Boolean, default=False, server_default=false(), nullable=False)
-    created_at = Column(DateTime, default=utcnow, nullable=False)
+    created_at = Column(UtcDateTime, default=utcnow, nullable=False)
 
 
 SESSION_PURPOSES = ("browser", "api")
@@ -217,9 +237,9 @@ class UserSession(Base):
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     purpose = Column(String, default="browser", server_default="browser", nullable=False)
     label = Column(String, nullable=True)
-    created_at = Column(DateTime, default=utcnow, nullable=False)
-    expires_at = Column(DateTime, nullable=False)
-    last_seen_at = Column(DateTime, nullable=True)
+    created_at = Column(UtcDateTime, default=utcnow, nullable=False)
+    expires_at = Column(UtcDateTime, nullable=False)
+    last_seen_at = Column(UtcDateTime, nullable=True)
 
 
 class AgentChat(Base):
@@ -239,8 +259,8 @@ class AgentChat(Base):
     # Risky tool calls run without asking (deletes always ask).
     auto_approve = Column(Boolean, default=False, server_default=false(), nullable=False)
     last_job_id = Column(String, nullable=True)
-    created_at = Column(DateTime, default=utcnow, nullable=False)
-    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    created_at = Column(UtcDateTime, default=utcnow, nullable=False)
+    updated_at = Column(UtcDateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
 
 class AgentMessage(Base):
@@ -258,7 +278,7 @@ class AgentMessage(Base):
     content = Column(JSON, nullable=False)
     provider_raw = Column(JSON, nullable=True)
     job_id = Column(String, nullable=True)
-    created_at = Column(DateTime, default=utcnow, nullable=False)
+    created_at = Column(UtcDateTime, default=utcnow, nullable=False)
 
 
 class AppSetting(Base):
