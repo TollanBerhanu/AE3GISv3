@@ -77,7 +77,7 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   `datasets/` (`recipe.expand`: the simple recipe (capture groups, one activity
   timeline of commands / iperf3 / waits on devices, groups or subnets, each
   after or with the previous one, stopping when it exits, after N s or at the
-  end; `{to}` targets; custom labels, ssh-reached hosts; older background +
+  end; `{target}` targets (`{to}` still read); custom labels, ssh-reached hosts; older background +
   steps read as a timeline) → staged blocks; `groups`: a group's members (subnets, sites, types, Purdue levels,
   devices; only / except), its capture points (each device, or the group's
   edge; each link once) and its tcpdump filter; a recording's stage timeline, IP →
@@ -471,7 +471,7 @@ tables record every long operation.
   the canvas: `activeGroupId` / `previewGroupId` + `project({marks,
   markLinks})`, "Show on canvas") · Activity (one timeline, each item in words
   (`model.activityTimings`), a bar opens its item; what: run on, command,
-  `{to}` targets; when: repeat, start, stop; label) · Labeling (the labels
+  `{target}` targets; when: repeat, start, stop; label) · Labeling (the labels
   inline, rules, everything else) · Recordings); field help in tooltips (`FieldLabel`), one
   `TargetPicker` for devices / groups / subnets, `groups.ts` mirroring the
   backend's member, capture-point and target rules, `LabelPicker` creating
