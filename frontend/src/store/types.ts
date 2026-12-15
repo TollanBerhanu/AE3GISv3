@@ -328,11 +328,18 @@ export interface DatasetSlice {
   /** The capture group open for editing in that recipe: the canvas marks its
    *  members, and a canvas selection can be added to it. */
   activeGroupId: string | null;
+  /** A group the pointer rests on in the list: the canvas previews it while no group is open. */
+  previewGroupId: string | null;
+  /** Bumped to ask the canvas to fit its view to the open group's members. */
+  groupFocus: number;
   setDatasetsOpen: (open: boolean) => void;
   openRecipe: (recipeId: string) => void;
   closeRecipe: (recipeId: string) => void;
   setActiveRecipe: (recipeId: string | null) => void;
   setActiveGroup: (groupId: string | null) => void;
+  setPreviewGroup: (groupId: string | null) => void;
+  /** Open a group and fit the canvas to its members. */
+  focusGroup: (groupId: string) => void;
   resetDatasetSession: () => void;
 }
 

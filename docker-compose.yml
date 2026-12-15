@@ -48,6 +48,10 @@ services:
       - AE3GIS_GIT_COMMIT=${AE3GIS_GIT_COMMIT:-}
       - AE3GIS_GIT_DIRTY=${AE3GIS_GIT_DIRTY:-false}
       - AE3GIS_HOST_LABEL=${AE3GIS_HOST_LABEL:-}
+      # Dataset recordings: start with a warning under this much free disk, and
+      # stop (keeping what they captured) under the floor (bytes).
+      - AE3GIS_DATASET_WARN_FREE_BYTES=${AE3GIS_DATASET_WARN_FREE_BYTES:-10000000000}
+      - AE3GIS_DATASET_MIN_FREE_BYTES=${AE3GIS_DATASET_MIN_FREE_BYTES:-1000000000}
       # The agent sidebar (off unless set): "anthropic" (Claude; set
       # ANTHROPIC_API_KEY), "openai" (any OpenAI-compatible endpoint, e.g.
       # Ollama on this machine: AE3GIS_AGENT_BASE_URL=http://host.docker.internal:11434/v1

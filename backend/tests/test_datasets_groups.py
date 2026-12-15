@@ -178,18 +178,23 @@ def test_filters_compile_to_bpf():
             "raw": "not host 10.9.9.9",
         }
     )
+    # Protocols and ports are one list: any of them.
     assert bpf == (
-        "(tcp port 80 or tcp port 8080) and (net 10.1.0.0/24 or net 10.2.0.0/24) "
-        "and (port 80 or portrange 8000-8100) and (not host 10.9.9.9)"
+        "(tcp port 80 or tcp port 8080 or port 80 or portrange 8000-8100) "
+        "and (net 10.1.0.0/24 or net 10.2.0.0/24) and (not host 10.9.9.9)"
     )
     assert direction == "in"
+    assert compile_({"mode": "except", "protocols": ["ssh"], "ports": ["502"]})[0] == (
+        "not (tcp port 22 or port 502)"
+    )
+    assert compile_({"mode": "all", "ports": ["502"]}) == ("", None)  # "all" ignores the list
 
 
 @pytest.mark.parametrize(
     ("flt", "code"),
     [
-        ({"ports": ["99999"]}, "bad_port"),
-        ({"ports": ["90-80"]}, "bad_port"),
+        ({"mode": "only", "ports": ["99999"]}, "bad_port"),
+        ({"mode": "only", "ports": ["90-80"]}, "bad_port"),
         ({"peers": [{"kind": "node", "id": "sw1"}]}, "empty_peers"),  # no address
     ],
 )

@@ -45,20 +45,31 @@ def marked_argv(value: str, command: str) -> list[str]:
     return ["env", f"{MARKER}={check_value(value)}", *argv_for(command)]
 
 
+def _match(value: str | None, prefix: bool) -> str:
+    if value is None:
+        return f"grep -q '^{MARKER}='"
+    if prefix:
+        escaped = check_value(value).replace(".", "\\.")
+        return f"grep -q '^{MARKER}={escaped}'"
+    return f"grep -qxF '{MARKER}={check_value(value)}'"
+
+
 def kill_script(value: str | None = None, *, prefix: bool = False) -> str:
     """A shell loop killing the node's marked processes: all of them (no
     value), exactly ``value``, or every value starting with it (``prefix``)."""
-    if value is None:
-        match = f"grep -q '^{MARKER}='"
-    elif prefix:
-        escaped = check_value(value).replace(".", "\\.")
-        match = f"grep -q '^{MARKER}={escaped}'"
-    else:
-        match = f"grep -qxF '{MARKER}={check_value(value)}'"
     return (
         'for p in /proc/[0-9]*; do [ "$p" = "/proc/$$" ] && continue; '
-        f"tr '\\0' '\\n' <\"$p/environ\" 2>/dev/null | {match} "
+        f"tr '\\0' '\\n' <\"$p/environ\" 2>/dev/null | {_match(value, prefix)} "
         '&& kill "${p#/proc/}" 2>/dev/null; done; true'
+    )
+
+
+def count_script(value: str) -> str:
+    """A shell loop printing how many of the node's processes carry ``value``."""
+    return (
+        'n=0; for p in /proc/[0-9]*; do [ "$p" = "/proc/$$" ] && continue; '
+        f"tr '\\0' '\\n' <\"$p/environ\" 2>/dev/null | {_match(value, False)} "
+        '&& n=$((n+1)); done; echo "$n"'
     )
 
 
@@ -84,3 +95,32 @@ async def kill_marked(
                 await engine.exec_output(state, node_id, ["sh", "-c", script], timeout=timeout)
 
     await asyncio.gather(*(one(n) for n in dict.fromkeys(node_ids)))
+
+
+async def running_marked(
+    engine: Any,
+    state: EngineState,
+    node_ids: list[str],
+    value: str,
+    *,
+    timeout: float = 5.0,
+    parallel: int = PARALLEL,
+) -> set[str]:
+    """The nodes still running a process marked ``value``, ``parallel`` nodes
+    scanned at a time. A node that can't be scanned (down, no ``tr``) counts
+    as finished: a step must not wait forever on a node it cannot see."""
+    script = count_script(value)
+    gate = asyncio.Semaphore(max(parallel, 1))
+    running: set[str] = set()
+
+    async def one(node_id: str) -> None:
+        async with gate:
+            with contextlib.suppress(Exception):
+                code, out, _ = await engine.exec_output(
+                    state, node_id, ["sh", "-c", script], timeout=timeout
+                )
+                if code == 0 and int(out.decode().strip() or "0") > 0:
+                    running.add(node_id)
+
+    await asyncio.gather(*(one(n) for n in dict.fromkeys(node_ids)))
+    return running

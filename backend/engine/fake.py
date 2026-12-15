@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -336,6 +337,11 @@ class FakeEngine:
         # ``exec_detached``: every (node id, argv) started, and nodes refusing.
         self.detached: list[tuple[str, list[str]]] = []
         self.fail_detached: set[str] = set()
+        # Marked detached commands still running: node id -> marker values. A
+        # loop (``while :``) or a command in ``detached_running`` keeps running
+        # until a kill script removes it; anything else ends at once.
+        self.marked_alive: dict[str, set[str]] = {}
+        self.detached_running: set[str] = set()
         self.traffic_interval = 0.0
         self.calls: list[tuple[str, str]] = []
         self.started_sidecars: list[SidecarSpec] = []
@@ -597,6 +603,8 @@ class FakeEngine:
                 f"Content-Length: {len(body.encode())}\r\n\r\n{body}"
             )
             return 0, raw.encode(), b""
+        if argv[:2] == ["sh", "-c"] and (played := self._marked_script(node_id, argv[-1])):
+            return played
         result = self.exec_results.get(" ".join(argv), (0, ""))
         code, out = result[0] or 0, result[1]
         return code, out if isinstance(out, bytes) else str(out).encode(), b""
@@ -612,8 +620,30 @@ class FakeEngine:
                 continue
             self.detached.append((node_id, list(argv)))
             self.calls.append(("exec_detached", f"{node_id} {' '.join(argv)}"))
+            marker = next((a.split("=", 1)[1] for a in argv if a.startswith("AE3GIS_BG=")), None)
+            command = argv[-1] if argv else ""
+            if marker and ("while :" in command or command in self.detached_running):
+                self.marked_alive.setdefault(node_id, set()).add(marker)
             out.append(None)
         return out
+
+    def _marked_script(self, node_id: str, script: str) -> tuple[int, bytes, bytes] | None:
+        """Play ``services.marked``'s kill and count scripts against
+        ``marked_alive`` (None: not one of them)."""
+        if "AE3GIS_BG=" not in script or "/proc/" not in script:
+            return None
+        alive = self.marked_alive.get(node_id, set())
+        if m := re.search(r"grep -qxF 'AE3GIS_BG=([^']*)'", script):
+            hits = {v for v in alive if v == m.group(1)}
+        elif m := re.search(r"grep -q '\^AE3GIS_BG=([^']*)'", script):
+            start = m.group(1).replace("\\.", ".")
+            hits = {v for v in alive if v.startswith(start)}
+        else:
+            hits = set(alive)
+        if "kill " in script:
+            alive -= hits
+            return 0, b"", b""
+        return 0, f"{len(hits)}\n".encode(), b""
 
     async def data_mount(self, path: str) -> tuple[str, str]:
         return path, path

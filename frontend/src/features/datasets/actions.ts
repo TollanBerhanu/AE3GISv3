@@ -58,9 +58,12 @@ export function createRecipe(): string {
   return id;
 }
 
-/** A recording (live or finished) in the dock. */
-export function openRecording(jobId: string, title = 'Dataset recording'): void {
-  useAppStore.getState().openDockTab({ kind: 'dataset', id: datasetTabId(jobId), jobId, title });
+/** A recording (live or finished) in the dock, its tab titled with the time
+ * it started so two recordings of one recipe can be told apart. */
+export function openRecording(jobId: string, title = 'Dataset recording', at?: string | null): void {
+  const time = at ? new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
+  const full = time && time !== 'Invalid Date' ? `${title} · ${time}` : title;
+  useAppStore.getState().openDockTab({ kind: 'dataset', id: datasetTabId(jobId), jobId, title: full });
 }
 
 const KIND_NAMES: Record<string, string> = { traffic: 'a traffic run', scenario: 'a scenario run', background: 'background commands' };
@@ -71,8 +74,9 @@ export async function startRecording(recipe: Recipe): Promise<api.DatasetRecordi
   if (!id) return null;
   try {
     const rec = await api.startRecording(id, { recipe: complete(recipe), recipe_id: '', auto_build: true });
-    openRecording(rec.id, rec.name);
+    openRecording(rec.id, rec.name, rec.job.started_at ?? rec.job.created_at);
     startPolling(id);
+    for (const warning of rec.warnings ?? []) toast.warning('Recording started with a warning', { description: warning });
     return rec;
   } catch (err) {
     if (err instanceof api.ApiError && err.code === 'lab_busy') {

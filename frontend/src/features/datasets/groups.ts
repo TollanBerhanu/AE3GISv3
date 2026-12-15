@@ -69,13 +69,14 @@ export function newGroup(name: string, members?: Partial<Members>): Group {
   };
 }
 
-/** A stored group with every field there. */
-export function completeGroup(g: Partial<Group> & { name?: string }): Group {
+/** A stored group with every field there. One stored without an id gets
+ *  `g<n>` by its place, as the backend names it, so every reader agrees. */
+export function completeGroup(g: Partial<Group> & { name?: string }, index = 0): Group {
   const base = newGroup(g.name || 'Group');
   return {
     ...base,
     ...g,
-    id: g.id || base.id,
+    id: g.id || `g${index + 1}`,
     name: g.name || base.name,
     color: g.color ?? '',
     members: { ...emptyMembers(), ...(g.members ?? {}) } as Members,
@@ -253,17 +254,31 @@ export function namesOf(t: TopologyData, groups: readonly Group[]): Names {
   };
 }
 
-/** The filter in a few words ("TCP, DNS only · to Servers · in"). */
+/** A protocol key's name ("modbus" → "Modbus"). */
+export function protocolLabel(key: string): string {
+  return PROTOCOLS.find((p) => p.key === key)?.label ?? key;
+}
+
+/** "8443" or "8000-8100" as a port chip's value, else null. */
+export function parsePort(text: string): string | null {
+  const m = /^\s*(\d{1,5})(?:\s*-\s*(\d{1,5}))?\s*$/.exec(text);
+  if (!m) return null;
+  const lo = Number(m[1]);
+  const hi = m[2] ? Number(m[2]) : lo;
+  if (lo > 65535 || hi > 65535 || lo > hi) return null;
+  return lo === hi ? String(lo) : `${lo}-${hi}`;
+}
+
+/** The filter in a few words ("TCP, port 502 only · with Servers · inbound"). */
 export function filterSummary(f: Filter, names: Names): string {
   const parts: string[] = [];
-  const keys = f.protocols.map((k) => PROTOCOLS.find((p) => p.key === k)?.label ?? k);
+  const keys = [...f.protocols.map(protocolLabel), ...f.ports.map((p) => `port ${p}`)];
   if (keys.length && f.mode === 'only') parts.push(`${keys.join(', ')} only`);
   if (keys.length && f.mode === 'except') parts.push(`no ${keys.join(', ')}`);
   if (f.peers.length) {
     const peer = (p: Filter['peers'][number]) => (p.kind === 'node' ? names.device(p.id) : p.kind === 'group' ? names.group(p.id) : p.kind === 'subnet' ? names.subnet(p.id) : names.site(p.id));
     parts.push(`with ${f.peers.slice(0, 2).map(peer).join(', ')}${f.peers.length > 2 ? ` +${f.peers.length - 2}` : ''}`);
   }
-  if (f.ports.length) parts.push(`port ${f.ports.join(', ')}`);
   if (f.direction !== 'both') parts.push(f.direction === 'in' ? 'inbound' : 'outbound');
   if (f.raw.trim()) parts.push('custom');
   return parts.join(' · ');
@@ -316,4 +331,39 @@ export function addSelection(m: Members, selection: { nodeIds: readonly string[]
   }
   for (const id of selection.edgeIds) if (connections.has(id)) push(m.links, id);
   return added;
+}
+
+// ── activity targets ──────────────────────────────────────────────
+
+/** The devices a target set names (mirrors the backend's targets_resolver):
+ *  its devices, its groups' members, its subnets' hosts (a leg counts;
+ *  routers and switches only when named), in topology order. */
+export function targetDevices(
+  t: { nodes?: readonly string[]; groups?: readonly string[]; subnets?: readonly string[] } | undefined,
+  groups: readonly Group[],
+  devices: readonly Device[],
+  topology: TopologyData,
+): string[] {
+  if (!t) return [];
+  const picked = new Set(t.nodes ?? []);
+  for (const gid of t.groups ?? []) {
+    const g = groups.find((x) => x.id === gid);
+    if (g) for (const id of groupMembers(g, devices, topology)) picked.add(id);
+  }
+  const subnets = new Set(t.subnets ?? []);
+  if (subnets.size) {
+    for (const d of devices) if (d.role === 'host' && d.subnets.some((s) => subnets.has(s))) picked.add(d.id);
+  }
+  return devices.filter((d) => picked.has(d.id)).map((d) => d.id);
+}
+
+export function hasTargets(t: { nodes?: readonly string[]; groups?: readonly string[]; subnets?: readonly string[] } | undefined): boolean {
+  return !!t && !!((t.nodes?.length ?? 0) + (t.groups?.length ?? 0) + (t.subnets?.length ?? 0));
+}
+
+/** Group, subnet and device names in a few words ("Office", "web-1, web-2", "Office +2"). */
+export function describeTargets(t: { nodes: readonly string[]; groups: readonly string[]; subnets: readonly string[] }, names: Names): string {
+  const parts = [...t.groups.map(names.group), ...t.subnets.map(names.subnet), ...t.nodes.map(names.device)];
+  if (!parts.length) return '?';
+  return parts.length <= 2 ? parts.join(', ') : `${parts[0]} +${parts.length - 1}`;
 }

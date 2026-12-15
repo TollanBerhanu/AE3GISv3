@@ -13,7 +13,7 @@ import { NodeActions } from './NodeActions';
 import { BusyDots, MarkedCount } from './BusyDots';
 
 export const SubnetNode = memo(function SubnetNode({ id, data, selected, dragging }: NodeProps<SubnetNodeType>) {
-  const { subnet, containerCount, gateway, running, busy, marked } = data;
+  const { subnet, containerCount, gateway, running, busy, marked, dimmed } = data;
   const zoom = useZoomLevel();
   const a = useCanvasActions();
   const compact = zoom !== 'full';
@@ -22,7 +22,7 @@ export const SubnetNode = memo(function SubnetNode({ id, data, selected, draggin
   return (
     <div
       className={nodeCardClass(selected, cn('flex-col overflow-hidden', dragging && 'shadow-lg'))}
-      style={{ width: NODE_SIZE.subnet.width, height: NODE_SIZE.subnet.height }}
+      style={{ width: NODE_SIZE.subnet.width, height: NODE_SIZE.subnet.height, opacity: dimmed ? 0.4 : undefined }}
       data-testid={`node-${id}`}
     >
       <NodeActions id={id} visible={!!selected && !dragging} drill expandable expanded={false} />

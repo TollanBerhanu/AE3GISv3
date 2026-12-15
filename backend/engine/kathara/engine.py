@@ -90,7 +90,9 @@ def find_data_mount(client: Any, path: str) -> tuple[str, str]:
     one, it must sit on one of this container's mounts: the containers that
     mount something at ``path`` or a parent of it are found in one listing (by
     hostname if several), and the helper mounts the same volume or host
-    directory at the same place."""
+    directory at the same place. Of one container's mounts the deepest wins, as
+    in the container itself: with the code bound at ``/app`` and the data
+    volume at ``/app/data``, files under ``/app/data`` live on the volume."""
     target = os.path.normpath(path)
     if not os.path.exists("/.dockerenv"):
         return target, target
@@ -104,14 +106,15 @@ def find_data_mount(client: Any, path: str) -> tuple[str, str]:
         for m in c.get("Mounts") or []:
             if covers(m.get("Destination") or ""):
                 found.append((c["Id"], m))
-    if len(found) > 1:
+    if len({cid for cid, _ in found}) > 1:
         me = socket.gethostname()
-        mine = [
-            (cid, m)
-            for cid, m in found
-            if (client.api.inspect_container(cid).get("Config") or {}).get("Hostname") == me
-        ]
-        found = mine or found[:1]
+        hosts = {
+            cid: (client.api.inspect_container(cid).get("Config") or {}).get("Hostname")
+            for cid in dict.fromkeys(cid for cid, _ in found)
+        }
+        mine = [(cid, m) for cid, m in found if hosts[cid] == me]
+        found = mine or [(cid, m) for cid, m in found if cid == found[0][0]]
+    found.sort(key=lambda f: len(os.path.normpath(f[1].get("Destination") or "")), reverse=True)
     if not found:
         raise LookupError(
             f"{target} is not on a Docker volume; set AE3GIS_DATA_MOUNT to the volume "

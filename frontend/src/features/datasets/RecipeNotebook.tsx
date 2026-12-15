@@ -15,14 +15,13 @@ import { RecipeRecordings } from './RecipeRecordings';
 import { GroupsCard } from './cards/GroupsCard';
 import { ActivityCard } from './cards/ActivityCard';
 import { LabelsCard } from './cards/LabelsCard';
-import { DurationField } from './cards/OptionsPopover';
 import { useLinkChoices } from './useLinkChoices';
 import { useDeployedInterfaces } from '@/features/deployment/useDeployedInterfaces';
 
 const NO_SCENARIOS: Scenario[] = [];
 
-/** One dataset recipe: where to record, what happens, how it is labelled;
- *  its recordings below, Record at the foot. */
+/** One dataset recipe: what to capture, what happens (a timeline), how it is
+ *  labelled; its recordings below, Record at the foot. */
 export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: DatasetRecipe; unsaved: boolean; onSave: () => void }) {
   const { topology } = useAppShallow((s) => ({ topology: s.topology as TopologyData }));
   const st = () => useAppStore.getState();
@@ -48,11 +47,10 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
     }),
     [nodes, links, topology, deployed],
   );
-  const nodeOptions = useMemo(() => [...nodes.values()].map((n) => ({ value: n.id, label: n.ip ? `${n.name} · ${n.ip}` : n.name })), [nodes]);
   const views = useMemo(() => groupViews(recipe, ctx), [recipe, ctx]);
   const problems = recipeProblems(recipe, ctx, views);
   const scenarios = topology.scenarios ?? NO_SCENARIOS;
-  const has = (...where: string[]) => problems.some((p) => where.includes(p.where) && (p.where !== 'options' || p.text.startsWith('Add')));
+  const has = (...where: string[]) => problems.some((p) => where.includes(p.where));
 
   const remove = () => {
     const { id, name } = recipe;
@@ -81,7 +79,7 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => { const id = st().duplicateDatasetRecipe(recipe.id); if (id) st().openRecipe(id); }}><Copy /> Duplicate</DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="danger" onSelect={remove}><Trash2 /> Delete recipe</DropdownMenuItem>
+              <DropdownMenuItem variant="danger" onSelect={remove}><Trash2 /> Delete dataset</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -103,18 +101,14 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
       </header>
 
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5">
-        <GroupsCard recipe={recipe} views={views} ctx={ctx} links={links} edit={edit} problem={has('capture')} />
-        <ActivityCard recipe={recipe} ctx={ctx} nodeOptions={nodeOptions} scenarios={scenarios} edit={edit} problem={has('background', 'steps', 'options')} />
-        {!recipe.steps.length ? (
-          <div className="-mt-1 rounded-lg border border-dashed border-border px-3 py-2">
-            <DurationField recipe={recipe} edit={(change) => edit((r) => { change(r.options); })} />
-          </div>
-        ) : null}
-        <LabelsCard recipe={recipe} nodeOptions={nodeOptions} edit={edit} problem={has('labels')} />
+        {/* An empty card guides with its buttons; its border warns only once it has something wrong. */}
+        <GroupsCard recipe={recipe} views={views} ctx={ctx} links={links} edit={edit} problem={recipe.groups.length > 0 && has('capture')} />
+        <ActivityCard recipe={recipe} ctx={ctx} scenarios={scenarios} edit={edit} problem={recipe.activity.length > 0 && (has('activity') || problems.some((p) => p.where === 'options' && p.text.startsWith('Nothing ends')))} />
+        <LabelsCard recipe={recipe} ctx={ctx} edit={edit} problem={has('labels')} />
         <RecipeRecordings recipeId={recipe.id} />
       </div>
 
-      <RecordBar recipe={recipe} ctx={ctx} views={views} edit={edit} />
+      <RecordBar recipe={recipe} ctx={ctx} views={views} edit={edit} onSave={onSave} />
     </div>
   );
 }

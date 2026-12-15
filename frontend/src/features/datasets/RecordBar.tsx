@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Circle, CircleDot, Square, X } from 'lucide-react';
 import * as api from '@/api/client';
 import { useAppShallow } from '@/store/selectors';
 import { cn } from '@/lib/cn';
 import { startPolling } from '@/features/deployment/statusPolling';
-import { Button, Popover, PopoverContent, PopoverTrigger } from '@/ui';
-import { estimate, formatDuration, recipeProblems, type GroupView, type Recipe, type RecipeContext } from './model';
+import { deployTopology } from '@/features/deployment/actions';
+import { Button, Popover, PopoverContent, PopoverTrigger, toast } from '@/ui';
+import { activityTotal, formatDuration, recipeProblems, type GroupView, type Recipe, type RecipeContext } from './model';
 import { OptionsPopover } from './cards/OptionsPopover';
 import { openRecording, startRecording, stopRecording } from './actions';
 
@@ -14,9 +15,16 @@ const DRIVER_NAMES: Record<string, string> = { traffic: 'Traffic run', scenario:
 
 interface Check { ok: boolean; warn?: boolean; text: string; action?: React.ReactNode }
 
-/** The recipe's foot: what stands between it and a recording, and the Record button
- *  (Stop while one of this topology's recordings runs). */
-export function RecordBar({ recipe, ctx, views, edit }: { recipe: Recipe; ctx: RecipeContext; views: GroupView[]; edit: (change: (r: Recipe) => void) => void }) {
+/** The recipe's foot: what stands between it and a recording (with the button
+ *  that fixes it: Save, Deploy, Stop), and the Record button (Stop while one of
+ *  this topology's recordings runs). Says when a recording has ended. */
+export function RecordBar({ recipe, ctx, views, edit, onSave }: {
+  recipe: Recipe;
+  ctx: RecipeContext;
+  views: GroupView[];
+  edit: (change: (r: Recipe) => void) => void;
+  onSave?: () => void;
+}) {
   const { backendId, deployStatus, activity, terminals } = useAppShallow((s) => ({
     backendId: s.backendId,
     deployStatus: s.deployStatus,
@@ -27,12 +35,22 @@ export function RecordBar({ recipe, ctx, views, edit }: { recipe: Recipe; ctx: R
   const recording = activity.find((a) => a.kind === 'dataset_record');
   const drivers = activity.filter((a) => DRIVERS.includes(a.kind));
   const problems = recipeProblems(recipe, ctx, views);
-  const total = estimate(recipe).total + recipe.options.warmup_s + recipe.options.tail_s;
+  const total = activityTotal(recipe) + recipe.options.warmup_s + recipe.options.tail_s;
   const points = views.reduce((n, v) => n + v.points.length, 0);
 
+  const deployed = deployStatus === 'deployed';
+  const deploying = deployStatus === 'deploying';
   const checks: Check[] = [
-    { ok: !!backendId, text: backendId ? 'Topology saved' : 'Topology not saved' },
-    { ok: deployStatus === 'deployed', text: deployStatus === 'deployed' ? 'Lab deployed' : 'Lab not deployed' },
+    {
+      ok: !!backendId,
+      text: backendId ? 'Topology saved' : 'Topology not saved',
+      action: !backendId && onSave ? <Button size="xs" variant="outline" onClick={onSave}>Save</Button> : undefined,
+    },
+    {
+      ok: deployed,
+      text: deployed ? 'Lab deployed' : deploying ? 'Lab deploying…' : 'Lab not deployed',
+      action: backendId && !deployed && !deploying ? <Button size="xs" variant="outline" onClick={() => void deployTopology()}>Deploy</Button> : undefined,
+    },
     problems.length
       ? { ok: false, text: `${problems.length} issue${problems.length === 1 ? '' : 's'}: ${problems[0].text}` }
       : { ok: true, text: 'Recipe valid' },
@@ -51,6 +69,8 @@ export function RecordBar({ recipe, ctx, views, edit }: { recipe: Recipe; ctx: R
   if (terminals) checks.push({ ok: true, warn: true, text: `${terminals} open terminal${terminals === 1 ? '' : 's'} (traffic gets the default label)` });
   const blocking = checks.filter((c) => !c.ok);
   const ready = blocking.length === 0 && !recording;
+  const fix = blocking[0]?.action;
+  useRecordingEnded(recording ? { jobId: recording.job_id, label: recording.label } : null);
 
   const record = async () => {
     setBusy(true);
@@ -70,10 +90,10 @@ export function RecordBar({ recipe, ctx, views, edit }: { recipe: Recipe; ctx: R
           <Button size="xs" variant="danger-soft" onClick={() => void stopRecording(recording.job_id)}><Square /> Stop</Button>
         </div>
       ) : (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
           <Popover>
             <PopoverTrigger asChild>
-              <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/40">
+              <button type="button" className="flex min-w-0 flex-1 basis-44 items-center gap-1.5 rounded-md px-1 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/40">
                 {blocking.length ? <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden /> : <Check className="size-3.5 shrink-0 text-success" aria-hidden />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs text-fg">{blocking.length ? blocking[0].text : 'Ready to record'}</span>
@@ -99,12 +119,31 @@ export function RecordBar({ recipe, ctx, views, edit }: { recipe: Recipe; ctx: R
               ) : null}
             </PopoverContent>
           </Popover>
-          <OptionsPopover recipe={recipe} edit={(change) => edit((r) => { change(r.options); })} />
-          <Button size="sm" variant="primary" disabled={!ready || busy} loading={busy} onClick={() => void record()}>
-            {busy ? null : <Circle className="fill-current" />} Record
-          </Button>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {fix}
+            <OptionsPopover recipe={recipe} edit={(change) => edit((r) => { change(r.options); })} />
+            <Button size="sm" variant="primary" disabled={!ready || busy} loading={busy} onClick={() => void record()}>
+              {busy ? null : <Circle className="fill-current" />} Record
+            </Button>
+          </div>
         </div>
       )}
     </footer>
   );
+}
+
+/** A toast once the running recording ends (its dataset builds next), with a
+ *  way to open it. */
+function useRecordingEnded(running: { jobId: string; label: string | null } | null): void {
+  const last = useRef(running);
+  useEffect(() => {
+    const was = last.current;
+    last.current = running;
+    if (was && !running) {
+      toast.success('Recording finished', {
+        description: 'Its dataset is being built; open it to follow along and download it.',
+        action: { label: 'Open', onClick: () => openRecording(was.jobId, was.label || 'Dataset recording') },
+      });
+    }
+  }, [running?.jobId]); // eslint-disable-line react-hooks/exhaustive-deps
 }

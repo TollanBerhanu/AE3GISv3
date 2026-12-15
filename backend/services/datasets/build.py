@@ -125,7 +125,12 @@ def start_build(
             if any(overrides.get(k) is not None for k in keys):
                 raw = dict(recipe.get("source") or {})
                 raw.update({k: overrides[k] for k in keys if overrides.get(k) is not None})
-                labeling = labeling_of(raw, known=known)
+                labeling = labeling_of(
+                    raw,
+                    known=known,
+                    data=(topo.data if topo else {}) or {},
+                    groups=recipe.get("groups") or [],
+                )
             else:
                 labeling = recipe.get("labeling") or {"enabled": False}
         except RecipeError as exc:
@@ -214,6 +219,14 @@ def _spec(runner: JobRunner, job: Job, rec: Job, topo: Topology | None, out_dir:
                     "points": pts,
                 }
             )
+    if not groups and has_capture(rec):
+        packets = sum(int(p.get("packets") or 0) for p in files.values())
+        raise RuntimeError(
+            f"The recording captured {packets:,} packets, but none of its pcap files are "
+            f"in {rec_dir}: the capture helper wrote them somewhere else. Check that the "
+            "backend's data directory is on a Docker volume or host directory the helper "
+            "can mount (AE3GIS_DATA_MOUNT), then record again."
+        )
     caveats = []
     if rec.status != "succeeded":
         caveats.append(

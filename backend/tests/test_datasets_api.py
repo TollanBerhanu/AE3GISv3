@@ -287,6 +287,24 @@ POLL_ONLY = {
 }
 
 
+def test_a_build_without_the_captured_files_fails_and_says_why(
+    client, topology, wait_jobs, fake_engine, app
+):
+    _deploy(client, wait_jobs, topology)
+    fake_engine.exec_results["scan"] = (0, "")
+    rec = _record(client, topology).json()
+    wait_jobs()
+    # The helper wrote its chunks where the backend does not read (a wrong mount).
+    for f in (app.state.artifacts.dir(rec["id"]) / "pcaps").rglob("*.pcap"):
+        f.unlink()
+    r = client.post(f"{V1}/datasets/recordings/{rec['id']}/builds", json={})
+    assert r.status_code == 202, r.text
+    wait_jobs()
+    b = client.get(f"{V1}/datasets/builds/{r.json()['id']}").json()
+    assert b["status"] == "failed"
+    assert "packets, but none of its pcap files are" in b["job"]["error"]
+
+
 def test_stop_keeps_what_was_recorded_and_still_builds(client, topology, wait_jobs, fake_engine):
     _deploy(client, wait_jobs, topology)
     rec = _record(client, topology, _recipe(**POLL_ONLY)).json()
@@ -473,6 +491,21 @@ def test_a_nearly_full_disk_stops_the_recording(client, topology, wait_jobs, fak
     assert again.status_code == 409 and again.json()["code"] == "low_disk"
 
 
+def test_little_free_disk_warns_instead_of_refusing(client, topology, wait_jobs, app):
+    _deploy(client, wait_jobs, topology)
+    app.state.settings.dataset_warn_free_bytes = 10**18
+    app.state.settings.dataset_max_bytes = 10**18
+    short = {**POLL_ONLY, "options": {"warmup_s": 0, "tail_s": 0, "duration_s": 1}}
+    res = _record(client, topology, _recipe(**short))
+    assert res.status_code == 202
+    warnings = res.json()["warnings"]
+    assert len(warnings) == 2 and "of disk is free on the server" in warnings[0]
+    assert "byte budget" in warnings[1]
+    wait_jobs()
+    out = client.get(f"{V1}/datasets/recordings/{res.json()['id']}").json()
+    assert out["status"] == "succeeded" and out["warnings"] == warnings
+
+
 def test_filters_are_checked_before_recording(client, topology):
     url = f"{V1}/topologies/{topology['id']}/datasets/filters/check"
     recipe = _recipe(
@@ -494,7 +527,8 @@ def test_filters_are_checked_before_recording(client, topology):
     r = client.post(url, json={"recipe": recipe, "group": "a", "display": "modbus"})
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["compiled"] == "(tcp) and (net 10.0.2.0/24) and (port 502)"  # parts ANDed
+    # Protocols and ports are one list; peers ANDed to it.
+    assert out["compiled"] == "(tcp or port 502) and (net 10.0.2.0/24)"
     assert out["direction"] == "out" and out["error"] == ""
     assert out["bpf"]["ok"] is True and "display" in out
     bad = client.post(url, json={"bpf": "tcp port"}).json()["bpf"]

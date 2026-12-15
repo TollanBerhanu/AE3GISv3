@@ -13,7 +13,7 @@ import { NodeActions } from './NodeActions';
 import { BusyDots, MarkedCount } from './BusyDots';
 
 export const SiteNode = memo(function SiteNode({ id, data, selected, dragging }: NodeProps<SiteNodeType>) {
-  const { site, subnetCount, containerCount, busy, marked } = data;
+  const { site, subnetCount, containerCount, busy, marked, dimmed } = data;
   const zoom = useZoomLevel();
   const a = useCanvasActions();
   const compact = zoom !== 'full';
@@ -21,7 +21,7 @@ export const SiteNode = memo(function SiteNode({ id, data, selected, dragging }:
   return (
     <div
       className={nodeCardClass(selected, cn('flex-col overflow-hidden', dragging && 'shadow-lg'))}
-      style={{ width: NODE_SIZE.site.width, height: NODE_SIZE.site.height }}
+      style={{ width: NODE_SIZE.site.width, height: NODE_SIZE.site.height, opacity: dimmed ? 0.4 : undefined }}
       data-testid={`node-${id}`}
     >
       <NodeActions id={id} visible={!!selected && !dragging} drill expandable expanded={false} />

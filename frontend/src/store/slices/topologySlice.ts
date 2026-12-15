@@ -676,6 +676,8 @@ export const createTopologySlice: SliceCreator<TopologySlice> = (set, get) => ({
     copy.id = generateId('dataset');
     copy.name = `${source.name} (copy)`;
     copy.capture = (copy.capture ?? []).map((c) => ({ ...c, id: generateId('pt') }));
+    // Groups keep their ids: the activity names them.
+    copy.activity = (copy.activity ?? []).map((a) => ({ ...a, id: generateId('act') }));
     copy.background = (copy.background ?? []).map((b) => ({ ...b, id: generateId('bg') }));
     copy.steps = (copy.steps ?? []).map((st) => ({ ...st, id: generateId('step') }));
     copy.rules = (copy.rules ?? []).map((r) => ({ ...r, id: generateId('rule') }));

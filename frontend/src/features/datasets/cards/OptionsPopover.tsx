@@ -1,39 +1,26 @@
 import { Settings2 } from 'lucide-react';
 import { Button, Checkbox, Popover, PopoverContent, PopoverTrigger } from '@/ui';
 import type { Options, Recipe } from '../model';
+import { FieldLabel } from '../parts';
 import { NumberBox } from './NumberBox';
 
-function Check({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint: string }) {
-  return (
-    <label className="flex cursor-default items-start gap-2">
-      <Checkbox checked={checked} onCheckedChange={(v) => onChange(v === true)} className="mt-0.5" aria-label={label} />
-      <span className="min-w-0">
-        <span className="block text-xs text-fg">{label}</span>
-        <span className="block text-2xs text-fg-muted">{hint}</span>
-      </span>
-    </label>
-  );
-}
+const TIPS = {
+  warmup: 'Seconds captured before the first activity starts.',
+  tail: 'Seconds captured after the activity ends.',
+  files: 'Each capture point starts a new pcap file this often. Flows are split where two files meet.',
+  flows: 'Bidirectional flows with NFStream statistics, one row per flow.',
+  windows: 'Packet and byte counts per capture point and time window.',
+  counts: 'Per device and time window: connections, peers, ports.',
+  window: 'The length of a time window for the window and count features.',
+  idle: 'A flow with no packet for this long ends.',
+  splt: 'NFStream’s early-flow features: the size, direction and gap of each of a flow’s first packets (0: off).',
+};
 
-/** How long to record for, when there are no steps (it then must be set). */
-export function DurationField({ recipe, edit }: { recipe: Recipe; edit: (change: (o: Options) => void) => void }) {
-  const set = recipe.options.duration_s != null && recipe.options.duration_s > 0;
+function Check({ checked, onChange, label, tip }: { checked: boolean; onChange: (v: boolean) => void; label: string; tip: string }) {
   return (
-    <label className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-      <Checkbox
-        checked={set}
-        onCheckedChange={(v) => edit((o) => { o.duration_s = v === true ? o.duration_s || 300 : null; })}
-        aria-label="Fixed duration"
-      />
-      <span>Duration</span>
-      {set ? (
-        <>
-          <NumberBox value={Math.round((recipe.options.duration_s ?? 300) / 6) / 10} onChange={(v) => edit((o) => { o.duration_s = Math.max(Math.round(v * 60), 1); })} label="Minutes" step={0.5} min={0.1} width="w-14" />
-          <span>min</span>
-        </>
-      ) : (
-        <span>until the steps finish</span>
-      )}
+    <label className="flex cursor-default items-center gap-2 text-xs text-fg">
+      <Checkbox checked={checked} onCheckedChange={(v) => onChange(v === true)} aria-label={label} />
+      <FieldLabel tip={tip} className="text-xs text-fg">{label}</FieldLabel>
     </label>
   );
 }
@@ -46,20 +33,20 @@ export function OptionsPopover({ recipe, edit }: { recipe: Recipe; edit: (change
       <PopoverTrigger asChild>
         <Button size="xs" variant="ghost"><Settings2 /> Options</Button>
       </PopoverTrigger>
-      <PopoverContent className="w-80 space-y-3 p-3" align="start" side="top">
+      <PopoverContent className="w-72 space-y-3 p-3" align="start" side="top">
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-fg">Recording</p>
-          <DurationField recipe={recipe} edit={edit} />
           <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-            <span>Warm-up</span>
-            <NumberBox value={o.warmup_s} onChange={(v) => edit((x) => { x.warmup_s = v; })} label="Warm-up seconds" step={1} />
-            <span>s · Tail</span>
-            <NumberBox value={o.tail_s} onChange={(v) => edit((x) => { x.tail_s = v; })} label="Tail seconds" step={1} />
+            <FieldLabel tip={TIPS.warmup}>Warm-up</FieldLabel>
+            <NumberBox value={o.warmup_s} onChange={(v) => edit((x) => { x.warmup_s = v; })} label="Warm-up seconds" step={1} max={120} />
+            <span>s</span>
+            <FieldLabel tip={TIPS.tail} className="ml-2">Tail</FieldLabel>
+            <NumberBox value={o.tail_s} onChange={(v) => edit((x) => { x.tail_s = v; })} label="Tail seconds" step={1} max={120} />
             <span>s</span>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted" title="Each capture point starts a new pcap file this often; flows are cut where files meet">
-            <span>New file every</span>
-            <NumberBox value={o.chunk_minutes} onChange={(v) => edit((x) => { x.chunk_minutes = Math.min(Math.max(v, 0.5), 1440); })} label="File length (minutes)" step={5} min={0.5} width="w-14" />
+          <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
+            <FieldLabel tip={TIPS.files}>New file every</FieldLabel>
+            <NumberBox value={o.chunk_minutes} onChange={(v) => edit((x) => { x.chunk_minutes = v; })} label="File length (minutes)" step={5} min={0.5} max={1440} width="w-14" />
             <span>min</span>
           </div>
         </div>
@@ -77,25 +64,26 @@ export function OutputFields({ options: o, edit }: { options: Options; edit: (ch
   const format = (f: 'csv' | 'parquet', on: boolean) => edit((x) => { x.formats = on ? [...new Set([...x.formats, f])] : x.formats.filter((y) => y !== f); });
   return (
     <div className="space-y-2">
-      <Check checked={o.flows} onChange={(v) => edit((x) => { x.flows = v; })} label="Flows" hint="Bidirectional flows with NFStream statistics" />
-      <Check checked={o.windows} onChange={(v) => edit((x) => { x.windows = v; })} label="Window features" hint="Per capture point and time window" />
-      <Check checked={o.counts} onChange={(v) => edit((x) => { x.counts = v; })} label="Count features" hint="Per device and time window" />
+      <Check checked={o.flows} onChange={(v) => edit((x) => { x.flows = v; })} label="Flows" tip={TIPS.flows} />
+      <Check checked={o.windows} onChange={(v) => edit((x) => { x.windows = v; })} label="Window features" tip={TIPS.windows} />
+      <Check checked={o.counts} onChange={(v) => edit((x) => { x.counts = v; })} label="Count features" tip={TIPS.counts} />
       <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-        <span>Window</span>
-        <NumberBox value={o.window_s} onChange={(v) => edit((x) => { x.window_s = Math.max(v, 0.1); })} label="Window seconds" min={0.1} step={0.5} />
-        <span>s · Format</span>
+        <FieldLabel tip={TIPS.window}>Window</FieldLabel>
+        <NumberBox value={o.window_s} onChange={(v) => edit((x) => { x.window_s = v; })} label="Window seconds" min={0.1} step={0.5} />
+        <span>s</span>
+        <span className="ml-2">Format</span>
         <label className="flex items-center gap-1"><Checkbox checked={o.formats.includes('csv')} onCheckedChange={(v) => format('csv', v === true)} aria-label="CSV" /> CSV</label>
         <label className="flex items-center gap-1"><Checkbox checked={o.formats.includes('parquet')} onCheckedChange={(v) => format('parquet', v === true)} aria-label="Parquet" /> Parquet</label>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
-        <span>Flow idle timeout</span>
-        <NumberBox value={o.idle_timeout_s} onChange={(v) => edit((x) => { x.idle_timeout_s = Math.max(Math.round(v), 1); })} label="Flow idle timeout" step={10} min={1} width="w-14" />
+        <FieldLabel tip={TIPS.idle}>Flow idle timeout</FieldLabel>
+        <NumberBox value={o.idle_timeout_s} onChange={(v) => edit((x) => { x.idle_timeout_s = Math.round(v); })} label="Flow idle timeout" step={10} min={1} max={3600} width="w-14" />
         <span>s</span>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted" title="NFStream's early-flow features: size, direction and gap of each of a flow's first packets">
-        <span>First-packet features</span>
-        <NumberBox value={o.splt} onChange={(v) => edit((x) => { x.splt = Math.min(Math.round(v), 32); })} label="First packets" step={1} min={0} />
-        <span>packets (0 = off)</span>
+      <div className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-muted">
+        <FieldLabel tip={TIPS.splt}>First-packet features</FieldLabel>
+        <NumberBox value={o.splt} onChange={(v) => edit((x) => { x.splt = Math.round(v); })} label="First packets" step={1} min={0} max={32} />
+        <span>packets</span>
       </div>
     </div>
   );

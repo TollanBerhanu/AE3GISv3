@@ -1,0 +1,557 @@
+{
+  "name": "Dataset Demo: Simple web attack",
+  "description": "Two subnets: an Office LAN with two clients and an insider attacker, and a Servers LAN with two web servers. A small lab for showing dataset recording. Includes the dataset \"Web traffic and an attack\" (Datasets panel): three overlapping capture groups (Clients, Servers, the benign network without the attacker), a short timeline of browsing, a scan and a flood, and labeling rules; about a minute to record.",
+  "topology": {
+    "name": "Dataset Demo: Simple web attack",
+    "description": "Two subnets: an Office LAN with two clients and an insider attacker, and a Servers LAN with two web servers. A small lab for showing dataset recording.",
+    "sites": [
+      {
+        "id": "site-lab",
+        "name": "Lab",
+        "location": "",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "subnets": [
+          {
+            "id": "office",
+            "name": "Office",
+            "cidr": "10.0.1.0/24",
+            "gateway": "10.0.1.1",
+            "containers": [
+              {
+                "id": "r-office",
+                "name": "Office Router",
+                "type": "router",
+                "ip": "10.0.1.1"
+              },
+              {
+                "id": "sw-office",
+                "name": "Office Switch",
+                "type": "switch",
+                "ip": "10.0.1.2"
+              },
+              {
+                "id": "client-1",
+                "name": "client-1",
+                "type": "workstation",
+                "ip": "10.0.1.10",
+                "image": "tollan/benign-client:latest"
+              },
+              {
+                "id": "client-2",
+                "name": "client-2",
+                "type": "workstation",
+                "ip": "10.0.1.11",
+                "image": "tollan/benign-client:latest"
+              },
+              {
+                "id": "attacker",
+                "name": "attacker",
+                "type": "attacker",
+                "ip": "10.0.1.66",
+                "image": "tollan/malicious-client:latest"
+              }
+            ],
+            "connections": [
+              {
+                "id": "c-sw-office-r-office",
+                "from": "sw-office",
+                "to": "r-office"
+              },
+              {
+                "id": "c-sw-office-client-1",
+                "from": "sw-office",
+                "to": "client-1"
+              },
+              {
+                "id": "c-sw-office-client-2",
+                "from": "sw-office",
+                "to": "client-2"
+              },
+              {
+                "id": "c-sw-office-attacker",
+                "from": "sw-office",
+                "to": "attacker"
+              }
+            ],
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          },
+          {
+            "id": "servers",
+            "name": "Servers",
+            "cidr": "10.0.2.0/24",
+            "gateway": "10.0.2.1",
+            "containers": [
+              {
+                "id": "r-servers",
+                "name": "Servers Router",
+                "type": "router",
+                "ip": "10.0.2.1"
+              },
+              {
+                "id": "sw-servers",
+                "name": "Servers Switch",
+                "type": "switch",
+                "ip": "10.0.2.2"
+              },
+              {
+                "id": "web",
+                "name": "web",
+                "type": "web-server",
+                "ip": "10.0.2.20",
+                "image": "tollan/apache-server:latest"
+              },
+              {
+                "id": "intranet",
+                "name": "intranet",
+                "type": "web-server",
+                "ip": "10.0.2.21",
+                "image": "ae3gis.local/nginx"
+              }
+            ],
+            "connections": [
+              {
+                "id": "c-sw-servers-r-servers",
+                "from": "sw-servers",
+                "to": "r-servers"
+              },
+              {
+                "id": "c-sw-servers-web",
+                "from": "sw-servers",
+                "to": "web"
+              },
+              {
+                "id": "c-sw-servers-intranet",
+                "from": "sw-servers",
+                "to": "intranet"
+              }
+            ],
+            "position": {
+              "x": 420,
+              "y": 0
+            }
+          }
+        ],
+        "subnetConnections": [
+          {
+            "id": "c-office-servers",
+            "from": "office",
+            "to": "servers"
+          }
+        ]
+      }
+    ],
+    "siteConnections": [],
+    "datasets": [
+      {
+        "id": "dataset-simple",
+        "name": "Web traffic and an attack",
+        "notes": "Both clients browse the two web servers the whole time (benign) and ping the gateway and web without a label, so the labeling rules name that traffic (infrastructure, benign). After 20 s the attacker, an insider on the Office LAN, scans the servers (recon), then SYN-floods the web server for 20 s (dos).",
+        "groups": [
+          {
+            "id": "grp-clients",
+            "name": "Clients",
+            "color": "",
+            "members": {
+              "nodes": [
+                "client-1",
+                "client-2"
+              ],
+              "links": [],
+              "subnets": [],
+              "sites": [],
+              "types": [],
+              "purdue_levels": [],
+              "only_types": [],
+              "exclude": []
+            },
+            "listen": "devices",
+            "filter": {
+              "mode": "all",
+              "protocols": [],
+              "peers": [],
+              "ports": [],
+              "direction": "both",
+              "raw": ""
+            },
+            "display_filter": "",
+            "headers_only": false
+          },
+          {
+            "id": "grp-servers",
+            "name": "Servers",
+            "color": "",
+            "members": {
+              "nodes": [],
+              "links": [],
+              "subnets": [
+                "servers"
+              ],
+              "sites": [],
+              "types": [],
+              "purdue_levels": [],
+              "only_types": [],
+              "exclude": []
+            },
+            "listen": "devices",
+            "filter": {
+              "mode": "all",
+              "protocols": [],
+              "peers": [],
+              "ports": [],
+              "direction": "both",
+              "raw": ""
+            },
+            "display_filter": "",
+            "headers_only": false
+          },
+          {
+            "id": "grp-benign",
+            "name": "Benign network",
+            "color": "",
+            "members": {
+              "nodes": [],
+              "links": [],
+              "subnets": [
+                "office",
+                "servers"
+              ],
+              "sites": [],
+              "types": [],
+              "purdue_levels": [],
+              "only_types": [],
+              "exclude": [
+                "attacker"
+              ]
+            },
+            "listen": "devices",
+            "filter": {
+              "mode": "all",
+              "protocols": [],
+              "peers": [],
+              "ports": [],
+              "direction": "both",
+              "raw": ""
+            },
+            "display_filter": "",
+            "headers_only": false
+          }
+        ],
+        "capture": [],
+        "background": [],
+        "steps": [],
+        "activity": [
+          {
+            "id": "browse",
+            "kind": "command",
+            "on": {
+              "nodes": [],
+              "groups": [
+                "grp-clients"
+              ],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [],
+              "groups": [
+                "grp-servers"
+              ],
+              "subnets": []
+            },
+            "command": "curl -s -o /dev/null http://{to}/",
+            "repeat_s": 1.0,
+            "start": "after",
+            "stop": "end",
+            "seconds": null,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "benign",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          },
+          {
+            "id": "pings",
+            "kind": "command",
+            "on": {
+              "nodes": [],
+              "groups": [
+                "grp-clients"
+              ],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [
+                "r-office",
+                "web"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "command": "ping -c 2 {to}",
+            "repeat_s": 5.0,
+            "start": "with",
+            "stop": "end",
+            "seconds": null,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          },
+          {
+            "id": "baseline",
+            "kind": "wait",
+            "on": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "command": "",
+            "repeat_s": null,
+            "start": "after",
+            "stop": "exit",
+            "seconds": 20.0,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          },
+          {
+            "id": "scan",
+            "kind": "command",
+            "on": {
+              "nodes": [
+                "attacker"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [],
+              "groups": [],
+              "subnets": [
+                "servers"
+              ]
+            },
+            "command": "nmap -T4 -F {to}",
+            "repeat_s": null,
+            "start": "after",
+            "stop": "exit",
+            "seconds": null,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "recon",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          },
+          {
+            "id": "flood",
+            "kind": "command",
+            "on": {
+              "nodes": [
+                "attacker"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [
+                "web"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "command": "nping --tcp -p 80 --flags syn --rate 500 -c 100000 {to}",
+            "repeat_s": null,
+            "start": "after",
+            "stop": "after",
+            "seconds": 20.0,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "dos",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          },
+          {
+            "id": "cooldown",
+            "kind": "wait",
+            "on": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "command": "",
+            "repeat_s": null,
+            "start": "after",
+            "stop": "exit",
+            "seconds": 10.0,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          }
+        ],
+        "labels": [
+          {
+            "name": "dos",
+            "color": ""
+          },
+          {
+            "name": "recon",
+            "color": ""
+          },
+          {
+            "name": "infrastructure",
+            "color": ""
+          },
+          {
+            "name": "benign",
+            "color": ""
+          }
+        ],
+        "default_label": "background",
+        "rules": [
+          {
+            "id": "rule-routers",
+            "a": {
+              "nodes": [
+                "r-office",
+                "r-servers"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "b": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "protocol": "any",
+            "port": null,
+            "label": "infrastructure"
+          },
+          {
+            "id": "rule-ospf",
+            "a": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "b": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "protocol": "ospf",
+            "port": null,
+            "label": "infrastructure"
+          },
+          {
+            "id": "rule-igmp",
+            "a": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "b": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "protocol": "igmp",
+            "port": null,
+            "label": "infrastructure"
+          },
+          {
+            "id": "rule-icmp6",
+            "a": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "b": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "protocol": "icmp6",
+            "port": null,
+            "label": "infrastructure"
+          },
+          {
+            "id": "rule-benign",
+            "a": {
+              "nodes": [],
+              "groups": [
+                "grp-benign"
+              ],
+              "subnets": []
+            },
+            "b": {
+              "nodes": [],
+              "groups": [
+                "grp-benign"
+              ],
+              "subnets": []
+            },
+            "protocol": "any",
+            "port": null,
+            "label": "benign"
+          }
+        ],
+        "labeled": true,
+        "options": {
+          "warmup_s": 3.0,
+          "tail_s": 3.0,
+          "duration_s": null,
+          "window_s": 1.0,
+          "flows": true,
+          "windows": true,
+          "counts": true,
+          "formats": [
+            "csv",
+            "parquet"
+          ],
+          "idle_timeout_s": 120,
+          "splt": 0,
+          "chunk_minutes": 30.0
+        }
+      }
+    ]
+  }
+}

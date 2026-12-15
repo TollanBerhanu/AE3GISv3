@@ -13,8 +13,9 @@ part of the dataset (its own folder of pcaps and tables):
   what its host sends and receives); ``edge`` only the links where the group
   meets the rest of the network (one end a member, the other not): what goes
   in and out, never twice.
-- **filter**: what tcpdump keeps (a BPF capture filter, compiled here from
-  protocol keys, peers, ports and raw text) and in which direction; peers are
+- **filter**: what tcpdump keeps (a BPF capture filter, compiled here: only,
+  or all but, any of the protocol keys and ports; to or from the peers; raw
+  text ANDed) and in which direction; peers are
   resolved to addresses when the recording starts, so a redeploy never leaves
   them stale. A Wireshark display filter (``display_filter``) is applied
   later, by the build.
@@ -295,6 +296,21 @@ def subnet_cidrs(data: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+def _ports(values: list[Any], group_name: str) -> list[str]:
+    """``["502", "8000-8100"]`` → ``["port 502", "portrange 8000-8100"]``
+    (either end: tcpdump's ``port``)."""
+    out = []
+    for raw in values:
+        m = _PORT.match(str(raw).strip())
+        if not m:
+            raise GroupError(f"{group_name}: {raw!r} is not a port or range", "bad_port")
+        lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
+        if not (0 <= lo <= 65535 and 0 <= hi <= 65535) or lo > hi:
+            raise GroupError(f"{group_name}: {raw!r} is not a port or range", "bad_port")
+        out.append(f"port {lo}" if lo == hi else f"portrange {lo}-{hi}")
+    return out
+
+
 def compile_filter(
     flt: dict[str, Any],
     *,
@@ -303,13 +319,18 @@ def compile_filter(
     data: dict[str, Any],
     group_name: str = "A group",
 ) -> tuple[str, str | None]:
-    """``(bpf, direction)``: the tcpdump filter and ``in``/``out``/None."""
+    """``(bpf, direction)``: the tcpdump filter and ``in``/``out``/None.
+    ``protocols`` and ``ports`` form one list (``only``: any of them;
+    ``except``: none of them; ``all``: ignored); peers and ``raw`` are ANDed."""
     parts: list[str] = []
-    keys = [k for k in flt.get("protocols") or [] if k in PROTOCOLS]
     mode = flt.get("mode") or "all"
-    if keys and mode in ("only", "except"):
-        joined = " or ".join(PROTOCOLS[k] for k in dict.fromkeys(keys))
-        parts.append(joined if mode == "only" else f"not ({joined})")
+    if mode in ("only", "except"):
+        # Protocols and ports are one list: keep (or drop) any of them.
+        terms = [PROTOCOLS[k] for k in dict.fromkeys(flt.get("protocols") or []) if k in PROTOCOLS]
+        terms += _ports(flt.get("ports") or [], group_name)
+        if terms:
+            joined = " or ".join(dict.fromkeys(terms))
+            parts.append(joined if mode == "only" else f"not ({joined})")
     peers = flt.get("peers") or []
     if peers:
         ips: set[str] = set()
@@ -337,17 +358,6 @@ def compile_filter(
                 "empty_peers",
             )
         parts.append(" or ".join(terms))
-    ports = []
-    for raw in flt.get("ports") or []:
-        m = _PORT.match(str(raw).strip())
-        if not m:
-            raise GroupError(f"{group_name}: {raw!r} is not a port or range", "bad_port")
-        lo, hi = int(m.group(1)), int(m.group(2) or m.group(1))
-        if not (0 <= lo <= 65535 and 0 <= hi <= 65535) or lo > hi:
-            raise GroupError(f"{group_name}: {raw!r} is not a port or range", "bad_port")
-        ports.append(f"port {lo}" if lo == hi else f"portrange {lo}-{hi}")
-    if ports:
-        parts.append(" or ".join(dict.fromkeys(ports)))
     raw = str(flt.get("raw") or "").strip()
     if raw:
         parts.append(raw)

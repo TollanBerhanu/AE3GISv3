@@ -21,6 +21,7 @@ import { openMonitorPanel } from '@/features/monitor/actions';
 import { activityIndex, liveIndex, project, expandableIds, toStoredPosition, type CanvasEdge, type CanvasNode, type GroupNodeData } from './projection';
 import { nodeColors } from '@/features/tutorials/colors';
 import { complete as completeRecipe, groupMarks } from '@/features/datasets/model';
+import { useDeployedInterfaces } from '@/features/deployment/useDeployedInterfaces';
 import { groupColor } from '@/features/datasets/groups';
 import { addToGroup } from '@/features/datasets/actions';
 import { nodeTypes } from './nodes';
@@ -71,12 +72,14 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
 
   // The live lab view, while the Tutorials or Datasets panel is open: links
   // carrying traffic, and nodes with something running in the open tutorial's colours.
-  const { tutorialsOpen, datasetsOpen, activeTutorialId, activeRecipeId, activeGroupId, linkTraffic, nodeProcesses, busyTerminals } = useAppShallow((s) => ({
+  const { tutorialsOpen, datasetsOpen, activeTutorialId, activeRecipeId, activeGroupId, previewGroupId, groupFocus, linkTraffic, nodeProcesses, busyTerminals } = useAppShallow((s) => ({
     tutorialsOpen: s.tutorialsOpen,
     datasetsOpen: s.datasetsOpen,
     activeTutorialId: s.activeTutorialId,
     activeRecipeId: s.activeRecipeId,
     activeGroupId: s.activeGroupId,
+    previewGroupId: s.previewGroupId,
+    groupFocus: s.groupFocus,
     linkTraffic: s.linkTraffic,
     nodeProcesses: s.nodeProcesses,
     busyTerminals: s.busyTerminals,
@@ -96,16 +99,21 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
     const r = completeRecipe(stored);
     return r.groups.map((g) => ({ id: g.id, name: g.name, color: groupColor(r.groups, g.id) }));
   }, [datasetsOpen, activeRecipeId, topology.datasets, readOnly]);
-  // The dataset group being edited: its members wear its colour.
-  const marks = useMemo(
-    () => (datasetsOpen && activeRecipeId && activeGroupId ? groupMarks(topology, activeRecipeId, activeGroupId) : undefined),
-    [datasetsOpen, activeRecipeId, activeGroupId, topology],
+  // The dataset group being edited (else the one the pointer rests on in the
+  // list): its members wear its colour, its capture links too, the rest fades.
+  const deployedInterfaces = useDeployedInterfaces();
+  const shownGroupId = activeGroupId ?? previewGroupId;
+  const groupMarked = useMemo(
+    () => (datasetsOpen && activeRecipeId && shownGroupId ? groupMarks(topology, activeRecipeId, shownGroupId, deployedInterfaces) : undefined),
+    [datasetsOpen, activeRecipeId, shownGroupId, topology, deployedInterfaces],
   );
+  const marks = groupMarked?.nodes;
+  const markLinks = groupMarked?.links;
 
   // ── Projection → local React Flow state (local keeps in-flight drags) ──
   const projection = useMemo(
-    () => project({ topology, scope, expanded, containerStatus, selection, activity, live, marks }),
-    [topology, scope, expanded, containerStatus, selection, activity, live, marks],
+    () => project({ topology, scope, expanded, containerStatus, selection, activity, live, marks, markLinks }),
+    [topology, scope, expanded, containerStatus, selection, activity, live, marks, markLinks],
   );
   const [nodes, setNodes] = useState<CanvasNode[]>(projection.nodes);
   const [edges, setEdges] = useState<CanvasEdge[]>(projection.edges);
@@ -183,6 +191,16 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
       void rf.fitView({ padding: 0.2, maxZoom: 1.25, duration: 0 });
     }
   }, [fitKey, nodesInitialized, rf]);
+
+  // ── "Show on canvas": fit the view to the open group's members (or the
+  // collapsed cards that hold them) ──
+  const fittedGroup = useRef(groupFocus);
+  useEffect(() => {
+    if (fittedGroup.current === groupFocus) return;
+    fittedGroup.current = groupFocus;
+    const ids = projection.nodes.filter((n) => (n.data.kind === 'device' && n.data.mark) || ((n.data.kind === 'subnet' || n.data.kind === 'site') && n.data.marked)).map((n) => ({ id: n.id }));
+    if (ids.length) void rf.fitView({ nodes: ids, padding: 0.3, maxZoom: 1.25, duration: 300 });
+  }, [groupFocus, projection, rf]);
 
   // ── Mutations ──
   const removeItems = useCallback((ids: string[], edgeIds: string[]) => {

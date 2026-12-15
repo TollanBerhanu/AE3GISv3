@@ -712,14 +712,15 @@ records and time-window features, each row carrying one of the recipe's own
 recipe's default label (`unlabeled`) for what nothing explains. A recipe is
 stored in `topology.datasets` exactly as the API's `DatasetRecipe`
 (`api/schemas.py`, snake_case, the frontend types generated from it): its
-**capture groups** (`groups`), what **runs the whole time** (`background`:
-repeat a command every N s, keep one running, or iperf3 traffic, on a device
-or on every member of a group), the **steps, in order** (a command on a
-device, or a wait), the ordered `labels` (priority), the `default_label`,
-`rules` for traffic nothing scripted, and `options`. The browser sends it
-inline; the agent records a stored one by id or name
-(`recording.stored_recipe`). An older recipe's `capture` points read as
-groups (`groups.from_capture`).
+**capture groups** (`groups`), one **timeline** of `activity` (commands,
+iperf3 traffic and waits, each on devices, capture groups or subnets), the
+ordered `labels` (priority), the `default_label`, `rules` for traffic no
+activity starts, and `options`. The browser sends it inline; the agent
+records a stored one by id or name (`recording.stored_recipe`). An older
+recipe's `capture` points read as groups (`groups.from_capture`), its
+`background` (everything from the start to the end) and `steps` (one after
+another) as a timeline (`recipe.activity_of`), its rules' node lists as rule
+sides.
 
 **Capture groups** (`domain/datasets/groups.py`, pure; the editor mirrors it
 in `features/datasets/groups.ts`). A group is captured on its own and is its
@@ -732,8 +733,9 @@ own folder of the dataset:
   domain once, at a member's end (a host before a router before a switch: a
   switch port carries what its host sends); `edge` only the links with a
   member on one end and not the other (what enters and leaves the group).
-- *filter*: protocol keys (only / all except), peers (devices, groups,
-  subnets, sites → `host`/`net`, adjacent addresses merged), ports, direction
+- *filter*: protocol keys and ports, one list (only any of them / all
+  except them; a port matches either end), peers (devices, groups,
+  subnets, sites → `host`/`net`, adjacent addresses merged), direction
   (tcpdump `-Q`, relative to the member's interface) and raw BPF, compiled to
   one tcpdump filter when the recording starts (`compile_filter`), so a
   redeploy never leaves addresses stale. A Wireshark *display filter* is
@@ -741,19 +743,24 @@ own folder of the dataset:
   `POST /topologies/{id}/datasets/filters/check` compiles a group's filter the
   same way and checks it (libpcap through `ctypes`; tshark on an empty pcap).
 
-`domain/datasets/recipe.expand` turns the recipe into the internal blocks the
-recording plays: background items start together at the beginning and run
-until the end (the first *after*, the rest *with*), steps follow one after
-another (*after*; a command until done, or for its `seconds`; a wait for its
-seconds). A recipe with no steps needs `options.duration_s` (`no_end`). A
-step's command that drives another host with `ssh`/`sshpass … ssh
-[user@]host` (resolved through the address book by IP or node name) also
-labels that host's traffic while it runs (`attribution.via`), and `also_from`
-names more devices by hand. A background item on a group becomes a `group`
-block: one command per member (`group_command`); `{to}` in it is an address of
-the `to_group`, each member cycling through its own seeded order of up to 32,
-and repeats start spread over their first interval. Traffic on a group is an
-iperf3 pattern from its members to the `to_group`'s.
+`domain/datasets/recipe.expand` turns the timeline into the internal blocks
+the recording plays. Each item names its devices as **targets**
+(`DatasetTargets`: devices, every member of capture groups, every *host* of
+subnets; `targets_resolver`), starts *after* the previous item or *with* it,
+and stops when it exits (`done`), *after* its `seconds` (`for`) or at the
+*end* (`until_end`); a repeating command (`repeat_s`: again N s after each
+run) and iperf3 never exit by themselves. When nothing ends by itself the
+recipe needs `options.duration_s` (`no_end`). A command on one device is a
+`command` block (a `loop` when it repeats); on several devices, or with
+`{to}`, a `group` block: one command per device (`group_command`). `{to}` is
+an address of the item's `to` targets: run once, the command runs once per
+target, in order; repeating, each device cycles through its own seeded order
+of up to 32, starts spread over the first interval. A traffic item is an
+iperf3 pattern from its devices to its targets. A command that drives
+another host with `ssh`/`sshpass … ssh [user@]host` (resolved through the
+address book by IP or node name) also labels that host's traffic while it
+runs (`attribution.via`), and `also` names more devices; `to` targets make
+the item's traffic toward them the declared tier.
 
 ```
 recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap + ledger ──► build job ──► bundle
@@ -768,8 +775,8 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   `capture` mode runs one tcpdump per point inside its node's network
   namespace (`nsenter`), writing a new pcap file every `chunk_minutes`
   (`-G`) straight onto the data volume, which the helper mounts writable at
-  the backend's own path (`engine.data_mount`: found from this container's
-  mounts, or `AE3GIS_DATA_MOUNT`). No packet passes through the backend: a
+  the backend's own path (`engine.data_mount`: the deepest of this container's mounts holding it,
+  or `AE3GIS_DATA_MOUNT`). No packet passes through the backend: a
   thousand points over days hold the memory of one. The helper reports each
   point's readiness and exit, and every 5 s its packets, kernel drops, bytes
   and files (SIGUSR1 to tcpdump, directory sizes); the live view shows totals
@@ -778,8 +785,10 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   **stages** (`domain/datasets/schedule.py`). The recording ends with its
   activity or `duration_s`, by hand, past `dataset_max_seconds` (48 h), past
   `dataset_max_bytes` (0: no budget), when the data volume's free space falls
-  under `dataset_min_free_bytes` (`limit:disk`; a recording needs twice that
-  to start), or when every point has stopped.
+  under `dataset_min_free_bytes` (1 GB, `limit:disk`: the server's disk never
+  fills; a recording starts with a warning under `dataset_warn_free_bytes`,
+  10 GB, shown in the panel and the agent's reply, and is refused only under
+  the floor itself), or when every point has stopped.
 - **Blocks** (`services/datasets/blocks.py`): command, loop, steps, traffic
   (iperf3 through its own netns driver), wait, and `group`. Commands run with
   `exec_stream`, marked `AE3GIS_BG=ds-<recording>-<block>`
@@ -788,7 +797,10 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   A group block starts one command per member with `engine.exec_detached` (no
   stream, no thread; started on a pool of `dataset_exec_parallel`), writes one
   start and one end per member to the ledger, and is cut by killing the marked
-  processes in every member (`kill_marked`, a few nodes at a time).
+  processes in every member (`kill_marked`, a few nodes at a time). One that
+  stops when it exits ends once no member still runs its marked command
+  (`marked.running_marked`, the same `/proc` scan counting, checked at growing
+  intervals up to 5 s; each member's end is when it was seen gone).
 - **The activity ledger** (`ledger.ndjson`, `domain/datasets/ledger.py`): each
   block's and each command's start and end (epoch seconds), and each iperf3
   connection with its ports (iperf3 names them in its `start` event). Pcap
@@ -1333,51 +1345,81 @@ opening it never remounts the page; ⌘J, the top bars and ⌘K toggle it.
 `features/datasets` (staff: `useCan('generateDatasets')`; More → Datasets… or
 ⌘K). It shares the right column with Tutorials (one at a time; the panel id
 stays `tutorials` so saved sizes survive) and opens the live lab view like
-them. A recipe is a name and notes, then three cards (`cards/`):
+them. A recipe (a "dataset" in the UI; each run of it is a "recording") is a
+name and notes, then numbered cards (`cards/`), the workflow in order: 1
+Capture groups, 2 Activity, 3 Labeling, and 4 Recordings once there are any
+(`RecipeRecordings`). Each card says in one line what it is for (`Card`
+`step` + `subtitle`), and an empty one says what to do with buttons that do
+it (`EmptyHint`): "Every device" (a group of every subnet) or a group from the
+canvas selection; Command, Traffic, Wait or a scenario phase.
+
+Field names are short; what a field does is in a tooltip on its name
+(`parts.tsx`: `FieldLabel`, `Field`), and settings few recipes need fold away
+under "More options" (`Disclosure`, which says how many inside are set).
+Devices, groups and subnets are picked the same way everywhere
+(`TargetPicker.tsx`: chips in a row with **+ Add**, which opens one search).
 
 - **Capture groups** (`cards/GroupsCard.tsx`): one line per group (colour,
-  name, devices · where it listens · filter, capture points) that expands in
-  place, one at a time. Open, it lists its members as chips (subnets, sites,
-  types, Purdue levels, devices, links), adds more from one search or from the
-  canvas selection ("Add selection"), narrows to types ("Only"), shows its
-  devices by subnet (× excludes one), and sets where it listens (Each device /
-  Group edge, with the point count), what it keeps (All / Only / All except
-  with protocol chips, "With" peers, ports, direction, a custom BPF), a display
-  filter and Full / Headers only. The filter as tcpdump will get it is shown
-  under it, compiled and checked by the backend (`filters/check`). The open
-  group is `activeGroupId` in the dataset slice: the canvas outlines its
-  members in its colour and counts them on collapsed subnet and site cards
-  (`project({marks})`), and the canvas menu offers "Add to capture group ▸"
-  (a group, or a new one) for a device, a card or a selection. Counts mirror
-  the backend (`groups.ts`: members, points over the deployed links, else the
+  name, devices · boundary · filter, "N points") that expands in place,
+  one at a time. Open: its members as chips with + Add (one search over
+  subnets, sites, types, Purdue levels, devices, links) and **Selection**
+  (the canvas selection) on the same row, its devices by subnet (× excludes
+  one), **Capture at** (Every device / Group boundary, with the point count)
+  and **Traffic** (All / Only / All except, then protocols and ports as chips
+  from one search: a typed number or range becomes a port). Under More
+  options: device types, peers, direction, packet data (Full / Headers
+  only), a capture filter (tcpdump), a display filter (Wireshark, applied at
+  build) and the filter as tcpdump will get it, compiled and checked by the
+  backend (`filters/check`). The open group is `activeGroupId` in the dataset
+  slice (else `previewGroupId`, the group the pointer rests on in the list):
+  the canvas rings its members in its colour, counts them on collapsed subnet
+  and site cards, draws the links it captures on in its colour and fades the
+  rest (`project({marks, markLinks})`); "Show on canvas" (`focusGroup`) fits
+  the view to them. The canvas menu offers "Add to capture group ▸" (a group,
+  or a new one) for a device, a card or a selection. Counts mirror the backend
+  (`groups.ts`: members, points over the deployed links, else the
   topology's).
-- **Activity**: "Background" rows (periodic command / long-running command /
-  iperf3 traffic, on a device or "Each of <group>"; a group's command may use
-  `{to}`, an address in a destination group; traffic may run between groups)
-  and numbered "Steps" (a command or a wait, or a scenario phase's commands
-  imported). A row is one line (device or group, `$ command`, label) until
-  opened. A strip above the steps shows them end to end in label
-  colours (`model.estimate`; an unfinished command is a 5 s guess). With no
-  steps, "Duration N min" shows under the card.
-- **Labels**: the ordered list (rename, move, remove; colour by place from
-  `--chart-N`, the default label muted), the default label, and rules
-  (Between [devices] And [devices], protocol and port behind a link, Label;
-  the "Infrastructure" preset).
+- **Activity** (`cards/ActivityCard.tsx`): one numbered timeline of commands,
+  iperf3 traffic and waits (+ Add, or a scenario phase's commands), drawn
+  above it in label colours (`model.activityBlocks` → `planBlocks`, mirroring
+  the backend's stages; an unfinished command is a 5 s guess; a bar is named
+  by `model.itemTitle`, "4. attacker · nmap", and clicking it opens that
+  item). A row reads in two lines: where, `$ command` and the label, then when
+  in words (`model.activityTimings`: "after #3 · every 2s · until the
+  recording ends", following the stages, so an item after ones that run until
+  the end reads "from the start") and the `{to}` targets. Opened, its fields
+  come in three groups (`FieldGroup`): What (Run on, Command, Targets, always
+  shown, with "Insert {to}" while the command lacks it), When (Repeat every
+  N s, Start: After / With previous, Stop: When it exits / After N s / At the
+  end; "When it exits" is off while it repeats) and Labeling (Label, and
+  under More options "Also label"). Traffic has From, To, protocol and rate.
+  The card ends with "Recording ends: With the activity / After N min".
+- **Labeling** (`cards/LabelsCard.tsx`): the labels in priority order as
+  coloured chips, with **Edit labels** (the ordered list: rename, move,
+  remove, add; colour by place from `--chart-N`, the default label muted);
+  then the rules, "for traffic no activity started" (Between [targets] and
+  [targets], protocol, port → label; + Rule offers a custom rule or the
+  Infrastructure preset), then "Everything else → <default label>". The
+  header's "Label traffic" switch turns labelling off.
 
 Every activity and rule picks its label in `LabelPicker` (a combobox that
 creates a label as you type). The footer lists what blocks recording (unsaved,
-undeployed, problems in the recipe, something else driving the lab), holds
-the Options popover (warm-up and tail, duration, how often a capture point
-starts a new file, tables, window size, formats, flow settings) and Record. Recipe edits are undoable topology edits
-(`editDatasetRecipe`, behind the agent's editor lock); the session slice holds
-the open tabs.
+undeployed, problems in the recipe, something else driving the lab) with the
+button that fixes the first (Save, Deploy, Stop), says with a toast when a
+running recording has ended (Open), holds the Options popover (warm-up and tail, how often a capture point starts a
+new file, tables, window size, formats, flow settings) and Record. Recipe
+edits are undoable topology edits (`editDatasetRecipe`, behind the agent's
+editor lock); the session slice holds the open tabs. An older recipe opens
+converted (`model.complete`: capture points → a group, background and steps
+→ the timeline, rules' node lists → rule sides).
 
 The recording runs in a dock tab (`RecordingView`, kind `dataset`): a live
 timeline with a playhead (`model.planBlocks` mirrors the backend's stages),
 a row per group (capture points, failed ones, packets, rate, kernel drops)
-and the server's free disk, each activity's state and output, then the build:
-its progress, and per group its label breakdowns in the recipe's colours, its
-files and its download; "Download all" and "Tables only" for the whole
+and the server's free disk, each activity's state and output. Once it has
+ended the dataset comes first, what happened beside it: the build's progress,
+then "Dataset ready · N flows" with the flows' labels, and per group its label
+breakdowns in the recipe's colours, its files and its download; "Download all" and "Tables only" for the whole
 dataset (plain links with `?token=`, streamed by the server, never a blob). A
 rebuild can turn labels off, take the labels and rules as recorded or as the
 recipe is now, change each group's display filter, and change the tables.

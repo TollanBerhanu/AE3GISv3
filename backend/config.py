@@ -111,10 +111,12 @@ class Settings(BaseSettings):
     # the free-disk floor below still applies).
     dataset_max_bytes: int = 0
     # A recording stops (keeping what it captured) when the data volume's free
-    # space falls below this, and does not start with less than twice it.
-    dataset_min_free_bytes: int = 10_000_000_000
+    # space falls below this floor, so the server's disk never fills; it starts
+    # with a warning when less than `dataset_warn_free_bytes` is free.
+    dataset_min_free_bytes: int = 1_000_000_000
+    dataset_warn_free_bytes: int = 10_000_000_000
     dataset_max_points: int = 4096  # interfaces captured, over all groups
-    dataset_max_blocks: int = 64
+    dataset_max_blocks: int = 200
     dataset_max_active: int = 2  # recordings running at once on this host
     # tcpdump's kernel buffer per capture point (KiB): small, there may be thousands.
     dataset_capture_buffer_kib: int = 512

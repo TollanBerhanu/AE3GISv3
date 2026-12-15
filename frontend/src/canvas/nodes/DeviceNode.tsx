@@ -22,7 +22,7 @@ const STATUS_CLASS = {
 } as const;
 
 export const DeviceNode = memo(function DeviceNode({ id, data, selected, dragging }: NodeProps<DeviceNodeType>) {
-  const { container, status, isGateway, captureJobId, traffic, legs, guest, busy, mark } = data;
+  const { container, status, isGateway, captureJobId, traffic, legs, guest, busy, mark, dimmed } = data;
   // colorFor/labelFor read the catalog's lookup maps: re-render when it changes
   // (a registry sync can add the type a placed node uses).
   useAppStore((s) => s.catalog);
@@ -43,8 +43,10 @@ export const DeviceNode = memo(function DeviceNode({ id, data, selected, draggin
         // Something runs here: a steady ring in the node's tutorial colour
         // (selection keeps its own ring).
         ...(busy && !selected ? { borderColor: busy.color, boxShadow: `0 0 0 2px color-mix(in srgb, ${busy.color} 30%, transparent)` } : null),
-        // A member of the dataset group being edited: an outline in its colour.
-        ...(mark ? { outline: `2px solid ${mark.color}`, outlineOffset: 3 } : null),
+        // A member of the dataset group being edited: its colour around the
+        // card (the rest of the canvas fades meanwhile).
+        ...(mark ? { borderColor: mark.color, outline: `2px solid ${mark.color}`, outlineOffset: 2 } : null),
+        ...(dimmed ? { opacity: 0.35 } : null),
       }}
       data-testid={`node-${id}`}
       data-node-type={container.type}

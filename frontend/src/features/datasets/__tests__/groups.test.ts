@@ -4,7 +4,7 @@ import { CATALOG } from '@/test/catalogFixture';
 import type { TopologyData } from '@/types/topology';
 import {
   addSelection, completeGroup, devicesOf, emptyMembers, filterSummary, fromCapture, groupMembers, groupPoints, linksOf, namesOf, newGroup,
-  type Group, type Link,
+  parsePort, targetDevices, type Group, type Link,
 } from '../groups';
 import { complete, groupMarks } from '../model';
 
@@ -131,7 +131,7 @@ describe('reading and storing groups', () => {
     const groups = [{ ...newGroup('Servers'), id: 'srv' }];
     const names = namesOf(topology, groups);
     expect(filterSummary({ mode: 'only', protocols: ['tcp', 'modbus'], peers: [{ kind: 'group', id: 'srv' }, { kind: 'subnet', id: 'office' }, { kind: 'node', id: 'h1' }], ports: ['502'], direction: 'in', raw: 'x' }, names)).toBe(
-      'TCP, Modbus only · with Servers, Office +1 · port 502 · inbound · custom',
+      'TCP, Modbus, port 502 only · with Servers, Office +1 · inbound · custom',
     );
     expect(filterSummary({ mode: 'all', protocols: ['tcp'], peers: [], ports: [], direction: 'both', raw: '' }, names)).toBe('');
   });
@@ -140,8 +140,32 @@ describe('reading and storing groups', () => {
     const g = { ...newGroup('Office', { subnets: ['office'], only_types: ['workstation'] }), id: 'o' };
     const withRecipe = { ...topology, datasets: [{ ...complete({ id: 'r', name: 'R' }), groups: [g] }] } as TopologyData;
     const marks = groupMarks(withRecipe, 'r', 'o')!;
-    expect([...marks.keys()]).toEqual(['h1', 'h2', 'h3']);
-    expect(marks.get('h1')).toEqual({ color: 'var(--chart-1)', label: 'Office' });
+    expect([...marks.nodes.keys()]).toEqual(['h1', 'h2', 'h3']);
+    expect(marks.nodes.get('h1')).toEqual({ color: 'var(--chart-1)', label: 'Office' });
+    // The links it captures on, in its colour (each member's own link).
+    expect([...marks.links.values()].every((c) => c === 'var(--chart-1)')).toBe(true);
+    expect(marks.links.size).toBeGreaterThan(0);
     expect(groupMarks(withRecipe, 'r', 'nope')).toBeUndefined();
+  });
+});
+
+describe('activity targets', () => {
+  it('are devices, groups\' members and subnets\' hosts (as the backend resolves them)', () => {
+    const devices = devicesOf(topology);
+    const groups = [{ ...newGroup('Office', { subnets: ['office'], only_types: ['workstation'] }), id: 'o' }];
+    const of = (t: Parameters<typeof targetDevices>[0]) => targetDevices(t, groups, devices, topology);
+    expect(of({ groups: ['o'] })).toEqual(['h1', 'h2', 'h3']);
+    // A subnet's hosts, a leg counting; not its router or switch.
+    expect(of({ subnets: ['office'] })).toEqual(['h1', 'h2', 'h3', 'fs', 'ids']);
+    expect(of({ nodes: ['web', 'r1'] })).toEqual(['r1', 'web']); // named: any role, topology order
+    expect(of(undefined)).toEqual([]);
+  });
+
+  it('read a typed port or range, refusing anything else', () => {
+    expect(parsePort('8443')).toBe('8443');
+    expect(parsePort(' 8000 - 8100 ')).toBe('8000-8100');
+    expect(parsePort('99999')).toBeNull();
+    expect(parsePort('90-80')).toBeNull();
+    expect(parsePort('http')).toBeNull();
   });
 });
