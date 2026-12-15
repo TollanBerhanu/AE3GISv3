@@ -27,6 +27,10 @@ export function RebuildDialog({ rec, open, onOpenChange, onStarted }: {
   const [labeled, setLabeled] = useState(recorded?.labeled ?? true);
   const [labels, setLabels] = useState<'recorded' | 'current'>('recorded');
   const [options, setOptions] = useState<Options>(() => ({ ...DEFAULT_OPTIONS, ...recorded?.options }));
+  // The groups as recorded, with the display filter each had.
+  const groups = ((rec.recipe as { groups?: { id: string; name: string; display_filter?: string }[] }).groups ?? []);
+  const asRecorded = () => Object.fromEntries(groups.map((g) => [g.id, g.display_filter ?? '']));
+  const [display, setDisplay] = useState<Record<string, string>>(asRecorded);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -34,12 +38,16 @@ export function RebuildDialog({ rec, open, onOpenChange, onStarted }: {
     setLabeled(recorded?.labeled ?? true);
     setLabels('recorded');
     setOptions({ ...DEFAULT_OPTIONS, ...recorded?.options });
+    setDisplay(asRecorded());
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async () => {
     setBusy(true);
     try {
       const body: api.DatasetBuildRequest = { labeled, options };
+      const recordedDisplay = asRecorded();
+      const changed = Object.fromEntries(Object.entries(display).filter(([id, v]) => v.trim() !== (recordedDisplay[id] ?? '')).map(([id, v]) => [id, v.trim()]));
+      if (Object.keys(changed).length) body.display_filters = changed;
       if (labeled && labels === 'current' && current) {
         Object.assign(body, { labels: labelOrder(current).map((name) => ({ name, color: '' })), default_label: current.default_label, rules: current.rules });
       }
@@ -90,6 +98,25 @@ export function RebuildDialog({ rec, open, onOpenChange, onStarted }: {
           ) : null}
           {labeled ? <p className="text-2xs text-fg-subtle">Activity labels are fixed at recording time.</p> : null}
         </div>
+        {groups.length ? (
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-fg">Display filters</p>
+            {groups.map((g) => (
+              <label key={g.id} className="flex items-center gap-2 text-2xs text-fg-muted">
+                <span className="w-24 shrink-0 truncate" title={g.name}>{g.name}</span>
+                <input
+                  className="h-6 min-w-0 flex-1 rounded-md border border-border bg-surface px-1.5 font-mono text-xs text-fg outline-none focus:border-accent"
+                  value={display[g.id] ?? ''}
+                  onChange={(e) => setDisplay((d) => ({ ...d, [g.id]: e.target.value }))}
+                  placeholder="none"
+                  spellCheck={false}
+                  aria-label={`Display filter for ${g.name}`}
+                />
+              </label>
+            ))}
+            <p className="text-2xs text-fg-subtle">Wireshark syntax. Packets are filtered again from the recording.</p>
+          </div>
+        ) : null}
         <OutputFields options={options} edit={(change) => setOptions((o) => { const next = { ...o, formats: [...o.formats] }; change(next); return next; })} />
       </div>
     </Dialog>

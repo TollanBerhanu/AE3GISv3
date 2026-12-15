@@ -5,7 +5,9 @@ helper container with the host's PID namespace, ``CAP_SYS_ADMIN`` (``setns``)
 and ``CAP_SYS_PTRACE`` (opening ``/proc/<pid>/ns/net`` of a node that holds
 capabilities the driver lacks, as Kathara's do), and starts each process with
 ``setns`` into a node's network namespace: iperf3
-ends for traffic runs, pings for the benchmark's "network ready" check. This
+ends for traffic runs, pings for the benchmark's "network ready" check,
+tcpdump for a dataset recording's capture points (``purpose`` capture, the
+data volume mounted writable: ``services.datasets.capture``). This
 module builds its spec, starts it through the engine and turns its output into
 events.
 
@@ -54,8 +56,10 @@ class NetnsDriver:
         owner: str,
         lab_hash: str = "",
         purpose: str = "driver",
+        volumes: dict[str, str] | None = None,
     ) -> None:
         self.engine = engine
+        self.volumes = dict(volumes or {})
         self.settings = settings
         self.image = image
         self.job_id = job_id
@@ -131,6 +135,7 @@ class NetnsDriver:
                 cap_add=tuple(self.settings.driver_cap_add),
                 security_opt=tuple(self.settings.driver_security_opt),
                 files={SPEC_PATH: json.dumps(spec).encode()},
+                volumes=self.volumes,
                 nofile=NOFILE,
             )
         )

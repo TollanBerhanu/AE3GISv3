@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 import * as api from '@/api/client';
 
 export interface BlockLive { status: string; started_at: number | null; ended_at: number | null }
-export interface PointLive { id: string; packets: number; bytes: number; file_bytes: number }
+/** One capture group while it records: its capture points (listening /
+ *  failed), packets, kernel drops, bytes on disk and the rate. */
+export interface GroupLive { points: number; ready: number; failed: number; packets: number; dropped: number; bytes: number; rate_bps?: number }
 
 export interface RecordingStream {
   recording: api.DatasetRecording | null;
@@ -11,7 +13,9 @@ export interface RecordingStream {
   elapsed: number;
   t0: number | null;
   activityStart: number | null;
-  points: PointLive[];
+  groups: Record<string, GroupLive>;
+  /** Free space on the server's data volume (bytes), while recording. */
+  diskFree: number | null;
   blocks: Record<string, BlockLive>;
   /** Each block's latest output (a tail). */
   output: Record<string, string>;
@@ -24,14 +28,15 @@ interface LiveState {
   elapsed?: number;
   t0?: number | null;
   activity_start?: number | null;
-  points?: PointLive[];
+  groups?: Record<string, GroupLive>;
+  disk_free?: number | null;
   blocks?: Record<string, BlockLive>;
 }
 
 type RecordingMessage =
   | { type: 'hello'; recording: api.DatasetRecording }
   | { type: 'phase'; phase: string }
-  | { type: 'status'; elapsed: number; points: PointLive[] }
+  | { type: 'status'; elapsed: number; groups: Record<string, GroupLive>; disk_free?: number | null }
   | ({ type: 'block'; block: string } & BlockLive)
   | { type: 'output'; block: string; proc: string; text: string }
   | { type: 'end'; result: Record<string, unknown> | null };
@@ -65,11 +70,11 @@ function follow<M>(path: string, onMessage: (msg: M) => boolean | void, onConnec
   };
 }
 
-/** A recording, live: its phase, per-point packet counts, block states and
+/** A recording, live: its phase, per-group capture totals, block states and
  *  output; once it ends, the recording as stored (result, builds). */
 export function useRecordingStream(topologyId: string | null, jobId: string): RecordingStream {
   const [state, setState] = useState<RecordingStream>({
-    recording: null, phase: null, elapsed: 0, t0: null, activityStart: null, points: [], blocks: {}, output: {}, ended: false, connection: 'connecting',
+    recording: null, phase: null, elapsed: 0, t0: null, activityStart: null, groups: {}, diskFree: null, blocks: {}, output: {}, ended: false, connection: 'connecting',
   });
 
   useEffect(() => {
@@ -87,7 +92,8 @@ export function useRecordingStream(topologyId: string | null, jobId: string): Re
               elapsed: live?.elapsed ?? s.elapsed,
               t0: live?.t0 ?? s.t0,
               activityStart: live?.activity_start ?? s.activityStart,
-              points: live?.points ?? s.points,
+              groups: live?.groups ?? s.groups,
+              diskFree: live?.disk_free ?? s.diskFree,
               blocks: live?.blocks ?? s.blocks,
               ended: !msg.recording.live,
             }));
@@ -97,7 +103,7 @@ export function useRecordingStream(topologyId: string | null, jobId: string): Re
             setState((s) => ({ ...s, phase: msg.phase, activityStart: msg.phase === 'recording' && !s.activityStart ? Date.now() / 1000 : s.activityStart }));
             return;
           case 'status':
-            setState((s) => ({ ...s, elapsed: msg.elapsed, points: msg.points }));
+            setState((s) => ({ ...s, elapsed: msg.elapsed, groups: msg.groups ?? s.groups, diskFree: msg.disk_free ?? s.diskFree }));
             return;
           case 'block': {
             const { block, status, started_at, ended_at } = msg;

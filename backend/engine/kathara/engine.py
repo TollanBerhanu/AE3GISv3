@@ -21,6 +21,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
+import socket
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -79,6 +81,45 @@ def _labels(summary: dict[str, Any]) -> dict[str, str]:
 
 def _name(summary: dict[str, Any]) -> str:
     return ((summary.get("Names") or [""])[0] or "").lstrip("/")
+
+
+def find_data_mount(client: Any, path: str) -> tuple[str, str]:
+    """``(source, target)`` sharing ``path`` with a helper container.
+
+    Outside a container (no ``/.dockerenv``) the path is the host's own. Inside
+    one, it must sit on one of this container's mounts: the containers that
+    mount something at ``path`` or a parent of it are found in one listing (by
+    hostname if several), and the helper mounts the same volume or host
+    directory at the same place."""
+    target = os.path.normpath(path)
+    if not os.path.exists("/.dockerenv"):
+        return target, target
+
+    def covers(dest: str) -> bool:
+        dest = os.path.normpath(dest)
+        return target == dest or target.startswith(dest.rstrip("/") + "/")
+
+    found: list[tuple[str, dict[str, Any]]] = []
+    for c in client.api.containers():
+        for m in c.get("Mounts") or []:
+            if covers(m.get("Destination") or ""):
+                found.append((c["Id"], m))
+    if len(found) > 1:
+        me = socket.gethostname()
+        mine = [
+            (cid, m)
+            for cid, m in found
+            if (client.api.inspect_container(cid).get("Config") or {}).get("Hostname") == me
+        ]
+        found = mine or found[:1]
+    if not found:
+        raise LookupError(
+            f"{target} is not on a Docker volume; set AE3GIS_DATA_MOUNT to the volume "
+            "or host directory holding the backend's data"
+        )
+    _cid, m = found[0]
+    source = m.get("Name") if m.get("Type") == "volume" else m.get("Source")
+    return str(source), os.path.normpath(m.get("Destination") or target)
 
 
 def _map_state(raw: str) -> str:
@@ -496,6 +537,45 @@ class KatharaEngine:
             return int(res.exit_code or 0), out or b"", err or b""
 
         return await asyncio.wait_for(asyncio.to_thread(_run), timeout + 2.0)
+
+    async def exec_detached(
+        self, state: EngineState, commands: list[tuple[str, list[str]]], *, parallel: int = 16
+    ) -> list[str | None]:
+        if not commands:
+            return []
+
+        def _run() -> list[str | None]:
+            # One listing resolves every node; the execs start on a pool of our
+            # own, so a thousand of them never queue on the app's executor.
+            ids = {
+                _labels(c).get("name"): c["Id"]
+                for c in self._lab_summaries(self._hash(state))
+                if c.get("State") == "running"
+            }
+            api = self._docker().api
+
+            def one(cmd: tuple[str, list[str]]) -> str | None:
+                node_id, argv = cmd
+                cid = ids.get(state.nodes.get(node_id) or machine_name(node_id))
+                if cid is None:
+                    return f"Device '{node_id}' is not running"
+                try:
+                    exec_id = api.exec_create(cid, argv, stdout=False, stderr=False)["Id"]
+                    api.exec_start(exec_id, detach=True)
+                except Exception as exc:  # the node went away, the daemon refused
+                    return str(exc)
+                return None
+
+            with ThreadPoolExecutor(max_workers=max(1, min(parallel, len(commands)))) as pool:
+                return list(pool.map(one, commands))
+
+        return await asyncio.to_thread(_run)
+
+    async def data_mount(self, path: str) -> tuple[str, str]:
+        def _find() -> tuple[str, str]:
+            return find_data_mount(self._docker(), path)
+
+        return await asyncio.to_thread(_find)
 
     async def list_sidecars(
         self, *, lab_hash: str | None = None, owner: str | None = None

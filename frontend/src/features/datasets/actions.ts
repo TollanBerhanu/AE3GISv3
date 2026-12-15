@@ -7,6 +7,42 @@ import { startPolling } from '@/features/deployment/statusPolling';
 import type { TopologyData } from '@/types/topology';
 import { toast } from '@/ui';
 import { complete, defaultRecipe, type Recipe } from './model';
+import { addSelection, newGroup } from './groups';
+
+/** Every connection id of the topology (links a group may name). */
+function connectionIds(t: TopologyData): Set<string> {
+  const ids = new Set<string>();
+  for (const c of t.siteConnections ?? []) if (c.id) ids.add(c.id);
+  for (const site of t.sites) {
+    for (const c of site.subnetConnections ?? []) if (c.id) ids.add(c.id);
+    for (const sub of site.subnets) for (const c of sub.connections) if (c.id) ids.add(c.id);
+  }
+  return ids;
+}
+
+/** Add canvas items (devices, subnet and site cards, links) to a group of the
+ *  open recipe, or to a new group (`groupId` null); the group opens. */
+export function addToGroup(recipeId: string, groupId: string | null, items: { nodeIds: readonly string[]; edgeIds: readonly string[] }): void {
+  const st = useAppStore.getState();
+  const t = st.topology as TopologyData;
+  let target = groupId;
+  let added = 0;
+  let name = '';
+  st.editDatasetRecipe(recipeId, (r) => {
+    Object.assign(r, complete(r));
+    const recipe = r as Recipe;
+    let g = recipe.groups.find((x) => x.id === target);
+    if (!g) {
+      g = newGroup(`Group ${recipe.groups.length + 1}`);
+      recipe.groups.push(g);
+      target = g.id;
+    }
+    added = addSelection(g.members, items, t, connectionIds(t));
+    name = g.name;
+  });
+  if (target) st.setActiveGroup(target);
+  toast.success(added ? `Added ${added} to ${name}` : `Already in ${name}`);
+}
 
 /** Show the Datasets section of the right column (it takes the Tutorials' place). */
 export function openDatasetsPanel(): void {

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { TopologyData } from '@/types/topology';
 import {
   complete, defaultRecipe, ensureLabel, estimate, formatDuration, infrastructureRules, labelColor, labelOrder, labelUses,
   newBackground, newStep, planBlocks, recipeProblems, renameLabel, sshHosts, sshNodes, stepsFromPhase,
   type Recipe, type RecipeContext, type RecipeNode,
 } from '../model';
+import { devicesOf, linksOf, newGroup } from '../groups';
 
 const nodes = new Map<string, RecipeNode>([
   ['hmi', { id: 'hmi', name: 'HMI', ip: '10.0.3.30/24' }],
@@ -11,11 +13,30 @@ const nodes = new Map<string, RecipeNode>([
   ['kali', { id: 'kali', name: 'kali', ip: '10.0.9.5' }],
   ['hist', { id: 'hist', name: 'historian', ip: '10.0.4.10' }],
 ]);
-const ctx: RecipeContext = { nodes, connections: new Set(['c1']) };
+const topology = {
+  sites: [
+    {
+      id: 's',
+      name: 'S',
+      subnets: [
+        {
+          id: 'ot',
+          name: 'OT',
+          cidr: '10.0.3.0/24',
+          containers: [...nodes.values()].map((n) => ({ id: n.id, name: n.name, type: 'workstation', ip: n.ip })),
+          connections: [{ id: 'c1', from: 'hmi', to: 'plc' }],
+        },
+      ],
+      subnetConnections: [],
+    },
+  ],
+  siteConnections: [],
+} as unknown as TopologyData;
+const ctx: RecipeContext = { nodes, connections: new Set(['c1']), topology, devices: devicesOf(topology), links: linksOf(topology, null) };
 
 function ready(): Recipe {
   const r = defaultRecipe('B');
-  r.capture.push({ id: 'p1', target: { kind: 'link', connection_id: 'c1' }, filter: '', headers_only: false });
+  r.groups.push(newGroup('OT', { nodes: ['hmi'] }));
   r.background.push({ ...newBackground('repeat', 'hmi'), command: 'poll 10.0.3.50', label: 'scada-poll' });
   r.steps.push({ ...newStep('wait'), seconds: 20 });
   r.steps.push({ ...newStep('command', 'kali'), command: 'nmap -sn 10.0.3.0/24', label: 'recon' });
@@ -50,7 +71,7 @@ describe('a recipe', () => {
     expect(r.steps[0]).toMatchObject({ kind: 'wait', seconds: 5, label: '', also_from: [] });
     expect(r.steps[0].id).not.toBe('');
     expect(r.options).toMatchObject({ window_s: 2, warmup_s: 3, formats: ['csv', 'parquet'] });
-    expect(r).toMatchObject({ id: 'x', default_label: 'unlabeled', labeled: true, capture: [], rules: [] });
+    expect(r).toMatchObject({ id: 'x', default_label: 'unlabeled', labeled: true, groups: [], capture: [], rules: [] });
   });
 });
 

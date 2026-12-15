@@ -74,12 +74,16 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   agent's typed edit operations, mirroring the editor's store actions; all or
   nothing; `$N` names what op N made), `agent_views.py` (bounded text views a
   tool hands a model: an outline with ids in `[brackets]`, job/runtime digests),
-  `datasets/` (`recipe.expand`: the simple recipe (background + steps, custom
-  labels, ssh-reached hosts) → staged blocks; a recording's stage timeline, IP →
+  `datasets/` (`recipe.expand`: the simple recipe (capture groups, background +
+  steps, custom labels, ssh-reached hosts, group activity with `{to}`) → staged
+  blocks; `groups`: a group's members (subnets, sites, types, Purdue levels,
+  devices; only / except), its capture points (each device, or the group's
+  edge; each link once) and its tcpdump filter; a recording's stage timeline, IP →
   node addressing, the activity ledger, labels by tier exact → declared → node →
   rule → the default label, the label higher in the recipe's list winning within
   a tier, a lean packet parse, window/count feature plugins with
-  documented columns, NFStream column docs, manifest + README).
+  documented columns that flush window by window, NFStream column docs,
+  manifest + README).
 - `services/` — orchestration: `accounts` (the admin from the environment,
   staff accounts, classes and student sign-up with a class's join code,
   sessions, temporary passwords, the per-student lab cap), `topologies` (CRUD, `version` bump, optimistic
@@ -113,13 +117,19 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   prefix); stopped in parallel; a tutorial's background traffic),
   `datasets/` (ARCHITECTURE §5.7b: `recording` plays a recipe sent inline, or a
   stored one by id (`stored_recipe`, the agent's way):
-  capture points as `capture.CaptureSession`s started together, blocks in
-  stages (`blocks`: marked commands, loops, steps, iperf3 through its own
-  driver, waits), the activity ledger; the lab is the recording's
+  every group's capture points through one helper (`capture`: the netns
+  driver's capture mode, a tcpdump per point writing rotating pcap chunks onto
+  the data volume itself), blocks in stages (`blocks`: marked commands, loops,
+  steps, iperf3 through its own driver, waits, group activity as detached
+  execs), the activity ledger; it ends at 48 h, a byte budget, or before the
+  disk fills; the lab is the recording's
   (`activity.refuse_if_recording` → 409 `recording_active`, its own start 409
-  `lab_busy`); `build` runs `worker` (NFStream + one packet pass → labelled
-  flows, window and count features, CSV/Parquet, manifest, README) in a child
-  process; `export` streams the bundle zip; datasets are kept until deleted),
+  `lab_busy`); `build` runs `worker` (one unit per capture point on a process
+  pool, chunks in batches: NFStream + one packet pass → labelled flows, window
+  and count features per group, CSV/Parquet, manifest, README; tshark for
+  display filters) in a child process; `filters` checks filters (libpcap,
+  tshark); `export` streams the bundle zip, whole, one group's or tables only;
+  datasets are kept until deleted),
   `pulse` (the live lab view: ONE host-wide collector `--procs` shared by every
   viewer, started with the first WebSocket subscriber and stopped 10 s after the
   last; `domain/pulse.py` turns sweeps into links carrying traffic (+ direction)
@@ -187,6 +197,8 @@ resolve_container/node_logs/list_labs/purge/images_present/pull_image/
 inspect_images/build_support/build_image, plus node_interfaces/start_sidecar/
 list_sidecars/remove_sidecars/node_runtime_info/environment for captures, and
 start_helper/node_pids/list_containers for monitors, traffic and benchmarks,
+exec_detached/data_mount for dataset recordings (a command in many nodes with
+nothing attached; the backend's data volume, mounted writable into a helper),
 snapshot_nodes/remove_images for saved lab state).
 Routers never
 import an engine; services get it from `app.state`. Re-homing a deferred
@@ -211,9 +223,12 @@ would slow every poll and load the daemon being measured.
   never the Docker API) and the traffic driver (`ae3gis-netns`: host PID +
   `CAP_SYS_ADMIN` + `CAP_SYS_PTRACE`; runs start processes through `nsenter`
   (posix_spawn, ~2000/s), probes with `setns` in a fork; not privileged;
-  `AE3GIS_DRIVER_SECURITY_OPT` for AppArmor/SELinux hosts). The tools image is
+  `AE3GIS_DRIVER_SECURITY_OPT` for AppArmor/SELinux hosts; in `capture` mode a
+  tcpdump per dataset capture point writes rotating pcap chunks onto the data
+  volume, `HelperSpec.volumes`). The tools image is
   `ae3gis.local/nettools` (`backend/tools/nettools/`, catalog `tools` map;
-  rebuilt when stale before a tool job). `engine/fake_helpers.py` simulates both.
+  rebuilt when stale before a tool job). `engine/fake_helpers.py` simulates
+  them (its capture helper writes real chunks).
 - `engine/docker_build.py` — `docker buildx build --load` (BuildKit) as a
   cancellable subprocess; the backend image ships `docker-buildx-plugin` + `git`.
 
@@ -445,11 +460,17 @@ tables record every long operation.
   have no UI on main: run and read them headless (`./bench.sh`).
   Datasets: `features/datasets` (ARCHITECTURE §6.8; staff): recipes in
   `topology.datasets`, stored as the API's `DatasetRecipe` (undoable,
-  `editDatasetRecipe`), as three cards (`cards/`: Capture points · Activity (background
-  + steps) · Labels (ordered custom labels, the default label, rules)), `LabelPicker` creating labels inline, a footer with
-  the preflight, Options and Record; `RecordingView` (dock) follows a recording,
-  then its build (label breakdowns in the recipe's colours, files, streamed
-  download, Rebuild).
+  `editDatasetRecipe`), as three cards (`cards/`: Capture groups (inline
+  expanding; members by search, canvas selection or the canvas menu's "Add to
+  capture group", each device / group edge, filter chips, display filter; the
+  open group's members outlined on the canvas: `activeGroupId` +
+  `project({marks})`) · Activity (background on a device or a group, + steps) ·
+  Labels (ordered custom labels, the default label, rules)), `groups.ts`
+  mirroring the backend's member and capture-point rules, `LabelPicker`
+  creating labels inline, a footer with the preflight, Options and Record;
+  `RecordingView` (dock) follows a recording per group, then its build (label
+  breakdowns and downloads per group, Download all / Tables only, Rebuild with
+  display filters).
   Agent: `features/agent` (ARCHITECTURE §6.7): `AgentFrame` (in `RequireAuth`)
   puts the panel right of every page (⌘J, top bars, ⌘K); `stream.ts` follows a
   run's WebSocket outside React; `uiActions.ts` carries out its browser actions.
@@ -519,8 +540,9 @@ tables record every long operation.
   `…/monitors/{job}`, `…/scenario/{job}` and `topologies/ws/{id}/pulse` (the live lab
   view, no job id) (under the WS prefix so nginx/vite upgrade them; handlers
   race every wait against client disconnect, see `api/live_ws.py`).
-- `topologies/{id}/datasets/recordings` (202 + a recording; staff), `datasets/recordings/{id}`
-  (GET/DELETE), `…/builds` (202 + a rebuild), `datasets/builds/{id}[/download?pcaps=]`
+- `topologies/{id}/datasets/recordings` (202 + a recording; staff), `…/datasets/filters/check`
+  (a group's filter compiled and checked), `datasets/recordings/{id}`
+  (GET/DELETE), `…/builds` (202 + a rebuild), `datasets/builds/{id}[/download?pcaps=&group=&tables_only=]`
   (the bundle, streamed), WebSocket `topologies/ws/{id}/datasets/{job}` (a recording or a build).
 - `topologies/generate` (a parametric topology), `benchmarks` (202 + a
   sweep, climb, census or matrix job), `benchmarks/{id}[/report.md|/export]`;

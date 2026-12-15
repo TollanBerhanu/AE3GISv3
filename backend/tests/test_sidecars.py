@@ -320,3 +320,51 @@ def test_long_stream_pumps_leave_the_default_executor_free():
         assert await asyncio.wait_for(asyncio.gather(*pumps), timeout=5) == [0] * 50
 
     asyncio.run(main())
+
+
+def test_a_helper_finds_the_backends_data_volume(monkeypatch):
+    from engine.kathara import engine as kathara_engine
+
+    class Api:
+        def __init__(self, containers, hostnames):
+            self._containers = containers
+            self._hostnames = hostnames
+
+        def containers(self):
+            return self._containers
+
+        def inspect_container(self, cid):
+            return {"Config": {"Hostname": self._hostnames.get(cid, "")}}
+
+    class Client:
+        def __init__(self, api):
+            self.api = api
+
+    vol = {"Type": "volume", "Name": "ae3gis-data", "Destination": "/app/data"}
+    other = {"Type": "volume", "Name": "other-data", "Destination": "/app/data"}
+    find = kathara_engine.find_data_mount
+    # Outside a container the path is the host's own.
+    monkeypatch.setattr(kathara_engine.os.path, "exists", lambda p: False)
+    assert find(Client(Api([], {})), "/srv/ae3gis/data/artifacts") == (
+        "/srv/ae3gis/data/artifacts",
+        "/srv/ae3gis/data/artifacts",
+    )
+    monkeypatch.setattr(kathara_engine.os.path, "exists", lambda p: p == "/.dockerenv")
+    one = Client(Api([{"Id": "a", "Mounts": [vol]}], {}))
+    assert find(one, "/app/data/artifacts") == ("ae3gis-data", "/app/data")
+    # Two instances mount a volume there: ours is the one with our hostname.
+    monkeypatch.setattr(kathara_engine.socket, "gethostname", lambda: "ae3gis-backend")
+    two = Client(
+        Api(
+            [{"Id": "x", "Mounts": [other]}, {"Id": "y", "Mounts": [vol]}],
+            {"x": "someone-else", "y": "ae3gis-backend"},
+        )
+    )
+    assert find(two, "/app/data/artifacts") == ("ae3gis-data", "/app/data")
+    bind = {"Type": "bind", "Source": "/home/u/data", "Destination": "/app/data"}
+    assert find(Client(Api([{"Id": "b", "Mounts": [bind]}], {})), "/app/data/x") == (
+        "/home/u/data",
+        "/app/data",
+    )
+    with pytest.raises(LookupError):
+        find(Client(Api([{"Id": "c", "Mounts": []}], {})), "/app/data/artifacts")

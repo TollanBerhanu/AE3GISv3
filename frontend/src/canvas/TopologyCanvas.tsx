@@ -20,6 +20,9 @@ import { openTrafficPanel } from '@/features/traffic/actions';
 import { openMonitorPanel } from '@/features/monitor/actions';
 import { activityIndex, liveIndex, project, expandableIds, toStoredPosition, type CanvasEdge, type CanvasNode, type GroupNodeData } from './projection';
 import { nodeColors } from '@/features/tutorials/colors';
+import { complete as completeRecipe, groupMarks } from '@/features/datasets/model';
+import { groupColor } from '@/features/datasets/groups';
+import { addToGroup } from '@/features/datasets/actions';
 import { nodeTypes } from './nodes';
 import { edgeTypes, ConnectionLine } from './edges';
 import { CanvasActionsContext, type CanvasActions } from './CanvasContext';
@@ -66,27 +69,43 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const activity = useMemo(() => activityIndex(activityList), [activityKey]);
 
-  // The live lab view, while the Tutorials panel is open: links carrying
-  // traffic, and nodes with something running in the open tutorial's colours.
-  const { tutorialsOpen, activeTutorialId, linkTraffic, nodeProcesses, busyTerminals } = useAppShallow((s) => ({
+  // The live lab view, while the Tutorials or Datasets panel is open: links
+  // carrying traffic, and nodes with something running in the open tutorial's colours.
+  const { tutorialsOpen, datasetsOpen, activeTutorialId, activeRecipeId, activeGroupId, linkTraffic, nodeProcesses, busyTerminals } = useAppShallow((s) => ({
     tutorialsOpen: s.tutorialsOpen,
+    datasetsOpen: s.datasetsOpen,
     activeTutorialId: s.activeTutorialId,
+    activeRecipeId: s.activeRecipeId,
+    activeGroupId: s.activeGroupId,
     linkTraffic: s.linkTraffic,
     nodeProcesses: s.nodeProcesses,
     busyTerminals: s.busyTerminals,
   }));
   const activeTutorial = useMemo(() => topology.tutorials?.find((t) => t.id === activeTutorialId), [topology.tutorials, activeTutorialId]);
   const live = useMemo(
-    () => (tutorialsOpen && deployStatus === 'deployed'
-      ? liveIndex({ linkTraffic, nodeProcesses, busyTerminals, colors: nodeColors(activeTutorial) })
+    () => ((tutorialsOpen || datasetsOpen) && deployStatus === 'deployed'
+      ? liveIndex({ linkTraffic, nodeProcesses, busyTerminals, colors: tutorialsOpen ? nodeColors(activeTutorial) : undefined })
       : undefined),
-    [tutorialsOpen, deployStatus, linkTraffic, nodeProcesses, busyTerminals, activeTutorial],
+    [tutorialsOpen, datasetsOpen, deployStatus, linkTraffic, nodeProcesses, busyTerminals, activeTutorial],
+  );
+  // The open dataset recipe's groups, for "Add to capture group".
+  const datasetGroups = useMemo(() => {
+    if (!datasetsOpen || !activeRecipeId || readOnly) return undefined;
+    const stored = topology.datasets?.find((r) => r.id === activeRecipeId);
+    if (!stored) return undefined;
+    const r = completeRecipe(stored);
+    return r.groups.map((g) => ({ id: g.id, name: g.name, color: groupColor(r.groups, g.id) }));
+  }, [datasetsOpen, activeRecipeId, topology.datasets, readOnly]);
+  // The dataset group being edited: its members wear its colour.
+  const marks = useMemo(
+    () => (datasetsOpen && activeRecipeId && activeGroupId ? groupMarks(topology, activeRecipeId, activeGroupId) : undefined),
+    [datasetsOpen, activeRecipeId, activeGroupId, topology],
   );
 
   // ── Projection → local React Flow state (local keeps in-flight drags) ──
   const projection = useMemo(
-    () => project({ topology, scope, expanded, containerStatus, selection, activity, live }),
-    [topology, scope, expanded, containerStatus, selection, activity, live],
+    () => project({ topology, scope, expanded, containerStatus, selection, activity, live, marks }),
+    [topology, scope, expanded, containerStatus, selection, activity, live, marks],
   );
   const [nodes, setNodes] = useState<CanvasNode[]>(projection.nodes);
   const [edges, setEdges] = useState<CanvasEdge[]>(projection.edges);
@@ -397,6 +416,11 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
         onAutoLayout={() => autoLayout()}
         onBulkDevices={scope.level === 'subnet' ? () => requestBulkDevices(scope.subnetId) : undefined}
         onBulkConnections={() => requestBulkConnections(scope)}
+        datasetGroups={datasetGroups}
+        onAddToGroup={activeRecipeId ? (groupId, nodeIds) => {
+          const sel = useAppStore.getState().selection;
+          addToGroup(activeRecipeId, groupId, { nodeIds, edgeIds: nodeIds.length > 1 ? sel.edgeIds : [] });
+        } : undefined}
       >
         <div className="relative h-full w-full" data-testid="topology-canvas">
           <ReactFlow<CanvasNode, CanvasEdge>

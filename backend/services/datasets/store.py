@@ -51,11 +51,23 @@ def build_out(job: Job, store: ArtifactStore) -> dict[str, Any]:
     described = {f["name"]: f for f in (result or {}).get("files") or []}
     files = []
     if job.status == "succeeded":
-        sizes = {a.name: a.size for a in store.list(job.id)}
         for name, f in described.items():
-            if name in sizes:
+            try:
+                path = store.path(job.id, name)
+            except ValueError:
+                continue
+            if path.is_file():
                 files.append(
-                    _file(job.id, name, sizes[name], f.get("rows"), f.get("description") or "")
+                    {
+                        **_file(
+                            job.id,
+                            name,
+                            path.stat().st_size,
+                            f.get("rows"),
+                            f.get("description") or "",
+                        ),
+                        "group": f.get("group") or "",
+                    }
                 )
     return {
         "id": job.id,
@@ -64,7 +76,11 @@ def build_out(job: Job, store: ArtifactStore) -> dict[str, Any]:
         "status": job.status,
         "live": job.is_active,
         "labeled": bool((params.get("labeling") or {}).get("enabled")),
-        "options": {"labeling": params.get("labeling"), "outputs": params.get("outputs")},
+        "options": {
+            "labeling": params.get("labeling"),
+            "outputs": params.get("outputs"),
+            "display_filters": params.get("display_filters") or {},
+        },
         "result": result,
         "files": files,
         "job": jobs.job_to_dict(job),
@@ -78,20 +94,14 @@ def recording_out(
 ) -> dict[str, Any]:
     params = job.params or {}
     builds = build.builds_of(db, job.id)
-    pcaps = []
-    if not job.is_active:
-        sizes = {a.name: a.size for a in store.list(job.id)}
-        for p in (job.result or {}).get("points") or []:
-            if p.get("file") and p["file"] in sizes:
-                pcaps.append(
-                    _file(
-                        job.id,
-                        p["file"],
-                        sizes[p["file"]],
-                        p.get("packets"),
-                        f"Packets captured at {p['id']}",
-                    )
-                )
+    recipe = params.get("recipe") or {}
+    result = dict(job.result or {})
+    if not full:
+        result.pop("points", None)  # thousands, in a big recording
+    groups = result.get("groups") or [
+        {"id": g["id"], "name": g["name"], "folder": g["folder"], "color": g.get("color") or ""}
+        for g in recipe.get("groups") or []
+    ]
     return {
         "id": job.id,
         "topology_id": job.topology_id or "",
@@ -99,14 +109,14 @@ def recording_out(
         "name": params.get("label") or "",
         "status": job.status,
         "live": job.is_active,
-        "captures": params.get("captures") or [],
-        "recipe": (params.get("recipe") or {}) if full else {},
-        "result": job.result,
+        "captures": (params.get("captures") or []) if full else [],
+        "groups": groups,
+        "recipe": recipe if full else {},
+        "result": result or None,
         "live_state": recording.live_state(job.id) if job.is_active else None,
         "builds": [build_out(b, store) for b in (builds if full else builds[:1])],
         "job": jobs.job_to_dict(job),
         "ws_path": f"{V1}/topologies/ws/{job.topology_id}/datasets/{job.id}",
-        "pcap_files": pcaps,
     }
 
 

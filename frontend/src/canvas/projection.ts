@@ -18,6 +18,21 @@ export interface SiteNodeData extends Record<string, unknown> {
   containerCount: number;
   /** Devices inside with something running: one colour each (see `NodeBusy`). */
   busy?: string[];
+  /** Devices inside that belong to the marked set (a dataset group being edited). */
+  marked?: MarkedCount;
+}
+
+/** A device in a set being edited (a dataset's capture group): its colour and the set's name. */
+export interface NodeMark {
+  color: string;
+  label: string;
+}
+
+/** How many devices inside a collapsed card are marked, in the mark's colour. */
+export interface MarkedCount {
+  color: string;
+  label: string;
+  count: number;
 }
 
 /** Something runs in a device right now (the live lab view). */
@@ -41,6 +56,8 @@ export interface SubnetNodeData extends Record<string, unknown> {
   running?: number;
   /** Devices inside with something running: one colour each. */
   busy?: string[];
+  /** Devices inside that belong to the marked set. */
+  marked?: MarkedCount;
 }
 
 export interface DeviceNodeData extends Record<string, unknown> {
@@ -57,6 +74,8 @@ export interface DeviceNodeData extends Record<string, unknown> {
   traffic?: boolean;
   /** Something runs in it right now (the live lab view). */
   busy?: NodeBusy;
+  /** It belongs to the set being edited (a dataset's capture group). */
+  mark?: NodeMark;
   /** Its extra interface legs, by subnet name (multi-homing). */
   legs?: { subnet: string; ip: string }[];
   /** Drawn in another subnet's view because it joins that subnet through a leg:
@@ -111,6 +130,8 @@ export interface ProjectionInput {
   activity?: CanvasActivity;
   /** The live lab view (see `liveIndex`). */
   live?: CanvasLive;
+  /** Devices to mark: the members of the dataset group being edited. */
+  marks?: ReadonlyMap<string, NodeMark>;
 }
 
 /** The live lab view indexed for the canvas. */
@@ -274,6 +295,22 @@ class Projector {
     return colors.length ? colors : undefined;
   }
 
+  /** How many of `containers` are marked, for a collapsed card. */
+  private markedIn(containers: Container[]): MarkedCount | undefined {
+    const marks = this.input.marks;
+    if (!marks?.size) return undefined;
+    let first: NodeMark | undefined;
+    let count = 0;
+    for (const c of containers) {
+      const m = marks.get(c.id);
+      if (m) {
+        first ??= m;
+        count++;
+      }
+    }
+    return first ? { color: first.color, label: first.label, count } : undefined;
+  }
+
   // ── Devices ──
 
   private deviceNode(c: Container, subnet: Subnet, siteId: string, parentId?: string, offset: Position = ZERO): DeviceNode {
@@ -296,6 +333,7 @@ class Projector {
         captureJobId: this.input.activity?.captureNodes.get(c.id),
         traffic: this.input.activity?.trafficNodes.has(c.id) || undefined,
         busy: this.input.live?.busyNodes.get(c.id),
+        mark: this.input.marks?.get(c.id),
         legs: c.interfaces?.length
           ? c.interfaces.map((l) => ({ subnet: this.subnetsById.get(l.subnetId)?.name ?? l.subnetId, ip: l.ip }))
           : undefined,
@@ -381,6 +419,7 @@ class Projector {
         gateway: subnetGateway(this.input.topology, subnet),
         running: known > 0 ? running : undefined,
         busy: this.busyIn(subnet.containers),
+        marked: this.markedIn(subnet.containers),
       },
     });
     return NODE_SIZE.subnet;
@@ -463,6 +502,7 @@ class Projector {
         subnetCount: site.subnets.length,
         containerCount: countContainers(site, { userOnly: true }),
         busy: this.busyIn(site.subnets.flatMap((s) => s.containers)),
+        marked: this.markedIn([...new Map(site.subnets.flatMap((s) => s.containers).map((c) => [c.id, c])).values()]),
       },
     });
     return NODE_SIZE.site;

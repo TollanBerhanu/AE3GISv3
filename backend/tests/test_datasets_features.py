@@ -189,8 +189,26 @@ def test_manifest_and_readme_document_every_column():
             "ended_at": "2026-12-08T10:05:00+00:00",
             "duration_s": 300.0,
             "stopped_by": "completed",
+            "groups": [
+                {
+                    "id": "ot",
+                    "name": "OT",
+                    "members": 4,
+                    "listen": "edge",
+                    "bpf": "tcp",
+                    "direction": "in",
+                }
+            ],
             "points": [
-                {"id": "p1", "node_name": "ids", "interface": "eth0", "filter": "", "packets": 1234}
+                {
+                    "id": "ot:ids-eth0",
+                    "name": "ids-eth0",
+                    "group": "ot",
+                    "node_name": "ids",
+                    "interface": "eth0",
+                    "packets": 1234,
+                    "dropped_by_kernel": 2,
+                }
             ],
             "blocks": [
                 {
@@ -207,7 +225,17 @@ def test_manifest_and_readme_document_every_column():
         },
         build={"job_id": "b1", "labeled": True},
         topology={"id": "t", "name": "ICS B", "version": 3},
-        files=[{"name": "flows.csv", "rows": 1500, "description": "Labelled flows"}],
+        files=[{"name": "groups/ot/flows.csv", "rows": 1500, "description": "Labelled flows"}],
+        groups=[
+            {
+                "id": "ot",
+                "name": "OT",
+                "folder": "ot",
+                "points": 1,
+                "packets": 1234,
+                "display_filter": "modbus",
+            }
+        ],
         counts={
             "flows": label_counts(["recon", "normal", "normal"], ["recon", "scada-poll"], "normal")
         },
@@ -219,11 +247,39 @@ def test_manifest_and_readme_document_every_column():
     assert "| `bidirectional_packets` | int | Packets (both directions) |" in text
     assert "| `label_tier` |" in text and "| `tcp_syn` |" in text
     assert "Scan \\| sweep" in text  # table cells are escaped
-    assert "it ended because every block ran" in text and "`pcaps/`" in text
-    assert "flows: recon 1, normal 2" in text
+    assert "it ended because every block ran" in text and "`pcaps/<group>/<point>/`" in text
+    assert "| OT | `ot` | 4 | the group's edge (in only) | tcp | modbus | 1 | 1,234 |" in text
+    assert "| `ids-eth0` | OT | ids | eth0 | 1,234 | 2 |" in text
+    assert "| `groups/ot/flows.csv` | 1,500 |" in text
+    assert "flows (every group): recon 1, normal 2" in text
     assert "| r1 | hmi | any | tcp | 2404 | scada-poll |" in text
     assert "- **recon**: traffic of Scan \\| sweep" in text
     assert "- **scada-poll**: 1 rule" in text and "- **normal**: anything no activity" in text
     assert "| `pkts_scada_poll` | int |" in text
     assert "A flow seen at two capture points appears twice." in text
     assert "nfstream 6.6.0" in text and m["schema"] == "ae3gis-dataset/1"
+
+
+def test_features_stream_window_by_window():
+    # A build flushes the windows that ended before what it has read; every
+    # window comes out once, in order, empty ones included; connections idle
+    # longer than idle_s are forgotten (a later packet opens a new one).
+    def h(ts, sport=40000):
+        return parse(pg.tcp("10.0.1.5", sport, "10.0.2.5", 502), ts, 60, LINKTYPE_ETHERNET)
+
+    wf = WindowFeatures(0.0, 1.0, t_end=6.0, idle_s=2.0)
+    cf = CountFeatures(0.0, 1.0, BOOK, t_end=6.0)
+    for t in (0.1, 0.5, 1.2):
+        wf.consume("p", h(t), None)
+        cf.consume("p", h(t), None)
+    first = list(wf.flush(wf.index(1.2)))
+    assert [r["window"] for r in first] == [0] and first[0]["new_conns"] == 1
+    assert [(r["window"], r["node"]) for r in cf.flush(1)] == [(0, "hA"), (0, "hB")]
+    wf.consume("p", h(4.5), None)  # 3.3 s after the connection's last packet
+    cf.consume("p", h(4.5), None)
+    assert [r["window"] for r in wf.flush(wf.index(4.5))] == [1, 2, 3]
+    rest = list(wf.flush(None))
+    assert [r["window"] for r in rest] == [4, 5]
+    assert rest[0]["new_conns"] == 1  # forgotten after the idle time, so new again
+    assert list(wf.flush(None)) == []
+    assert [r["window"] for r in cf.rows()] == [1, 1, 4, 4]

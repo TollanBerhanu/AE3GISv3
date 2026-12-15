@@ -4,6 +4,11 @@ Each block runs as one coroutine (``BlockRun.run``) and writes what it does to
 the recording's ledger (``domain.datasets.ledger``): every command it starts
 in a node, with when it started and ended; every connection its traffic made.
 
+A ``group`` block (an activity on every member of a capture group) starts
+one command per member with ``exec_detached``: nothing streams back, so a
+thousand members hold no thread or socket; cutting it kills the marked
+processes in every member.
+
 Commands run with the engine's ``exec_stream`` (``docker exec`` in the node),
 marked ``AE3GIS_BG=ds-<recording>-<block>`` (``services.marked``): cutting a
 block removes the stream and kills its marked processes, so a loop, a server
@@ -31,6 +36,7 @@ from typing import Any
 
 from config import Settings
 from domain.datasets.ledger import conns_from_iperf
+from domain.datasets.recipe import group_command
 from domain.traffic.iperf3 import Iperf3StreamParser
 from engine.base import EngineState
 from services import marked
@@ -149,6 +155,8 @@ class BlockRun:
                 self.status = await self._steps()
             elif kind == "traffic":
                 self.status = await self._traffic()
+            elif kind == "group":
+                self.status = await self._group()
             else:  # wait
                 await self._cut.wait()
                 self.status = self._cut_status()
@@ -208,6 +216,49 @@ class BlockRun:
             await marked.kill_marked(ctx.engine, ctx.state, [node], self.value)
             self._proc(proc, node, "end", status=status, exit=code)
         return status
+
+    async def _group(self) -> str:
+        """One detached command per member; runs until cut, then every
+        member's marked processes are killed."""
+        ctx = self.ctx
+        members: list[str] = list(self.block["members"])
+        procs = [f"m{i}" for i in range(len(members))]
+        cmds = [
+            (node, marked.marked_argv(self.value, group_command(self.block, i)))
+            for i, node in enumerate(members)
+        ]
+        for proc, node in zip(procs, members, strict=True):
+            self._proc(proc, node, "start", command=self.block["template"])
+        errors = await ctx.engine.exec_detached(
+            ctx.state, cmds, parallel=ctx.settings.dataset_exec_parallel
+        )
+        started = []
+        failed = 0
+        for proc, node, err in zip(procs, members, errors, strict=True):
+            if err is None:
+                started.append((proc, node))
+            else:
+                failed += 1
+                self._proc(proc, node, "end", status="error", exit=None)
+                if failed <= 5:
+                    self._output(proc)(f"{node}: {err}\n".encode())
+        self.ctx.publish(
+            {
+                "type": "output",
+                "block": self.id,
+                "proc": "",
+                "text": f"Started on {len(started)} of {len(members)} devices\n",
+            }
+        )
+        if not started:
+            return "error"
+        await self._cut.wait()
+        await marked.kill_marked(ctx.engine, ctx.state, [n for _, n in started], self.value)
+        t = time.time()
+        status = self._cut_status()
+        for proc, node in started:
+            self._proc(proc, node, "end", status=status, exit=None, t=t)
+        return status if not failed else "failed"
 
     async def _steps(self) -> str:
         worst = "ok"

@@ -41,10 +41,27 @@ ready" times were measured with it).
     {"mode": "probe", "timeout_s": 300, "parallel": 64, "interval_s": 1,
      "probes": [{"node": "h1", "pid": 1234, "target": "10.0.1.1"}]}
 
+``capture``: one tcpdump per capture point, in its node's network namespace,
+writing pcap files itself into ``dir`` (a directory on a volume the backend
+reads too) and starting a new file every ``-G`` seconds, so no packet goes
+through this process or the backend::
+
+    {"mode": "capture", "stats_every_s": 5, "grace_s": 10,
+     "points": [{"id": "p1", "pid": 1234, "dir": "/data/…/pc1-eth0",
+                 "argv": ["tcpdump", "-i", "eth0", …, "-w", "/data/…/%Y%m%dT%H%M%S.pcap"]}]}
+
+A point is ``ready`` once tcpdump says it is listening. Every
+``stats_every_s`` each tcpdump gets SIGUSR1 (it prints its counters to
+stderr) and one ``stats`` event carries every point's ``[packets, dropped,
+bytes, files]`` (bytes and files from its directory). SIGINT/SIGTERM: every
+tcpdump gets SIGINT (it flushes and prints its totals), stragglers are killed
+after ``grace_s``, then a last ``stats`` and ``done``.
+
 Events (one JSON object per line): ``started`` {p, t, attempt}, ``out`` / ``err``
 {p, line}, ``exit`` {p, code, t}, ``retry`` {p, attempt}, ``listening`` {p},
 ``servers_ready`` {n, failed}, ``clients_started`` {n, failed, never_started,
-t}, ``probe`` {node, target, ok, t, attempts}, ``error`` {code, message},
+t}, ``probe`` {node, target, ok, t, attempts}, ``ready`` {p, t}, ``stats``
+{t, points: {id: [packets, dropped, bytes, files]}}, ``error`` {code, message},
 ``done`` {...}.
 """
 
@@ -55,6 +72,7 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 import signal
 import sys
 import time
@@ -193,7 +211,7 @@ async def supervise(proc: Proc, stop: asyncio.Event, spawn: Spawner = spawn_in) 
         return
 
 
-async def _wait(procs: list[Proc], timeout: float) -> list[Proc]:
+async def _wait(procs: list, timeout: float) -> list:
     """Wait for ``procs`` to finish; return those still running after ``timeout``."""
     pending = [p for p in procs if not p.finished.is_set()]
     if pending:
@@ -381,6 +399,159 @@ async def probe(spec: dict, stop: asyncio.Event) -> int:
     return 0
 
 
+# ── capture ──────────────────────────────────────────────────────────────
+
+_COUNTER = re.compile(r"^(\d+) packets? (captured|received by filter|dropped by kernel)")
+
+
+def tcpdump_counter(line: str) -> tuple[str, int] | None:
+    """``"12 packets captured"`` → ``("captured", 12)`` (tcpdump's totals and
+    its SIGUSR1 report)."""
+    m = _COUNTER.match(line.strip())
+    if not m:
+        return None
+    return {
+        "captured": "captured",
+        "received by filter": "received",
+        "dropped by kernel": "dropped",
+    }[m.group(2)], int(m.group(1))
+
+
+def dir_usage(path: str) -> tuple[int, int]:
+    """(bytes, files) of the pcap files in ``path``."""
+    total = files = 0
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                if entry.name.endswith(".pcap") and entry.is_file(follow_symlinks=False):
+                    with contextlib.suppress(OSError):
+                        total += entry.stat(follow_symlinks=False).st_size
+                        files += 1
+    except OSError:
+        pass
+    return total, files
+
+
+class Point:
+    """One capture point's tcpdump."""
+
+    def __init__(self, spec: dict) -> None:
+        self.id: str = spec["id"]
+        self.pid: int = int(spec["pid"])
+        self.dir: str = spec["dir"]
+        self.argv: list[str] = list(spec["argv"])
+        self.process: asyncio.subprocess.Process | None = None
+        self.ready = False
+        self.code: int | None = None
+        self.counters: dict[str, int] = {"captured": 0, "received": 0, "dropped": 0}
+        self.errors = 0
+        self.finished = asyncio.Event()
+
+    @property
+    def running(self) -> bool:
+        return self.process is not None and self.process.returncode is None
+
+    def signal(self, sig: int) -> None:
+        if self.running:
+            with contextlib.suppress(ProcessLookupError):
+                self.process.send_signal(sig)
+
+    def stats(self) -> list[int]:
+        size, files = dir_usage(self.dir)
+        return [self.counters["captured"], self.counters["dropped"], size, files]
+
+
+ERRORS_KEPT = 20  # stderr lines passed on per point (the rest are counted)
+
+
+async def _watch(point: Point, spawn: Spawner) -> None:
+    try:
+        os.makedirs(point.dir, exist_ok=True)
+        point.process = await spawn(
+            point.pid,
+            point.argv,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+            limit=LINE_LIMIT,
+        )
+    except Exception as exc:
+        emit({"k": "err", "p": point.id, "line": f"cannot start: {exc}"})
+        point.code = -2
+        emit({"k": "exit", "p": point.id, "code": point.code, "t": round(time.time(), 3)})
+        point.finished.set()
+        return
+    emit({"k": "started", "p": point.id, "t": round(time.time(), 3), "attempt": 1})
+    assert point.process.stderr is not None
+    while True:
+        try:
+            raw = await point.process.stderr.readline()
+        except ValueError:
+            continue
+        if not raw:
+            break
+        line = raw.decode("utf-8", "replace").rstrip("\n")
+        counter = tcpdump_counter(line)
+        if counter is not None:
+            point.counters[counter[0]] = counter[1]
+        elif "listening on" in line:
+            if not point.ready:
+                point.ready = True
+                emit({"k": "ready", "p": point.id, "t": round(time.time(), 3)})
+        elif line.strip():
+            point.errors += 1
+            if point.errors <= ERRORS_KEPT:
+                emit({"k": "err", "p": point.id, "line": line})
+    point.code = await point.process.wait()
+    emit({"k": "exit", "p": point.id, "code": point.code, "t": round(time.time(), 3)})
+    point.finished.set()
+
+
+def _stats(points: list[Point]) -> None:
+    emit({"k": "stats", "t": round(time.time(), 3), "points": {p.id: p.stats() for p in points}})
+
+
+async def capture(spec: dict, stop: asyncio.Event, spawn: Spawner | None = None) -> int:
+    points = [Point(p) for p in spec.get("points", [])]
+    every = max(float(spec.get("stats_every_s", 5)), 0.2)
+    grace = float(spec.get("grace_s", 10))
+    if points and spawn is None:
+        spawn, problem = await pick_spawner(points[0].pid)
+        if spawn is None:
+            emit(
+                {
+                    "k": "error",
+                    "code": "setns",
+                    "message": f"Cannot enter node network namespaces ({problem})",
+                }
+            )
+            return 3
+    spawn = spawn or spawn_nsenter
+    tasks = [asyncio.ensure_future(_watch(p, spawn)) for p in points]
+    everyone = asyncio.ensure_future(asyncio.gather(*(p.finished.wait() for p in points)))
+    while not stop.is_set() and not everyone.done():
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(stop.wait()), timeout=every)
+        if stop.is_set():
+            break
+        for p in points:
+            p.signal(signal.SIGUSR1)
+        await asyncio.sleep(min(0.3, every / 4))  # their reports come back on stderr
+        _stats(points)
+    everyone.cancel()
+    for p in points:
+        p.signal(signal.SIGINT)
+    for p in await _wait(points, grace):
+        p.signal(signal.SIGKILL)
+    await _wait(points, 5.0)
+    for t in tasks:
+        if not t.done():
+            t.cancel()
+    _stats(points)
+    emit({"k": "done", "exited": {p.id: p.code for p in points if p.code is not None}})
+    return 0
+
+
 async def amain(args) -> int:
     with open(args.spec) as fh:
         spec = json.load(fh)
@@ -390,6 +561,8 @@ async def amain(args) -> int:
         loop.add_signal_handler(sig, stop.set)
     if spec.get("mode") == "probe":
         return await probe(spec, stop)
+    if spec.get("mode") == "capture":
+        return await capture(spec, stop)
     return await run(spec, stop)
 
 

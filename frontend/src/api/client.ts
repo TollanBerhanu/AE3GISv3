@@ -84,6 +84,8 @@ export type DatasetBuildRequest = S['DatasetBuildRequest'];
 export type DatasetRecording = S['DatasetRecordingOut'];
 export type DatasetBuild = S['DatasetBuildOut'];
 export type DatasetFile = S['DatasetFileOut'];
+export type DatasetFilterCheck = S['DatasetFilterCheck'];
+export type DatasetFilterCheckOut = S['DatasetFilterCheckOut'];
 
 export type ExportFormat = 'labspec' | 'kathara' | 'containerlab';
 
@@ -495,11 +497,18 @@ export function startBuild(recordingId: string, body: DatasetBuildRequest = {}):
 export function getBuild(jobId: string): Promise<DatasetBuild> {
   return request(`${V1}/datasets/builds/${encodeURIComponent(jobId)}`);
 }
+/** Compile a recipe group's filter as a recording would, and check it (and a display filter). */
+export function checkDatasetFilters(topologyId: string, body: DatasetFilterCheck): Promise<DatasetFilterCheckOut> {
+  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/datasets/filters/check`, json(body));
+}
 /** A plain link to a build's bundle (streamed by the server; the token rides
- *  in the query so the browser downloads it directly, however big). */
-export function datasetDownloadHref(buildId: string, pcaps = true): string {
+ *  in the query so the browser downloads it directly, however big): the whole
+ *  dataset, one group's (`group`), with or without pcaps, or only its tables. */
+export function datasetDownloadHref(buildId: string, pcaps = true, opts: { group?: string; tablesOnly?: boolean } = {}): string {
   const q = new URLSearchParams();
   if (!pcaps) q.set('pcaps', 'false');
+  if (opts.group) q.set('group', opts.group);
+  if (opts.tablesOnly) q.set('tables_only', 'true');
   const token = getToken();
   if (token) q.set('token', token);
   const qs = q.toString();

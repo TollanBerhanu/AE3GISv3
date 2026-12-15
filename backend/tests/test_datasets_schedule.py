@@ -90,7 +90,52 @@ NAMES = {"attacker": "attacker", "historian": "historian", "plc": "PLC", "hmi": 
 HOSTS = {"10.0.5.20": "historian", "10.0.3.50": "plc"}
 
 
+DATA = {
+    "sites": [
+        {
+            "id": "s1",
+            "name": "Plant",
+            "subnets": [
+                {
+                    "id": "it",
+                    "name": "IT",
+                    "cidr": "10.0.5.0/24",
+                    "containers": [
+                        {
+                            "id": "attacker",
+                            "name": "attacker",
+                            "type": "attacker",
+                            "ip": "10.0.5.10",
+                        },
+                        {
+                            "id": "historian",
+                            "name": "historian",
+                            "type": "database-server",
+                            "ip": "10.0.5.20",
+                            "interfaces": [{"subnetId": "ot", "ip": "10.0.3.20"}],
+                        },
+                    ],
+                },
+                {
+                    "id": "ot",
+                    "name": "OT",
+                    "cidr": "10.0.3.0/24",
+                    "containers": [
+                        {"id": "plc", "name": "PLC", "type": "plc", "ip": "10.0.3.50"},
+                        {"id": "hmi", "name": "HMI", "type": "hmi", "ip": "10.0.3.30"},
+                        {"id": "sw", "name": "sw", "type": "switch"},
+                    ],
+                },
+            ],
+        }
+    ]
+}
+EVERYTHING = [{"id": "all", "name": "All", "members": {"sites": ["s1"]}}]
+
+
 def _expand(recipe, max_blocks=64):
+    if not recipe.get("groups") and not recipe.get("capture"):
+        recipe = {**recipe, "groups": EVERYTHING}
     return expand(
         {"name": "Scenario B", **recipe},
         known=KNOWN,
@@ -98,6 +143,7 @@ def _expand(recipe, max_blocks=64):
         max_blocks=max_blocks,
         names=NAMES,
         resolve=HOSTS.get,
+        data=DATA,
     )
 
 
@@ -186,9 +232,15 @@ def test_background_runs_from_the_start_and_steps_follow_in_order():
     assert scan["name"] == "attacker: nmap -sn 10.0.5.0/24" and scan["nodes"] == ["attacker"]
     # The historian is reached over ssh: its traffic is the step's too.
     assert ctrl["attribution"]["via"] == ["historian"] and ctrl["attribution"]["also"] == ["plc"]
-    assert out["points"] == [
-        {"id": "c1", "target": {"kind": "node", "node_id": "sw"}, "filter": "", "snaplen": 128}
-    ]
+    # The old capture points read as one group.
+    [group] = out["groups"]
+    assert (group["id"], group["name"], group["folder"]) == (
+        "capture",
+        "Capture points",
+        "capture-points",
+    )
+    assert group["members"] == ["sw"] and group["listen"] == "devices"
+    assert group["snaplen"] == 128 and group["filter"] == {"mode": "all", "raw": ""}
     lab = out["labeling"]
     # Listed labels first (their order is priority), then the ones only items use.
     assert lab["labels"] == ["iec104-control", "recon", "scada-poll", "bulk"]

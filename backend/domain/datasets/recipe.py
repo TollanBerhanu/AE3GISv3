@@ -1,16 +1,23 @@
 """A dataset recipe, checked and expanded for the recording (pure).
 
 The editor (and the agent) write a simple recipe (``api.schemas.DatasetRecipe``):
-capture points, what runs the whole time (``background``), the ``steps`` in
-order, an ordered list of ``labels`` (higher wins), a ``default_label`` for
-what nothing explains, ``rules`` for traffic no step starts, and ``options``.
+capture ``groups`` (``domain.datasets.groups``; an older recipe's ``capture``
+points become groups), what runs the whole time (``background``), the
+``steps`` in order, an ordered list of ``labels`` (higher wins), a
+``default_label`` for what nothing explains, ``rules`` for traffic no step
+starts, and ``options``.
 
 ``expand`` checks it against the deployed lab and writes it in the form the
 recording and the build use (saved as the recording's ``recipe.json``):
 blocks with timing (``domain.datasets.schedule``), labeling and outputs.
 
 - Background items run from the start until the recording ends: ``repeat``
-  (a loop), ``run`` (a command kept running), ``traffic`` (iperf3).
+  (a loop), ``run`` (a command kept running), ``traffic`` (iperf3). On a
+  ``group`` they run on every member (a ``group`` block: one detached command
+  per member, ``group_command``); ``{to}`` in the command is an address of the
+  ``to_group``'s members, each member cycling through its own seeded order,
+  and repeats start spread over their first interval. A traffic item on a
+  group is an iperf3 pattern from its members to the ``to_group``'s.
 - Steps run one after another once the background has started: a command
   until it finishes (or at most ``seconds``), a ``wait`` of ``seconds``.
 - A step's traffic is what its node starts while it runs, what a host it
@@ -22,14 +29,18 @@ fills their ``planned_flows`` and ``nodes``.
 
 from __future__ import annotations
 
+import random
 import re
 import shlex
 from collections.abc import Callable
 from typing import Any
 
+from domain.datasets import groups as groups_mod
 from domain.datasets.schedule import BlockTiming, TimelineError, validate
+from domain.topology import iter_containers as _iter_containers
 
 DEFAULT_LABEL = "unlabeled"
+MAX_DESTINATIONS = 32  # addresses one member cycles through ({to})
 
 
 class RecipeError(ValueError):
@@ -173,6 +184,77 @@ def outputs_of(options: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def group_command(block: dict[str, Any], index: int) -> str:
+    """The command member ``index`` of a ``group`` block runs (deterministic:
+    the block's seed picks its start offset and its order of destinations)."""
+    rng = random.Random(f"{block['seed']}:{index}")
+    node = block["members"][index]
+    dests = [ip for n, ip in block.get("dest_ips") or [] if n != node]
+    rng.shuffle(dests)
+    dests = dests[:MAX_DESTINATIONS]
+    body = str(block["template"]).replace("{to}", "${to}")
+    every = float(block.get("every_s") or 2.0)
+    if block["run_kind"] == "repeat":
+        offset = f"sleep {rng.uniform(0, every):.2f}; "
+        if dests:
+            return (
+                f'set -- {" ".join(dests)}; {offset}while :; do for to in "$@"; do '
+                f"( {body} ); sleep {_seconds(every)}; done; done"
+            )
+        return f"{offset}while :; do ( {body} ); sleep {_seconds(every)}; done"
+    return f"to={dests[0]}; {body}" if dests else body
+
+
+def capture_groups(
+    raw: dict[str, Any], data: dict[str, Any], devs: dict[str, groups_mod.Device]
+) -> list[dict[str, Any]]:
+    """The capture groups, checked, with their members (an older recipe's
+    capture points as groups) and a folder name each."""
+    source = list(raw.get("groups") or []) or groups_mod.from_capture(raw.get("capture") or [])
+    out: list[dict[str, Any]] = []
+    ids: set[str] = set()
+    folders: set[str] = set()
+    for i, g in enumerate(source):
+        name = str(g.get("name") or "").strip() or f"Group {i + 1}"
+        gid = str(g.get("id") or "").strip() or f"g{i + 1}"
+        if gid in ids:
+            raise RecipeError(f"Two groups have the id {gid!r}", "duplicate_group", group=gid)
+        ids.add(gid)
+        base = groups_mod.slug(name)
+        folder, n = base, 2
+        while folder in folders:
+            folder, n = f"{base}-{n}", n + 1
+        folders.add(folder)
+        g = {**g, "id": gid, "name": name}
+        try:
+            groups_mod.check_refs(g, devs, data)
+        except groups_mod.GroupError as exc:
+            raise RecipeError(str(exc), exc.code, **exc.extra) from None
+        spec = dict(g.get("members") or {})
+        member_ids = groups_mod.members(g, devs, data)
+        if not member_ids and not spec.get("links"):
+            raise RecipeError(f"{name} has no devices", "empty_group", group=gid)
+        flt = dict(g.get("filter") or {})
+        out.append(
+            {
+                "id": gid,
+                "name": name,
+                "folder": folder,
+                "color": str(g.get("color") or ""),
+                "spec": spec,
+                "members": member_ids,
+                "links": list(spec.get("links") or []),
+                "listen": "edge" if g.get("listen") == "edge" else "devices",
+                "filter": flt,
+                "display_filter": str(g.get("display_filter") or "").strip(),
+                "snaplen": groups_mod.HEADERS_SNAPLEN if g.get("headers_only") else 0,
+            }
+        )
+    if not out:
+        raise RecipeError("Add a capture group", "no_groups")
+    return out
+
+
 def _short(command: str, n: int = 48) -> str:
     line = " ".join(command.split())
     return line if len(line) <= n else line[: n - 1] + "…"
@@ -186,11 +268,21 @@ def expand(
     max_blocks: int,
     names: dict[str, str] | None = None,
     resolve: Callable[[str], str | None] = lambda _h: None,
+    data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Check a recipe and expand it into blocks the recording plays.
     ``names``: node id → name (block names); ``resolve``: host (IP or name) →
-    node id (a step's ssh targets)."""
+    node id (a step's ssh targets); ``data``: the topology (groups)."""
     names = names or {}
+    data = data or {}
+    devs = groups_mod.devices(data)
+    groups = capture_groups(raw, data, devs)
+    by_group = {g["id"]: g for g in groups}
+    home_ip = {
+        str(c.get("id")): str(c.get("ip") or "").strip()
+        for _, _, c in _iter_containers(data)
+        if str(c.get("ip") or "").strip()
+    }
     background = list(raw.get("background") or [])
     steps = list(raw.get("steps") or [])
     if len(background) + len(steps) > max_blocks:
@@ -238,6 +330,12 @@ def expand(
         blocks.append(out)
         return out
 
+    def group_of(gid: Any, what: str) -> dict[str, Any]:
+        g = by_group.get(str(gid or ""))
+        if g is None:
+            raise RecipeError(f"{what} names no group {gid!r}", "unknown_group", group=gid)
+        return g
+
     for i, item in enumerate(background):
         kind = item.get("kind")
         label = str(item.get("label") or "").strip()
@@ -249,6 +347,76 @@ def expand(
             "seconds": None,
         }
         what = f"Background {i + 1}"
+        if item.get("group"):
+            src = group_of(item["group"], what)
+            dst = group_of(item["to_group"], what) if item.get("to_group") else None
+            running = [n for n in src["members"] if n in deployed]
+            if not running:
+                raise RecipeError(
+                    f"{what}: no device of {src['name']} is deployed", "node_not_deployed"
+                )
+            to_nodes = [n for n in dst["members"] if n in deployed] if dst else []
+            if kind == "traffic":
+                if not to_nodes:
+                    raise RecipeError(f"{what}: pick the group it sends to", "empty_traffic")
+                block(
+                    id=bid[:40],
+                    item_id=item.get("id"),
+                    section="background",
+                    kind="traffic",
+                    name=f"Traffic {src['name']} → {dst['name']}",
+                    timing=timing,
+                    label=label,
+                    flows=[],
+                    patterns=[
+                        {
+                            "id": "p1",
+                            "kind": "clients_to_servers",
+                            "clients": running,
+                            "servers": to_nodes,
+                            "each": "one",
+                            "protocol": item.get("protocol") or "tcp",
+                            "bitrate": str(item.get("bitrate") or "1M"),
+                        }
+                    ],
+                )
+                continue
+            if kind not in ("repeat", "run"):
+                raise RecipeError(f"{what} has an unknown kind {kind!r}", "bad_kind")
+            command = str(item.get("command") or "").strip()
+            if not command:
+                raise RecipeError(f"{what} has no command", "empty_command", item=item.get("id"))
+            dest_ips = [[n, home_ip[n]] for n in to_nodes if n in home_ip]
+            if "{to}" in command and not dest_ips:
+                raise RecipeError(
+                    f"{what}: {{to}} needs a group to send to, with addresses", "no_destinations"
+                )
+            every = float(item.get("every_s") or 2.0)
+            prefix = (
+                f"Every {_seconds(every)} s on {src['name']}"
+                if kind == "repeat"
+                else f"On {src['name']}"
+            )
+            block(
+                id=bid[:40],
+                item_id=item.get("id"),
+                section="background",
+                kind="group",
+                run_kind=kind,
+                name=f"{prefix}: {_short(command)}",
+                timing=timing,
+                label=label,
+                group=src["id"],
+                to_group=dst["id"] if dst else "",
+                template=command,
+                every_s=every,
+                members=running,
+                dest_ips=dest_ips,
+                seed=f"{raw.get('id') or ''}:{item.get('id') or bid}",
+                nodes=running,
+                attribution={"targets": to_nodes if dst and dest_ips else []},
+            )
+            continue
         if kind == "traffic":
             if not item.get("flows"):
                 raise RecipeError(f"{what} has no flows", "empty_traffic", item=item.get("id"))
@@ -368,15 +536,8 @@ def expand(
         "warmup_s": float(options.get("warmup_s", 3.0)),
         "tail_s": float(options.get("tail_s", 3.0)),
         "duration_s": duration,
-        "points": [
-            {
-                "id": str(c.get("id") or ""),
-                "target": c["target"],
-                "filter": str(c.get("filter") or "").strip(),
-                "snaplen": 128 if c.get("headers_only") else 0,
-            }
-            for c in raw.get("capture") or []
-        ],
+        "chunk_s": max(int(float(options.get("chunk_minutes") or 30) * 60), 10),
+        "groups": groups,
         "blocks": blocks,
         "labeling": labeling_of(raw, known=known, labels=order),
         "outputs": outputs_of(options),

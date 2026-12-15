@@ -211,14 +211,23 @@ export type DatasetRule = Full<NonNullable<RawRecipe['rules']>[number]>;
 export type DatasetCapture = Full<NonNullable<RawRecipe['capture']>[number]>;
 export type DatasetLabel = Full<NonNullable<RawRecipe['labels']>[number]>;
 export type DatasetOptions = Full<NonNullable<RawRecipe['options']>>;
+type RawGroup = NonNullable<RawRecipe['groups']>[number];
+export type DatasetMembers = Full<NonNullable<RawGroup['members']>>;
+export type DatasetFilter = Full<NonNullable<RawGroup['filter']>>;
+export type DatasetPeer = DatasetFilter['peers'][number];
+export type DatasetProtocol = DatasetFilter['protocols'][number];
+/** A capture group: devices captured together into their own folder of the dataset. */
+export type DatasetGroup = Omit<Full<RawGroup>, 'members' | 'filter'> & { members: DatasetMembers; filter: DatasetFilter };
 
 /** A dataset recipe, stored exactly as the backend's recording API takes it
- *  (where to capture, what runs the whole time, the steps, the labels); the
+ *  (the capture groups, what runs the whole time, the steps, the labels); the
  *  type is generated from the backend's OpenAPI document. */
-export type DatasetRecipe = Omit<Full<RawRecipe>, 'background' | 'steps' | 'rules' | 'capture' | 'labels' | 'options'> & {
+export type DatasetRecipe = Omit<Full<RawRecipe>, 'groups' | 'background' | 'steps' | 'rules' | 'capture' | 'labels' | 'options'> & {
+  groups: DatasetGroup[];
   background: DatasetBackground[];
   steps: DatasetStep[];
   rules: DatasetRule[];
+  /** Before groups: capture points (the editor turns them into groups). */
   capture: DatasetCapture[];
   labels: DatasetLabel[];
   options: DatasetOptions;

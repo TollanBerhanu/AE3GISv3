@@ -1,24 +1,29 @@
-"""Dataset recordings: capture points + labelled activity, as a job.
+"""Dataset recordings: capture groups + labelled activity, as a job.
 
-A recording plays a recipe on a deployed lab: it starts every capture point
-together (one tcpdump sidecar per interface, ``services.capture.CaptureSession``),
-waits a moment (warm-up), plays the activity blocks stage by stage
+A recording plays a recipe on a deployed lab: it starts every capture point of
+every group together (one helper running a tcpdump per interface that writes
+pcap chunks straight to disk, ``services.datasets.capture``), waits a moment
+(warm-up), plays the activity blocks stage by stage
 (``domain.datasets.schedule``, ``services.datasets.blocks``) while writing the
 activity ledger, lets the lab settle (tail), and stops the captures. A build
-(``services.datasets.build``) then turns the pcaps into a dataset; by default
+(``services.datasets.build``) then turns the chunks into a dataset; by default
 one starts by itself when the recording ends.
 
 The lab is the recording's while it runs (``services.activity``): traffic,
 scenario and background runs are refused, and a recording does not start
-over them.
+over them. A recording ends when its activity does, at its duration, when
+stopped, past ``dataset_max_seconds``, past ``dataset_max_bytes`` (if set),
+when the data volume's free space falls under ``dataset_min_free_bytes``, or
+when every capture point has stopped; a single point that stops (its node
+went away) is reported and the rest go on.
 
 Jobs: kind ``dataset_record``, subject ``dataset:<topology>``, stoppable
 (stopping ends the activity, keeps everything recorded, and still builds).
 Steps: ``images`` → ``prepare`` → ``capture`` → ``warmup`` → ``timeline`` →
 ``tail`` → ``finish``.
 
-Artifacts (flat, in the job's directory): ``capture-NN-<machine>-<iface>.pcap``
-per capture point, ``ledger.ndjson``, ``recipe.json`` (the normalized
+Artifacts (in the job's directory): ``pcaps/<group>/<machine>-<iface>/<time>.pcap``
+chunks per capture point, ``ledger.ndjson``, ``recipe.json`` (the normalized
 recipe), ``addresses.json`` (IP → node), ``run.json`` (request, environment,
 result) and ``traffic-<block>.ndjson`` (each traffic block's driver output).
 """
@@ -41,16 +46,16 @@ from sqlalchemy.orm import Session
 import catalog
 from api.errors import Conflict, Invalid
 from db.models import Job, Topology
+from domain.datasets import groups as groups_mod
 from domain.datasets.addressing import AddressBook, address_map
 from domain.datasets.ledger import fold
 from domain.datasets.recipe import RecipeError, expand, timing_of
 from domain.datasets.schedule import Timeline
-from domain.links import TargetError, interfaces_by_node, resolve_target
 from domain.topology import iter_containers
 from engine.base import EngineState
 from services import activity, deployment, environment, events, jobs, marked, monitor, traffic
-from services.capture import CaptureSession, last_error_line, tcpdump_totals
 from services.datasets.blocks import BlockRun, LedgerWriter, RecordingContext
+from services.datasets.capture import GroupCapture
 from services.jobs import JobRunner
 from services.live import Channel
 
@@ -61,9 +66,10 @@ LEDGER_NAME = "ledger.ndjson"
 RECIPE_NAME = "recipe.json"
 ADDRESSES_NAME = "addresses.json"
 RUN_NAME = "run.json"
-READY_TIMEOUT_S = 15.0
+READY_TIMEOUT_S = 15.0  # plus a little per point
 CUT_GRACE_S = 20.0  # blocks get this long to wind down once cut
-STATUS_EVERY_S = 1.0
+STATUS_EVERY_S = 2.0
+DISK_EVERY_S = 5.0
 
 # Running recordings' live state, by job id (a live view starts from it).
 _ACTIVE: dict[str, dict[str, Any]] = {}
@@ -85,50 +91,57 @@ def slug(text: str) -> str:
 # ── starting (request side) ──────────────────────────────────────────
 
 
-def _resolve_points(
-    links: list[dict[str, Any]], points: list[dict[str, Any]], limit: int
+def _resolve_groups(
+    recipe: dict[str, Any],
+    links: list[dict[str, Any]],
+    data: dict[str, Any],
+    book: AddressBook,
+    limit: int,
 ) -> list[dict[str, Any]]:
-    """Each recipe point as the interfaces it captures (a whole node is every
-    interface it has), deduplicated, as capture entries."""
+    """Every group's capture points on the deployed lab, with the group's
+    compiled filter (``groups[i]`` gains ``bpf``, ``direction`` and its
+    point count). Point ids are ``<group folder>:<machine>-<iface>``."""
+    devs = groups_mod.devices(data)
+    group_members = {g["id"]: g["members"] for g in recipe["groups"]}
     out: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
-    by_node = interfaces_by_node(links)
-    for p in points:
-        target = dict(p["target"])
+    for g in recipe["groups"]:
+        found = groups_mod.points(
+            {"listen": g["listen"], "members": {"links": g["links"]}},
+            g["members"],
+            links,
+            devs,
+            folder=g["folder"],
+        )
+        if not found:
+            raise Conflict(
+                f"{g['name']} captures nothing: none of its devices is on a deployed link"
+                + (" at the group's edge" if g["listen"] == "edge" else ""),
+                code="empty_group",
+                group=g["id"],
+            )
         try:
-            if target.get("kind") == "node":
-                eps = by_node.get(str(target.get("node_id")), [])
-                if not eps:
-                    raise TargetError(
-                        f"{target.get('node_id')} has no deployed interfaces",
-                        code="interface_not_deployed",
-                    )
-            else:
-                eps = [resolve_target(links, target)]
-        except TargetError as exc:
-            raise Conflict(str(exc), code=exc.code, point=p.get("id")) from None
-        for ep in eps:
-            key = (ep.node_id, ep.interface)
-            if key in seen:
-                continue
-            seen.add(key)
-            idx = len(out)
-            name = f"{ep.machine}-{ep.interface}"
+            bpf, direction = groups_mod.compile_filter(
+                g["filter"], book=book, group_members=group_members, data=data, group_name=g["name"]
+            )
+        except groups_mod.GroupError as exc:
+            raise Invalid(str(exc), code=exc.code, group=g["id"]) from None
+        g.update(bpf=bpf, direction=direction, points=len(found))
+        for p in found:
             out.append(
                 {
-                    "id": name,
-                    "point": str(p.get("id") or ""),
-                    "endpoint": ep.to_dict(),
-                    "filter": (p.get("filter") or "").strip(),
-                    "snaplen": int(p.get("snaplen") or 0),
-                    "file": f"capture-{idx:02d}-{slug(name)}"[:56] + ".pcap",
+                    "id": f"{g['folder']}:{p.id}",
+                    "group": g["id"],
+                    "name": p.id,
+                    "endpoint": p.endpoint.to_dict(),
+                    "dir": p.dir,
+                    "bpf": bpf,
+                    "direction": direction,
+                    "snaplen": g["snaplen"],
                 }
             )
-    if not out:
-        raise Invalid("The recipe has no capture points", code="no_points")
     if len(out) > limit:
         raise Invalid(
-            f"The capture points are {len(out)} interfaces; the limit is {limit}",
+            f"The groups capture {len(out)} interfaces; the limit is {limit}",
             code="too_many_points",
             limit=limit,
         )
@@ -233,12 +246,14 @@ def start_recording(db: Session, runner: JobRunner, topo: Topology, req: dict[st
                 code="lab_busy",
                 jobs=busy,
             )
-        free = shutil.disk_usage(runner.artifacts.directory.parent).free
-        if free < settings.dataset_max_bytes:
+        free = _free_bytes(runner.artifacts.directory)
+        need = max(2 * settings.dataset_min_free_bytes, settings.dataset_max_bytes)
+        if free < need:
             raise Conflict(
-                f"Only {free / 1e9:.1f} GB of disk is free; a recording may need "
-                f"{settings.dataset_max_bytes / 1e9:.1f} GB",
+                f"Only {free / 1e9:.1f} GB of disk is free; a recording needs at least "
+                f"{need / 1e9:.1f} GB",
                 code="low_disk",
+                free=free,
             )
         state = EngineState.from_dict(topo.engine_state)
         assert state is not None
@@ -255,6 +270,7 @@ def start_recording(db: Session, runner: JobRunner, topo: Topology, req: dict[st
                 max_blocks=settings.dataset_max_blocks,
                 names=names,
                 resolve=resolver(state, data, names),
+                data=data,
             )
         except RecipeError as exc:
             raise Invalid(str(exc), code=exc.code, **exc.extra) from None
@@ -265,7 +281,8 @@ def start_recording(db: Session, runner: JobRunner, topo: Topology, req: dict[st
                 limit=settings.dataset_max_seconds,
             )
         links, mapping = deployment.deployed_links(topo)
-        captures = _resolve_points(links, recipe["points"], settings.dataset_max_points)
+        book = AddressBook(address_map(state.links, data, state.nodes))
+        captures = _resolve_groups(recipe, links, data, book, settings.dataset_max_points)
         _plan_traffic(topo, state, recipe["blocks"], settings.traffic_max_flows)
         node_ids = list(
             dict.fromkeys(
@@ -296,7 +313,8 @@ def start_recording(db: Session, runner: JobRunner, topo: Topology, req: dict[st
             db,
             type="dataset.requested",
             message=f"Dataset recording requested: {recipe['name']} "
-            f"({len(captures)} capture point(s), {len(recipe['blocks'])} block(s))",
+            f"({len(recipe['groups'])} group(s), {len(captures)} capture point(s), "
+            f"{len(recipe['blocks'])} block(s))",
             topology_id=topo.id,
             job_id=job.id,
         )
@@ -307,6 +325,13 @@ def start_recording(db: Session, runner: JobRunner, topo: Topology, req: dict[st
 
 
 # ── the job ───────────────────────────────────────────────────────────
+
+
+def _free_bytes(path: Path) -> int:
+    probe = path
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    return shutil.disk_usage(probe).free
 
 
 def _write_json(path: Path, data: Any) -> None:
@@ -330,7 +355,8 @@ class _Live:
             "t0": None,
             "activity_start": None,
             "elapsed": 0.0,
-            "points": [],
+            "groups": {},
+            "disk_free": None,
             "blocks": {
                 b["id"]: {"status": "pending", "started_at": None, "ended_at": None}
                 for b in recipe["blocks"]
@@ -350,6 +376,19 @@ class _Live:
 
     def close(self) -> None:
         _ACTIVE.pop(self.job_id, None)
+
+
+class _Rates:
+    """Bytes per second per group, between two status updates."""
+
+    def __init__(self) -> None:
+        self.last: dict[str, tuple[float, int]] = {}
+
+    def update(self, groups: dict[str, dict[str, Any]], now: float) -> None:
+        for gid, g in groups.items():
+            t, b = self.last.get(gid, (now, g["bytes"]))
+            g["rate_bps"] = round((g["bytes"] - b) * 8 / (now - t), 1) if now > t else 0.0
+            self.last[gid] = (now, g["bytes"])
 
 
 async def run_recording(runner: JobRunner, job_id: str) -> None:
@@ -372,7 +411,7 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
     live = _Live(job_id, channel, recipe)
     owner = settings.ensure_instance_id()
     started = datetime.now(UTC)
-    sessions: list[CaptureSession] = []
+    cap: GroupCapture | None = None
     runs: dict[str, tuple[BlockRun, asyncio.Task]] = {}
     env: dict[str, Any] = {}
     stopped_by: str | None = None
@@ -382,15 +421,10 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
     capture_error: str | None = None
     nodes = list(dict.fromkeys(n for b in blocks for n in b["nodes"]))
     marked_monitor = False
+    rates = _Rates()
 
     def publish(msg: dict[str, Any]) -> None:
         channel.publish_threadsafe(msg, replay=False)
-
-    def points_view() -> list[dict[str, Any]]:
-        out = []
-        for cap, s in zip(captures, sessions, strict=False):
-            out.append({"id": cap["id"], **s.stats()})
-        return out
 
     closed: set[str] = set()
 
@@ -428,26 +462,42 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(runner.stop_event(job_id).wait(), timeout=seconds)
 
+    def status_now(now: float) -> dict[str, Any]:
+        assert cap is not None
+        groups = cap.set.by_group()
+        rates.update(groups, now)
+        live.state["groups"] = groups
+        live.state["elapsed"] = round(now - (t0 or now), 1)
+        return {
+            "type": "status",
+            "elapsed": live.state["elapsed"],
+            "groups": groups,
+            "disk_free": live.state["disk_free"],
+        }
+
     try:
         if topo.status != "deployed" or state is None:
             raise RuntimeError("The topology is not deployed")
         has_traffic = any(b["kind"] == "traffic" for b in blocks)
-        tool = catalog.tool_image("capture")
-        driver_image = catalog.tool_image("driver")
+        tool = catalog.tool_image("driver")
         async with runner.step(job_id, "images"):
             assert runner.images is not None
             await runner.images.ensure_images(
                 runner,
                 job_id,
-                list(dict.fromkeys([tool] + ([driver_image] if has_traffic else []))),
+                [tool],
                 stale_event="dataset.images_stale",
                 rebuild_stale=True,
             )
 
-        async with runner.step(job_id, "prepare", message=f"{len(captures)} capture point(s)"):
+        async with runner.step(
+            job_id,
+            "prepare",
+            message=f"{len(recipe['groups'])} group(s), {len(captures)} capture point(s)",
+        ):
             # Leftovers of an earlier recording that did not end cleanly.
             await marked.kill_marked(engine, state, nodes, "ds-", prefix=True)
-            pids = await engine.node_pids(state) if has_traffic else {}
+            pids = await engine.node_pids(state)
             if has_traffic:
                 missing = sorted(
                     {
@@ -469,7 +519,13 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
                 topo,
                 state,
                 tool_ref=tool,
-                extra={"dataset": {"points": len(captures), "blocks": len(blocks)}},
+                extra={
+                    "dataset": {
+                        "groups": len(recipe["groups"]),
+                        "points": len(captures),
+                        "blocks": len(blocks),
+                    }
+                },
             )
             _write_json(
                 store.path(job_id, RUN_NAME),
@@ -478,29 +534,37 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
 
         async with runner.step(job_id, "capture", message=f"Starting {len(captures)} capture(s)"):
             live.phase("capture")
-            per_point = max(settings.dataset_max_bytes // max(len(captures), 1), 10_000_000)
-            for cap in captures:
-                session = CaptureSession(
-                    engine,
-                    state,
-                    cap["endpoint"],
-                    store.path(job_id, cap["file"]),
-                    image=tool,
-                    job_id=job_id,
-                    owner=owner,
-                    purpose="dataset",
-                    snaplen=cap["snaplen"],
-                    bpf=cap["filter"],
-                    max_bytes=per_point,
+            cap = GroupCapture(
+                engine,
+                settings,
+                image=tool,
+                job_id=job_id,
+                owner=owner,
+                lab_hash=state.lab_hash,
+                points=captures,
+                directory=rec_dir,
+                chunk_s=int(recipe.get("chunk_s") or 1800),
+            )
+            await cap.start(pids)
+            await cap.wait_ready(READY_TIMEOUT_S + 0.02 * len(captures))
+            groups = cap.set.by_group()
+            for g in recipe["groups"]:
+                if not (groups.get(g["id"]) or {}).get("ready"):
+                    why = next(
+                        (
+                            s["error"]
+                            for c in captures
+                            if c["group"] == g["id"] and (s := cap.set.state[c["id"]])["error"]
+                        ),
+                        cap.why() if cap.exited else "",
+                    )
+                    raise RuntimeError(f"The capture of {g['name']} did not start: {why}")
+            failed = [c["id"] for c in captures if cap.set.state[c["id"]]["status"] == "failed"]
+            if failed:
+                runner.log(
+                    job_id,
+                    f"{len(failed)} capture point(s) did not start: " + ", ".join(failed[:20]),
                 )
-                sessions.append(session)
-                await session.check_attached()
-            await asyncio.gather(*(s.start() for s in sessions))
-            ready = await asyncio.gather(*(s.wait_ready(READY_TIMEOUT_S) for s in sessions))
-            for cap, s, ok in zip(captures, sessions, ready, strict=True):
-                if not ok:
-                    why = last_error_line(s.relay.stderr) if s.relay else "no output"
-                    raise RuntimeError(f"The capture on {cap['id']} did not start: {why}")
             t0 = time.time()
             live.state["t0"] = t0
             ledger.write({"e": "recording", "state": "capturing", "t": t0})
@@ -530,7 +594,7 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
                     directory=rec_dir,
                     publish=publish,
                     pids=pids,
-                    driver_image=driver_image,
+                    driver_image=tool,
                 )
                 tl = Timeline(
                     timings,
@@ -539,7 +603,7 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
                     max_s=float(settings.dataset_max_seconds),
                 )
                 stop = asyncio.ensure_future(runner.stop_event(job_id).wait())
-                last_status = 0.0
+                last_status = last_disk = 0.0
                 try:
                     while True:
                         now = time.time()
@@ -558,25 +622,22 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
                         if (why := tl.why_over(now)) is not None:
                             stopped_by = why
                             break
-                        total = sum(s.relay.committed for s in sessions if s.relay)
-                        if total >= settings.dataset_max_bytes or any(
-                            s.relay and s.relay.limit_hit for s in sessions
-                        ):
+                        total = cap.set.total_bytes()
+                        if settings.dataset_max_bytes and total >= settings.dataset_max_bytes:
                             stopped_by = "limit:size"
                             break
-                        dead = next(
-                            (
-                                c
-                                for c, s in zip(captures, sessions, strict=True)
-                                if s.pump and s.pump.done()
-                            ),
-                            None,
-                        )
-                        if dead is not None:
-                            s = sessions[captures.index(dead)]
+                        if now - last_disk >= DISK_EVERY_S:
+                            last_disk = now
+                            free = _free_bytes(rec_dir)
+                            live.state["disk_free"] = free
+                            if free < settings.dataset_min_free_bytes:
+                                stopped_by = "limit:disk"
+                                break
+                        if cap.exited or not cap.set.live():
                             capture_error = (
-                                f"The capture on {dead['id']} stopped: "
-                                f"{last_error_line(s.relay.stderr) if s.relay else ''}"
+                                "Every capture point stopped"
+                                if not cap.exited
+                                else f"The capture helper stopped: {cap.why()}"
                             )
                             stopped_by = "capture_exit"
                             break
@@ -590,16 +651,7 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
                             runs[bid] = (run, asyncio.ensure_future(run.run()))
                         if now - last_status >= STATUS_EVERY_S:
                             last_status = now
-                            live.state["elapsed"] = round(now - (t0 or now), 1)
-                            live.state["points"] = points_view()
-                            channel.publish(
-                                {
-                                    "type": "status",
-                                    "elapsed": live.state["elapsed"],
-                                    "points": live.state["points"],
-                                },
-                                replay=False,
-                            )
+                            channel.publish(status_now(now), replay=False)
                             running = len(tl.running())
                             runner.progress(
                                 job_id,
@@ -632,10 +684,11 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
 
         async with runner.step(job_id, "finish"):
             live.phase("finish")
-            await asyncio.gather(*(s.stop(2.0 if fast else 5.0) for s in sessions))
+            await cap.stop(5.0 if fast else 30.0)
             t_end = time.time()
             ledger.write({"e": "recording", "state": "end", "t": t_end})
-            if capture_error and not any(s.stats()["packets"] for s in sessions):
+            channel.publish(status_now(t_end), replay=False)
+            if capture_error and not cap.set.total_bytes():
                 raise RuntimeError(capture_error)
     finally:
         # Whatever is still running (a failure or a cancel got here first).
@@ -652,10 +705,11 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
         if state is not None and nodes:
             with contextlib.suppress(Exception):
                 await marked.kill_marked(engine, state, nodes, f"ds-{job_id}-", prefix=True)
-        for s in sessions:
+        if cap is not None:
             with contextlib.suppress(Exception):
-                await s.abort()
-            await s.remove()
+                if not cap.exited:
+                    await cap.stop(5.0)
+            await cap.remove()
         with contextlib.suppress(Exception):
             await engine.remove_sidecars(job_id=job_id)
         t_end = t_end or time.time()
@@ -668,7 +722,7 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
         result = _result(
             recipe,
             captures,
-            sessions,
+            cap,
             ledger.events,
             started,
             t0,
@@ -677,8 +731,6 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
             stopped_by,
             capture_error,
         )
-        for s in sessions:
-            s.close()
         live.close()
         build_id = None
         if params.get("auto_build") and stopped_by != "shutdown" and result["packets"]:
@@ -713,7 +765,7 @@ def _auto_build(runner: JobRunner, job_id: str) -> str | None:
 def _result(
     recipe: dict[str, Any],
     captures: list[dict[str, Any]],
-    sessions: list[CaptureSession],
+    cap: GroupCapture | None,
     events_: list[dict[str, Any]],
     started: datetime,
     t0: float | None,
@@ -724,25 +776,50 @@ def _result(
 ) -> dict[str, Any]:
     led = fold(events_, ended_at=t_end)
     origin = t0 or t_end
+    states = cap.set.state if cap is not None else {}
     points = []
-    for i, cap in enumerate(captures):
-        s = sessions[i] if i < len(sessions) else None
-        stats = s.stats() if s else {"packets": 0, "bytes": 0, "file_bytes": 0}
-        totals = tcpdump_totals(s.relay.stderr) if s and s.relay else {}
-        ep = cap["endpoint"]
+    for c in captures:
+        st = states.get(c["id"]) or {}
+        ep = c["endpoint"]
         points.append(
             {
-                "id": cap["id"],
-                "point": cap["point"],
+                "id": c["id"],
+                "group": c["group"],
+                "name": c["name"],
                 "node_id": ep["node_id"],
                 "machine": ep["machine"],
                 "interface": ep["interface"],
                 "connection_id": ep.get("connection_id"),
-                "filter": cap["filter"],
-                "snaplen": cap["snaplen"],
-                "file": cap["file"] if stats["file_bytes"] else None,
-                "dropped_by_kernel": totals.get("dropped_by_kernel"),
-                **stats,
+                "dir": c["dir"],
+                "status": st.get("status") or "failed",
+                "error": st.get("error") or "",
+                "packets": int(st.get("packets") or 0),
+                "dropped_by_kernel": int(st.get("dropped") or 0),
+                "file_bytes": int(st.get("bytes") or 0),
+                "files": int(st.get("files") or 0),
+            }
+        )
+    per_group = cap.set.by_group() if cap is not None else {}
+    groups = []
+    for g in recipe["groups"]:
+        agg = per_group.get(g["id"]) or {}
+        groups.append(
+            {
+                "id": g["id"],
+                "name": g["name"],
+                "folder": g["folder"],
+                "color": g.get("color") or "",
+                "members": len(g["members"]),
+                "listen": g["listen"],
+                "bpf": g.get("bpf") or "",
+                "direction": g.get("direction"),
+                "display_filter": g.get("display_filter") or "",
+                "snaplen": g.get("snaplen") or 0,
+                "points": agg.get("points", 0),
+                "failed_points": agg.get("failed", 0),
+                "packets": agg.get("packets", 0),
+                "bytes": agg.get("bytes", 0),
+                "dropped_by_kernel": agg.get("dropped", 0),
             }
         )
     blocks = []
@@ -754,7 +831,8 @@ def _result(
                 "name": b["name"],
                 "kind": b["kind"],
                 "label": b["label"],
-                "nodes": b["nodes"],
+                "nodes": b["nodes"] if b["kind"] != "group" else [],
+                "devices": len(b["nodes"]),
                 "status": rec.status if rec else None,
                 "skipped": rec.skipped if rec else None,
                 "start_s": round(rec.start - origin, 3) if rec and rec.start else None,
@@ -777,6 +855,7 @@ def _result(
         "duration_s": round(t_end - t0, 3) if t0 else 0.0,
         "stopped_by": stopped_by,
         "error": capture_error,
+        "groups": groups,
         "points": points,
         "blocks": blocks,
         "packets": sum(p["packets"] for p in points),

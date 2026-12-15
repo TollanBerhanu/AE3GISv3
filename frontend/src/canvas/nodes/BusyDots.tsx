@@ -11,3 +11,15 @@ export function BusyDots({ colors }: { colors: string[] }) {
     </span>
   );
 }
+
+/** A collapsed subnet or site card: how many devices inside belong to the set
+ *  being edited (a dataset's capture group), in its colour. */
+export function MarkedCount({ marked }: { marked: { color: string; label: string; count: number } }) {
+  const text = `${marked.count} device${marked.count === 1 ? '' : 's'} in ${marked.label}`;
+  return (
+    <span className="flex shrink-0 items-center gap-1 rounded-full border px-1.5 text-2xs font-medium tabular-nums leading-4 text-fg" style={{ borderColor: marked.color }} aria-label={text} title={text} data-marked="">
+      <span className="size-1.5 rounded-full" style={{ backgroundColor: marked.color }} aria-hidden />
+      {marked.count}
+    </span>
+  );
+}

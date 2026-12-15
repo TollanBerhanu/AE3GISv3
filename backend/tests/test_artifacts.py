@@ -11,7 +11,7 @@ from services.artifacts import ArtifactStore
 
 def test_store_rejects_names_outside_the_job_dir(tmp_path):
     store = ArtifactStore(tmp_path)
-    for bad in ("../x", "a/b", ".hidden", "", "x" * 80):
+    for bad in ("../x", "a/../b", ".hidden", "", "x" * 80):
         with pytest.raises(ValueError):
             store.path("abc123", bad)
     with pytest.raises(ValueError):
@@ -53,3 +53,23 @@ def test_download_and_list_artifacts(app, client):
     assert client.get(f"/api/v1/jobs/{job_id}/artifacts/missing.pcap").status_code == 404
     assert client.get(f"/api/v1/jobs/{job_id}/artifacts/..%2Fx").status_code == 404
     assert client.get("/api/v1/jobs/nope/artifacts").status_code == 404
+    # Nested names: a dataset's per-group files; listed only at the top.
+    app.state.artifacts.path(job_id, "groups/office/flows.csv", create_dir=True).write_text("a\n")
+    r = client.get(f"/api/v1/jobs/{job_id}/artifacts/groups/office/flows.csv")
+    assert r.status_code == 200 and r.content == b"a\n"
+    assert "flows.csv" in r.headers["content-disposition"]
+    assert [a["name"] for a in client.get(f"/api/v1/jobs/{job_id}/artifacts").json()] == [
+        "capture.pcap"
+    ]
+    for bad in ("groups//x", "groups/.x", "groups/%2E%2E/x"):
+        assert client.get(f"/api/v1/jobs/{job_id}/artifacts/{bad}").status_code in (404, 405)
+
+
+def test_artifact_names_may_be_nested_but_never_escape(tmp_path):
+    store = ArtifactStore(tmp_path)
+    assert store.path("abc", "pcaps/g/p1/x.pcap") == tmp_path / "abc/pcaps/g/p1/x.pcap"
+    p = store.path("abc", "pcaps/g/p1/x.pcap", create_dir=True)
+    assert p.parent.is_dir()
+    for bad in ("../x", "a/../b", "a//b", "/a", "a/", ".hidden", "a/b/c/d/e/f/g"):
+        with pytest.raises(ValueError):
+            store.path("abc", bad)

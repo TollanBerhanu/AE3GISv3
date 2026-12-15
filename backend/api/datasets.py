@@ -19,11 +19,13 @@ from sqlalchemy.orm import Session
 
 from api.access import owned_topology, readable_job, writable_job, ws_guard
 from api.deps import get_artifacts, get_db, get_runner
-from api.errors import Conflict, Invalid
+from api.errors import Conflict, Invalid, NotFound
 from api.live_ws import ClientGone, forward, unless_disconnected
 from api.schemas import (
     DatasetBuildOut,
     DatasetBuildRequest,
+    DatasetFilterCheck,
+    DatasetFilterCheckOut,
     DatasetRecipe,
     DatasetRecordingOut,
     DatasetRecordingRequest,
@@ -33,7 +35,7 @@ from db.models import Job, Topology
 from services import jobs, live, topologies
 from services.accounts import Identity
 from services.artifacts import ArtifactStore
-from services.datasets import build, export, recording, store
+from services.datasets import build, export, filters, recording, store
 from services.jobs import JobRunner
 from services.live import LiveHub
 
@@ -80,6 +82,39 @@ def start_recording(
         req["recipe"] = stored_recipe_payload(topo.data or {}, body.recipe_id)
     job = recording.start_recording(db, runner, topo, req)
     return store.recording_out(db, job, artifacts)
+
+
+@router.post(
+    "/topologies/{topology_id}/datasets/filters/check", response_model=DatasetFilterCheckOut
+)
+async def check_filters(
+    topology_id: str,
+    body: DatasetFilterCheck,
+    db: Session = Depends(get_db),
+    _: Topology = Depends(owned_topology),
+    __: Identity = Depends(require_staff),
+):
+    """Check filters before recording: a recipe ``group``'s filter is compiled
+    as the recording would (``compiled``, ``direction``) and checked, like a
+    ``bpf`` given as text (libpcap) and a Wireshark ``display`` filter
+    (tshark). ``checked`` is false where the tool is missing here."""
+    topo = topologies.get_or_404(db, topology_id)
+    data = topo.data or {}
+    out: dict[str, Any] = {}
+    bpf = body.bpf
+    if body.recipe is not None and body.group:
+        links = (topo.engine_state or {}).get("links") or []
+        made = filters.compile_group(body.recipe.model_dump(), body.group, data, links)
+        if made.get("error"):
+            out["error"] = made["error"]
+        else:
+            out["compiled"], out["direction"] = made["bpf"], made["direction"]
+            bpf = made["bpf"]
+    if bpf is not None:
+        out["bpf"] = await asyncio.to_thread(filters.check_bpf, bpf)
+    if body.display is not None:
+        out["display"] = await asyncio.to_thread(filters.check_display, body.display)
+    return out
 
 
 @router.get(
@@ -164,23 +199,42 @@ def get_build(
 )
 def download_build(
     job_id: str,
-    pcaps: bool = Query(default=True, description="Include the recording's pcaps and ledger"),
+    pcaps: bool = Query(default=True, description="Include the recording's pcap files"),
+    group: str | None = Query(default=None, description="Only this group (its id)"),
+    tables_only: bool = Query(
+        default=False, description="Only the tables, README, manifest and labels"
+    ),
     db: Session = Depends(get_db),
     artifacts: ArtifactStore = Depends(get_artifacts),
     _: Job = Depends(readable_job),
     __: Identity = Depends(require_staff),
 ):
-    """The dataset as a zip, streamed: README, manifest, tables, labels and
-    (``pcaps``) the recording's pcaps, ledger and recipe."""
+    """The dataset as a zip, streamed: README, manifest, labels, each group's
+    tables and (``pcaps``) the recording's pcap files, ledger and recipe; or
+    one ``group``'s share; or (``tables_only``) no pcaps and no recording."""
     job = store.get_build(db, job_id)
     if job.status != "succeeded":
         raise Conflict("The build has not finished", code="build_not_ready", status=job.status)
     rec = store.get_recording(db, (job.params or {}).get("recording_id") or "")
-    files = [p["file"] for p in (rec.result or {}).get("points") or [] if p.get("file")]
+    groups = {g["id"]: g for g in ((rec.params or {}).get("recipe") or {}).get("groups") or []}
+    if group is not None and group not in groups:
+        raise NotFound("Group")
+    dirs = [
+        c["dir"]
+        for c in (rec.params or {}).get("captures") or []
+        if group is None or c.get("group") == group
+    ]
     stamp = (rec.started_at or rec.created_at).strftime("%Y%m%d-%H%M%S")
     top = f"{recording.slug((rec.params or {}).get('label') or 'dataset')}-{stamp}"
+    if group is not None:
+        top += f"-{groups[group]['folder']}"
     entries = export.entries(
-        artifacts.dir(job.id), artifacts.dir(rec.id), files if pcaps else [], top=top
+        artifacts.dir(job.id),
+        artifacts.dir(rec.id),
+        dirs if pcaps and not tables_only else [],
+        top=top,
+        group=groups[group]["folder"] if group is not None else None,
+        recording=not tables_only,
     )
     return StreamingResponse(
         export.stream_zip(entries),

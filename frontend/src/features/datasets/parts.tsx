@@ -85,3 +85,33 @@ export function LabelBar({ counts, order, defaultLabel }: { counts: Record<strin
     </div>
   );
 }
+
+/** A small choice of two or three: buttons side by side, one pressed. */
+export function Segmented<T extends string>({ value, options, onChange, label, className: cls }: {
+  value: T;
+  options: { value: T; label: string; title?: string }[];
+  onChange: (v: T) => void;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className={cn('inline-flex rounded-md border border-border bg-surface-2/50 p-0.5', cls)}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          title={o.title}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            'rounded-[5px] px-2 py-0.5 text-2xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
+            value === o.value ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}

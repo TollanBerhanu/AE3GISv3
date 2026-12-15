@@ -36,9 +36,16 @@ def _until(pred, timeout=10.0):
 RECIPE = {
     "id": "rc1",
     "name": "Demo dataset",
-    "capture": [
-        {"id": "hosta", "target": {"kind": "node", "node_id": "hA"}},
-        {"id": "linkb", "target": {"kind": "link", "connection_id": "c4", "endpoint": "to"}},
+    "groups": [
+        {"id": "a", "name": "Subnet A", "members": {"subnets": ["subA"]}},
+        {
+            "id": "edge",
+            "name": "B edge",
+            "members": {"subnets": ["subB"]},
+            "listen": "edge",
+            "filter": {"mode": "except", "protocols": ["arp"]},
+            "headers_only": True,
+        },
     ],
     "background": [
         {
@@ -84,7 +91,14 @@ def test_record_then_build_then_download(client, topology, wait_jobs, fake_engin
     r = _record(client, topology)
     assert r.status_code == 202, r.text
     rec = r.json()
-    assert [c["id"] for c in rec["captures"]] == ["ha-eth0", "hb-eth0"]
+    # Subnet A on every device (its router before its switch, each link
+    # once); subnet B only where it meets the rest (its router's uplink).
+    assert [(c["id"], c["dir"], c["bpf"], c["snaplen"]) for c in rec["captures"]] == [
+        ("subnet-a:ra-eth0", "pcaps/subnet-a/ra-eth0", "", 0),
+        ("subnet-a:ra-eth1", "pcaps/subnet-a/ra-eth1", "", 0),
+        ("subnet-a:ha-eth0", "pcaps/subnet-a/ha-eth0", "", 0),
+        ("b-edge:rb-eth1", "pcaps/b-edge/rb-eth1", "not (arp)", 128),
+    ]
     assert rec["recipe_id"] == "rc1"
     wait_jobs()
 
@@ -104,8 +118,17 @@ def test_record_then_build_then_download(client, topology, wait_jobs, fake_engin
     assert abs(blocks["bg2-bulk"]["start_s"] - blocks["bg1-polling"]["start_s"]) < 0.5
     assert blocks["step1"]["start_s"] >= blocks["bg2-bulk"]["start_s"] - 0.05
     assert blocks["step2-recon"]["start_s"] >= blocks["step1"]["end_s"] - 0.05
-    assert all(p["packets"] > 0 and p["file"] for p in res["points"])
-    assert [f["name"] for f in out["pcap_files"]] == [p["file"] for p in res["points"]]
+    assert all(p["packets"] > 0 and p["files"] >= 1 for p in res["points"])
+    assert {p["status"] for p in res["points"]} == {"stopped"}
+    groups = {g["id"]: g for g in res["groups"]}
+    assert (groups["a"]["points"], groups["a"]["members"]) == (3, 3)
+    assert groups["edge"]["listen"] == "edge" and groups["edge"]["bpf"] == "not (arp)"
+    assert [g["folder"] for g in out["groups"]] == ["subnet-a", "b-edge"]
+    # The capture went through one helper writing chunks itself.
+    [helper] = [h for h in fake_engine.started_helpers if h.purpose == "capture"]
+    assert helper.volumes and not fake_engine.started_sidecars
+    store_dir = app.state.artifacts.dir(rec["id"])
+    assert list((store_dir / "pcaps/subnet-a/ha-eth0").glob("*.pcap"))
     # The recipe as recorded: what the editor sent, and the label order.
     assert out["recipe"]["source"]["name"] == "Demo dataset"
     # Listed labels first, then the ones only activities and rules use.
@@ -130,22 +153,28 @@ def test_record_then_build_then_download(client, topology, wait_jobs, fake_engin
         "README.md",
         "manifest.json",
         "labels.json",
-        "flows.csv",
-        "flows.parquet",
-        "windows.csv",
-        "counts.csv",
+        "groups/subnet-a/flows.csv",
+        "groups/subnet-a/flows.parquet",
+        "groups/subnet-a/windows.csv",
+        "groups/subnet-a/counts.csv",
+        "groups/b-edge/flows.csv",
     } <= names
-    flows_url = next(f["url"] for f in build["files"] if f["name"] == "flows.csv")
-    rows = list(csv.DictReader(io.StringIO(client.get(flows_url).text)))
-    assert rows and {r["capture_point"] for r in rows} == {"ha-eth0", "hb-eth0"}
+    flows_file = next(f for f in build["files"] if f["name"] == "groups/subnet-a/flows.csv")
+    assert flows_file["group"] == "a"
+    rows = list(csv.DictReader(io.StringIO(client.get(flows_file["url"]).text)))
+    assert rows and {r["capture_point"] for r in rows} == {"ra-eth0", "ra-eth1", "ha-eth0"}
     # The fake capture is each node pinging its neighbour from the start: one
     # long ICMP flow per point that began before any activity, so none can
     # claim it and the ICMP rule labels it. (The activity tiers are covered on
     # a crafted capture in test_datasets_worker.)
     assert {(r["label"], r["label_tier"]) for r in rows} == {("ping", "rule")}
-    assert build["result"]["counts"]["flows"]["ping"] == len(rows)
+    [ga, gb] = build["result"]["groups"]
+    assert ga["counts"]["flows"]["ping"] == len(rows) == ga["rows"]["flows"]
+    assert build["result"]["counts"]["flows"]["ping"] == len(rows) + gb["rows"]["flows"]
     assert build["result"]["labels"] == ["recon", "polling", "bulk", "ping", "normal"]
-    windows_url = next(f["url"] for f in build["files"] if f["name"] == "windows.csv")
+    windows_url = next(
+        f["url"] for f in build["files"] if f["name"] == "groups/subnet-a/windows.csv"
+    )
     header = client.get(windows_url).text.splitlines()[0].split(",")
     assert {"label", "labels", "pkts_recon", "pkts_ping", "pkts_normal"} <= set(header)
 
@@ -156,11 +185,27 @@ def test_record_then_build_then_download(client, topology, wait_jobs, fake_engin
     top = listed[0].split("/")[0]
     assert top.startswith("Demo-dataset-")
     assert f"{top}/README.md" in listed and f"{top}/recording/ledger.ndjson" in listed
-    assert sum(n.startswith(f"{top}/pcaps/") for n in listed) == 2
+    pcaps = [n for n in listed if n.startswith(f"{top}/pcaps/")]
+    assert {n.split("/")[2] for n in pcaps} == {"subnet-a", "b-edge"} and len(pcaps) >= 4
+    assert f"{top}/groups/b-edge/flows.parquet" in listed
     readme = zf.read(f"{top}/README.md").decode()
     assert "# Demo dataset" in readme and "| Host A: scan | `step2-recon` | command |" in readme
+    assert "| B edge | `b-edge` | 3 | the group's edge | not (arp) |" in readme
     light = client.get(f"{V1}/datasets/builds/{build['id']}/download?pcaps=false")
     assert not any("/pcaps/" in n for n in zipfile.ZipFile(io.BytesIO(light.content)).namelist())
+    # One group's share: its tables and pcaps, the shared files, the recording.
+    one = client.get(f"{V1}/datasets/builds/{build['id']}/download?group=edge")
+    names = zipfile.ZipFile(io.BytesIO(one.content)).namelist()
+    top1 = names[0].split("/")[0]
+    assert top1.endswith("-b-edge") and f"{top1}/README.md" in names
+    assert not any("subnet-a" in n for n in names)
+    assert any(n.startswith(f"{top1}/pcaps/b-edge/") for n in names)
+    tables = client.get(f"{V1}/datasets/builds/{build['id']}/download?tables_only=true")
+    names = zipfile.ZipFile(io.BytesIO(tables.content)).namelist()
+    assert not any("/pcaps/" in n or "/recording/" in n for n in names)
+    assert any(n.endswith("groups/subnet-a/flows.csv") for n in names)
+    nope = client.get(f"{V1}/datasets/builds/{build['id']}/download?group=ghost")
+    assert nope.status_code == 404
 
 
 def test_a_saved_recipe_records_by_id_or_name(client, topology, wait_jobs, fake_engine):
@@ -202,8 +247,13 @@ def test_rebuild_with_other_labels_and_options(client, topology, wait_jobs, fake
     wait_jobs()
     b = client.get(f"{V1}/datasets/builds/{r.json()['id']}").json()
     assert b["status"] == "succeeded" and not b["labeled"]
-    assert {f["name"] for f in b["files"]} == {"README.md", "manifest.json", "flows.csv"}
-    flows_url = next(f["url"] for f in b["files"] if f["name"] == "flows.csv")
+    assert {f["name"] for f in b["files"]} == {
+        "README.md",
+        "manifest.json",
+        "groups/subnet-a/flows.csv",
+        "groups/b-edge/flows.csv",
+    }
+    flows_url = next(f["url"] for f in b["files"] if f["name"] == "groups/b-edge/flows.csv")
     header = client.get(flows_url).text.splitlines()[0]
     assert "label" not in header.split(",") and "capture_point" in header
     # Other label order, default and rules: the activities keep their labels.
@@ -296,17 +346,26 @@ def test_the_lab_is_the_recordings(client, topology, wait_jobs, fake_engine):
         ),
         ({"steps": [], "options": {}}, 422, "no_end"),
         (
-            {"capture": [{"id": "p", "target": {"kind": "link", "connection_id": "nope"}}]},
+            {
+                "groups": [],
+                "capture": [{"id": "p", "target": {"kind": "link", "connection_id": "nope"}}],
+            },
             409,
-            "link_not_deployed",
+            "empty_group",
         ),
-        ({"options": {"duration_s": 99999}}, 422, "too_long"),
+        ({"groups": []}, 422, "no_groups"),
+        ({"options": {"duration_s": 999999}}, 422, "too_long"),
+        (
+            {"groups": [{"name": "Bad", "members": {"nodes": ["hA"]}, "filter": {"ports": ["x"]}}]},
+            422,
+            None,  # the request itself is refused
+        ),
     ],
 )
 def test_bad_recipes(client, topology, wait_jobs, patch, status, code):
     _deploy(client, wait_jobs, topology)
     r = _record(client, topology, _recipe(**patch))
-    assert r.status_code == status and r.json()["code"] == code, r.text
+    assert r.status_code == status and (code is None or r.json()["code"] == code), r.text
 
 
 def test_not_deployed_and_delete(client, topology, wait_jobs, fake_engine):
@@ -335,3 +394,132 @@ def test_students_cannot_record(classroom):
     assert r.status_code == 403 and r.json()["code"] == "staff_only"
     r = classroom.client.get(f"{V1}/topologies/{topo['id']}/datasets/recordings", headers=student)
     assert r.status_code == 403
+
+
+def test_group_activity_runs_detached_on_every_member(client, topology, wait_jobs, fake_engine):
+    _deploy(client, wait_jobs, topology)
+    recipe = _recipe(
+        groups=[
+            {"id": "hosts", "name": "Hosts", "members": {"types": ["workstation"]}},
+            {"id": "routers", "name": "Routers", "members": {"types": ["router"]}},
+        ],
+        background=[
+            {
+                "id": "browse",
+                "kind": "repeat",
+                "group": "hosts",
+                "to_group": "routers",
+                "command": "ping -c1 {to}",
+                "every_s": 1,
+                "label": "browsing",
+            }
+        ],
+        steps=[],
+        options={"warmup_s": 0, "tail_s": 0, "duration_s": 1, "window_s": 0.5},
+    )
+    rec = _record(client, topology, recipe).json()
+    wait_jobs()
+    out = client.get(f"{V1}/datasets/recordings/{rec['id']}").json()
+    assert out["status"] == "succeeded", out["job"]
+    [block] = out["result"]["blocks"]
+    assert block["kind"] == "group" and block["devices"] == 2 and block["status"] == "cut"
+    started = {node: argv for node, argv in fake_engine.detached}
+    assert set(started) == {"hA", "hB"}
+    line = started["hA"][-1]
+    assert started["hA"][:2] == ["env", f"AE3GIS_BG=ds-{rec['id']}-bg1-browsing"]
+    assert line.startswith("set -- ") and "ping -c1 ${to}" in line
+    assert {"10.0.1.1", "10.0.2.1"} <= set(line.split(";")[0].split())
+    # One start and one end per member in the ledger; the members were swept.
+    ledger = client.get(f"{V1}/jobs/{rec['id']}/artifacts/ledger.ndjson").text.splitlines()
+    procs = [json.loads(x) for x in ledger if '"proc"' in x]
+    assert sorted((p["node"], p["state"]) for p in procs) == [
+        ("hA", "end"),
+        ("hA", "start"),
+        ("hB", "end"),
+        ("hB", "start"),
+    ]
+    swept = [c[1] for c in fake_engine.calls if c[0] == "exec_output"]
+    assert any(f"ds-{rec['id']}-bg1-browsing" in c for c in swept)
+
+
+def test_a_point_that_cannot_start_is_reported_not_fatal(client, topology, wait_jobs, fake_engine):
+    _deploy(client, wait_jobs, topology)
+    fake_engine.exec_results["scan"] = (0, "")
+    fake_engine.capture_fail_nodes = {"hA"}
+    rec = _record(client, topology).json()
+    wait_jobs()
+    out = client.get(f"{V1}/datasets/recordings/{rec['id']}").json()
+    assert out["status"] == "succeeded"
+    status = {p["name"]: p["status"] for p in out["result"]["points"]}
+    assert status["ha-eth0"] == "failed" and status["ra-eth0"] == "stopped"
+    assert out["result"]["groups"][0]["failed_points"] == 1
+    # Every point of a group failing fails the recording.
+    fake_engine.capture_fail_nodes = {"rB"}
+    rec = _record(client, topology).json()
+    wait_jobs()
+    out = client.get(f"{V1}/datasets/recordings/{rec['id']}").json()
+    assert out["status"] == "failed" and "B edge did not start" in out["job"]["error"]
+
+
+def test_a_nearly_full_disk_stops_the_recording(client, topology, wait_jobs, fake_engine, app):
+    _deploy(client, wait_jobs, topology)
+    rec = _record(client, topology, _recipe(**POLL_ONLY)).json()
+    app.state.settings.dataset_min_free_bytes = 10**18  # after admission
+    wait_jobs()
+    out = client.get(f"{V1}/datasets/recordings/{rec['id']}").json()
+    assert out["status"] == "succeeded" and out["result"]["stopped_by"] == "limit:disk"
+    assert out["builds"][0]["status"] == "succeeded"
+    again = _record(client, topology, _recipe(**POLL_ONLY))
+    assert again.status_code == 409 and again.json()["code"] == "low_disk"
+
+
+def test_filters_are_checked_before_recording(client, topology):
+    url = f"{V1}/topologies/{topology['id']}/datasets/filters/check"
+    recipe = _recipe(
+        groups=[
+            {
+                "id": "a",
+                "name": "A",
+                "members": {"subnets": ["subA"]},
+                "filter": {
+                    "mode": "only",
+                    "protocols": ["tcp"],
+                    "peers": [{"kind": "subnet", "id": "subB"}],
+                    "ports": ["502"],
+                    "direction": "out",
+                },
+            }
+        ]
+    )
+    r = client.post(url, json={"recipe": recipe, "group": "a", "display": "modbus"})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["compiled"] == "(tcp) and (net 10.0.2.0/24) and (port 502)"  # parts ANDed
+    assert out["direction"] == "out" and out["error"] == ""
+    assert out["bpf"]["ok"] is True and "display" in out
+    bad = client.post(url, json={"bpf": "tcp port"}).json()["bpf"]
+    if bad["checked"]:
+        assert bad["ok"] is False and bad["error"]
+    missing = client.post(url, json={"recipe": recipe, "group": "nope"}).json()
+    assert missing["error"] == "No group 'nope'"
+
+
+def test_a_rebuild_can_change_display_filters(client, topology, wait_jobs, fake_engine):
+    import shutil
+
+    _deploy(client, wait_jobs, topology)
+    fake_engine.exec_results["scan"] = (0, "")
+    rec = _record(client, topology).json()
+    wait_jobs()
+    url = f"{V1}/datasets/recordings/{rec['id']}/builds"
+    bad = client.post(url, json={"display_filters": {"ghost": "icmp"}})
+    assert bad.status_code == 422 and bad.json()["code"] == "unknown_group"
+    r = client.post(url, json={"display_filters": {"a": "icmp.type == 8"}})
+    assert r.status_code == 202, r.text
+    wait_jobs()
+    b = client.get(f"{V1}/datasets/builds/{r.json()['id']}").json()
+    assert b["options"]["display_filters"] == {"a": "icmp.type == 8", "edge": ""}
+    if shutil.which("tshark") is None:
+        assert b["status"] == "failed" and "tshark is not installed" in b["job"]["error"]
+    else:
+        assert b["status"] == "succeeded"

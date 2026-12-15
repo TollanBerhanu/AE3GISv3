@@ -10,11 +10,25 @@ import { formatDuration, planBlocks, type RecordedBlock as RecBlock, type Timeli
 import { BlockState, LabelBar, LabelChip, StatusBadge } from './parts';
 import { formatBytes } from './view';
 import { RebuildDialog } from './RebuildDialog';
-import { useBuildStream, useRecordingStream, type PointLive } from './streams';
+import { useBuildStream, useRecordingStream, type GroupLive } from './streams';
 import { TimelinePreview } from './TimelinePreview';
 
 interface ResultBlock { id: string; status?: string | null; skipped?: string | null; start_s?: number | null; end_s?: number | null }
-interface ResultPoint { id: string; machine: string; interface: string; filter?: string; packets: number; file_bytes: number; dropped_by_kernel?: number | null; file?: string | null }
+interface ResultGroup {
+  id: string;
+  name: string;
+  folder: string;
+  color?: string;
+  members?: number;
+  listen?: string;
+  bpf?: string;
+  direction?: string | null;
+  points: number;
+  failed_points?: number;
+  packets: number;
+  bytes: number;
+  dropped_by_kernel?: number;
+}
 interface RecResult {
   stopped_by?: string | null;
   duration_s?: number;
@@ -24,7 +38,7 @@ interface RecResult {
   build_job_id?: string | null;
   activity_start?: number | null;
   t0?: number | null;
-  points?: ResultPoint[];
+  groups?: ResultGroup[];
   blocks?: ResultBlock[];
 }
 
@@ -44,8 +58,17 @@ const STOPPED: Record<string, string> = {
   shutdown: 'server restarted',
   'limit:time': 'time limit',
   'limit:size': 'size limit',
-  capture_exit: 'capture stopped',
+  'limit:disk': 'disk nearly full',
+  capture_exit: 'every capture stopped',
 };
+
+/** A group's colour in the recording: its own, else by its place. */
+function colorOf(groups: readonly { id: string; color?: string }[], id: string): string {
+  const i = groups.findIndex((g) => g.id === id);
+  return (i >= 0 && groups[i].color) || `var(--chart-${((i < 0 ? 0 : i) % 6) + 1})`;
+}
+
+interface GroupRow { id: string; name: string; color: string; live?: GroupLive; done?: ResultGroup }
 
 /** A dataset recording in the dock: live while it runs (timeline, packets per
  *  capture point, each block's state and output), then its dataset build. */
@@ -69,13 +92,13 @@ export function RecordingView({ jobId }: { jobId: string }) {
   const origin = stream.t0 ?? result?.t0 ?? null;
   const elapsed = live && origin ? now - origin : result?.duration_s ?? stream.elapsed;
   const { bars, total } = useMemo(() => timeline(blocks, stream, result, origin, live ? now : null), [blocks, stream, result, origin, live, now]);
-  const points: (PointLive & { meta?: ResultPoint })[] = useMemo(() => {
-    const done = result?.points ?? [];
-    if (!live && done.length) return done.map((p) => ({ id: p.id, packets: p.packets, bytes: 0, file_bytes: p.file_bytes, meta: p }));
-    return stream.points.map((p) => ({ ...p, meta: done.find((d) => d.id === p.id) }));
-  }, [live, result, stream.points]);
-  const packets = points.reduce((n, p) => n + p.packets, 0);
-  const size = points.reduce((n, p) => n + p.file_bytes, 0);
+  const groups: GroupRow[] = useMemo(() => {
+    const listed = (rec?.groups ?? []) as { id: string; name: string; color?: string }[];
+    const done = new Map((result?.groups ?? []).map((g) => [g.id, g]));
+    return listed.map((g) => ({ id: g.id, name: g.name, color: colorOf(listed, g.id), live: stream.groups[g.id], done: done.get(g.id) }));
+  }, [rec?.groups, result, stream.groups]);
+  const packets = groups.reduce((n, g) => n + (g.done?.packets ?? g.live?.packets ?? 0), 0);
+  const size = groups.reduce((n, g) => n + (g.done?.bytes ?? g.live?.bytes ?? 0), 0);
 
   if (!rec) {
     return <div className="flex flex-1 items-center justify-center"><Spinner /></div>;
@@ -112,7 +135,7 @@ export function RecordingView({ jobId }: { jobId: string }) {
           <BlockList blocks={blocks} order={order} defaultLabel={defaultLabel} stream={stream} result={result} origin={origin} />
         </div>
         <div className="min-w-0 space-y-3">
-          <PointTable points={points} live={live} jobId={jobId} />
+          <GroupTable groups={groups} live={live} diskFree={stream.diskFree} />
           {!live ? <BuildPanel rec={rec} topologyId={topologyId} order={order} defaultLabel={defaultLabel} /> : (
             <p className="rounded-md border border-dashed border-border px-3 py-2 text-2xs text-fg-muted">
               The dataset is built when the recording ends.
@@ -197,40 +220,58 @@ function BlockList({ blocks, order, defaultLabel, stream, result, origin }: {
   );
 }
 
-function PointTable({ points, live, jobId }: { points: (PointLive & { meta?: ResultPoint })[]; live: boolean; jobId: string }) {
-  if (!points.length) return null;
+function GroupTable({ groups, live, diskFree }: { groups: GroupRow[]; live: boolean; diskFree: number | null }) {
+  if (!groups.length) return null;
   return (
     <div className="overflow-hidden rounded-md border border-border bg-surface">
       <table className="w-full text-2xs">
         <thead className="bg-surface-2/60 text-fg-muted">
           <tr>
-            <th className="px-2 py-1 text-left font-medium">Capture point</th>
+            <th className="px-2 py-1 text-left font-medium">Group</th>
+            <th className="px-2 py-1 text-right font-medium">Points</th>
             <th className="px-2 py-1 text-right font-medium">Packets</th>
-            <th className="px-2 py-1 text-right font-medium">Size</th>
+            <th className="px-2 py-1 text-right font-medium">{live ? 'Rate' : 'Size'}</th>
             <th className="px-2 py-1 text-right font-medium" />
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
-          {points.map((p) => (
-            <tr key={p.id}>
-              <td className="max-w-0 truncate px-2 py-1 font-mono text-fg">{p.id}{p.meta?.filter ? <span className="ml-1 text-fg-subtle">({p.meta.filter})</span> : null}</td>
-              <td className="px-2 py-1 text-right tabular-nums text-fg">{p.packets.toLocaleString()}</td>
-              <td className="px-2 py-1 text-right tabular-nums text-fg-muted">{formatBytes(p.file_bytes)}</td>
-              <td className="px-2 py-1 text-right">
-                {p.meta?.dropped_by_kernel ? <Badge tone="warning">{p.meta.dropped_by_kernel} dropped</Badge> : null}
-                {!live && p.meta?.file ? (
-                  <a className="text-accent hover:underline" href={api.artifactHref(api.artifactUrl(jobId, p.meta.file))} download>pcap</a>
-                ) : null}
-              </td>
-            </tr>
-          ))}
+          {groups.map((g) => {
+            const points = g.done?.points ?? g.live?.points ?? 0;
+            const failed = g.done?.failed_points ?? g.live?.failed ?? 0;
+            const dropped = g.done?.dropped_by_kernel ?? g.live?.dropped ?? 0;
+            const bytes = g.done?.bytes ?? g.live?.bytes ?? 0;
+            return (
+              <tr key={g.id}>
+                <td className="max-w-0 px-2 py-1">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="size-2 shrink-0 rounded-full" style={{ background: g.color }} aria-hidden />
+                    <span className="truncate font-medium text-fg" title={g.done?.bpf ? `tcpdump ${g.done.bpf}` : undefined}>{g.name}</span>
+                  </span>
+                </td>
+                <td className="px-2 py-1 text-right tabular-nums text-fg-muted">{points.toLocaleString()}</td>
+                <td className="px-2 py-1 text-right tabular-nums text-fg">{(g.done?.packets ?? g.live?.packets ?? 0).toLocaleString()}</td>
+                <td className="px-2 py-1 text-right tabular-nums text-fg-muted">
+                  {live ? `${formatBytes((g.live?.rate_bps ?? 0) / 8)}/s` : formatBytes(bytes)}
+                </td>
+                <td className="px-2 py-1 text-right">
+                  {failed ? <Badge tone="warning">{failed} failed</Badge> : null}
+                  {dropped ? <Badge tone="warning">{dropped.toLocaleString()} dropped</Badge> : null}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
+      {live && diskFree != null ? (
+        <p className="border-t border-border px-2 py-1 text-2xs text-fg-muted">{formatBytes(diskFree)} free on the server; the recording stops itself before the disk fills.</p>
+      ) : null}
     </div>
   );
 }
 
+type BuildGroup = { id: string; name: string; folder: string; points: number; packets: number; rows: Record<string, number>; counts: Record<string, Record<string, number>>; display_filter?: string };
 type BuildResult = {
+  groups?: BuildGroup[];
   counts?: Record<string, Record<string, number>>;
   labels?: string[];
   tiers?: Record<string, number>;
@@ -332,14 +373,42 @@ function BuildPanel({ rec, topologyId, order: recorded, defaultLabel: recordedDe
   const order = result?.labels?.length ? result.labels : recorded;
   const defaultLabel = result?.labels?.length ? result.labels.at(-1) : recordedDefault;
   const tiers = result?.tiers ?? {};
+  const listed = (rec.groups ?? []) as { id: string; name: string; color?: string }[];
+  const shared = build.files.filter((f) => !f.group);
   return (
     <div className="space-y-3 rounded-md border border-border bg-surface p-2.5">
       {header}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="primary" onClick={() => download(api.datasetDownloadHref(build.id))}><Download /> Download dataset</Button>
-        <Button size="sm" variant="secondary" onClick={() => download(api.datasetDownloadHref(build.id, false))} title="Excludes pcaps">Tables only</Button>
+        <Button size="sm" variant="primary" onClick={() => download(api.datasetDownloadHref(build.id))}><Download /> Download all</Button>
+        <Button size="sm" variant="secondary" onClick={() => download(api.datasetDownloadHref(build.id, false, { tablesOnly: true }))} title="Tables, README and labels; no pcaps, no recording files">Tables only</Button>
       </div>
-      {build.labeled ? (
+      {build.labeled && Object.keys(tiers).length ? (
+        <p className="text-2xs text-fg-muted">
+          Label source: {Object.entries(tiers).map(([t, n]) => `${TIER_TEXT[t] ?? t} ${n}`).join(' · ')}
+        </p>
+      ) : null}
+      {!build.labeled ? <p className="text-2xs text-fg-muted">Built without labels.</p> : null}
+      {(result?.groups ?? []).map((g) => (
+        <section key={g.id} className="space-y-1.5 rounded-md border border-border p-2" aria-label={g.name}>
+          <div className="flex items-center gap-2">
+            <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(listed, g.id) }} aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-xs font-medium text-fg">{g.name}</span>
+            <span className="shrink-0 text-2xs tabular-nums text-fg-subtle">{g.points} point{g.points === 1 ? '' : 's'} · {g.packets.toLocaleString()} packets</span>
+            <Button size="xs" variant="ghost" onClick={() => download(api.datasetDownloadHref(build.id, true, { group: g.id }))} title={`${g.name}: its tables and pcaps`}><Download /> Group</Button>
+          </div>
+          {g.display_filter ? <p className="truncate font-mono text-2xs text-fg-subtle" title="Display filter">{g.display_filter}</p> : null}
+          {build.labeled
+            ? Object.entries(g.counts ?? {}).map(([table, c]) => (
+                <div key={table} className="space-y-0.5">
+                  <div className="text-2xs capitalize text-fg-muted">{table} <span className="tabular-nums text-fg-subtle">{(g.rows?.[table] ?? 0).toLocaleString()}</span></div>
+                  <LabelBar counts={c} order={order} defaultLabel={defaultLabel} />
+                </div>
+              ))
+            : null}
+          <FileList files={build.files.filter((f) => f.group === g.id)} />
+        </section>
+      ))}
+      {!result?.groups?.length && build.labeled ? (
         <div className="space-y-2">
           {Object.entries(counts).map(([table, c]) => (
             <div key={table} className="space-y-0.5">
@@ -347,24 +416,26 @@ function BuildPanel({ rec, topologyId, order: recorded, defaultLabel: recordedDe
               <LabelBar counts={c} order={order} defaultLabel={defaultLabel} />
             </div>
           ))}
-          {Object.keys(tiers).length ? (
-            <p className="text-2xs text-fg-muted">
-              Label source: {Object.entries(tiers).map(([t, n]) => `${TIER_TEXT[t] ?? t} ${n}`).join(' · ')}
-            </p>
-          ) : null}
         </div>
-      ) : <p className="text-2xs text-fg-muted">Built without labels.</p>}
-      <ul className="divide-y divide-border rounded-md border border-border">
-        {build.files.map((f) => (
-          <li key={f.name} className="flex items-center gap-2 px-2 py-1 text-2xs">
-            <a className="font-mono text-accent hover:underline" href={api.artifactHref(f.url)} download>{f.name}</a>
-            <span className="min-w-0 flex-1 truncate text-fg-muted" title={f.description}>{f.description}</span>
-            {f.rows != null ? <span className="shrink-0 tabular-nums text-fg-subtle">{f.rows.toLocaleString()} rows</span> : null}
-            <span className="shrink-0 tabular-nums text-fg-subtle">{formatBytes(f.size)}</span>
-          </li>
-        ))}
-      </ul>
+      ) : null}
+      <FileList files={shared} />
       {result?.warnings?.length ? <ul className="list-disc pl-4 text-2xs text-warning">{result.warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
     </div>
+  );
+}
+
+function FileList({ files }: { files: api.DatasetFile[] }) {
+  if (!files.length) return null;
+  return (
+    <ul className="divide-y divide-border rounded-md border border-border">
+      {files.map((f) => (
+        <li key={f.name} className="flex items-center gap-2 px-2 py-1 text-2xs">
+          <a className="font-mono text-accent hover:underline" href={api.artifactHref(f.url)} download>{f.name.split('/').pop()}</a>
+          <span className="min-w-0 flex-1 truncate text-fg-muted" title={f.description}>{f.description}</span>
+          {f.rows != null ? <span className="shrink-0 tabular-nums text-fg-subtle">{f.rows.toLocaleString()} rows</span> : null}
+          <span className="shrink-0 tabular-nums text-fg-subtle">{formatBytes(f.size)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

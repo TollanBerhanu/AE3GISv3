@@ -274,6 +274,21 @@ describe('project() — the live lab view', () => {
     expect(atRoot.nodes.find((n) => n.id === 'site-b')!.data.busy).toBeUndefined();
   });
 
+  it('marks the members of a set being edited, and counts them on collapsed cards', () => {
+    const mark = { color: 'var(--chart-3)', label: 'Office' };
+    const marks = new Map([['h1', mark], ['r2', mark]]);
+    const inSubnet = project({ topology: fixture(), scope: { level: 'subnet', siteId: 'site-a', subnetId: 'sub-1' }, expanded: {}, marks });
+    expect(inSubnet.nodes.find((n) => n.id === 'h1')!.data.mark).toEqual(mark);
+    expect(inSubnet.nodes.find((n) => n.id === 'sw1')!.data.mark).toBeUndefined();
+    const atSite = project({ topology: fixture(), scope: { level: 'site', siteId: 'site-a' }, expanded: {}, marks });
+    expect(atSite.nodes.find((n) => n.id === 'sub-1')!.data.marked).toEqual({ ...mark, count: 1 });
+    expect(atSite.nodes.find((n) => n.id === 'sub-2')!.data.marked).toEqual({ ...mark, count: 1 });
+    const atRoot = project({ topology: fixture(), scope: { level: 'root' }, expanded: {}, marks });
+    expect(atRoot.nodes.find((n) => n.id === 'site-a')!.data.marked).toEqual({ ...mark, count: 2 });
+    expect(atRoot.nodes.find((n) => n.id === 'site-b')!.data.marked).toBeUndefined();
+    expect(project({ topology: fixture(), scope: { level: 'root' }, expanded: {} }).nodes[0].data.marked).toBeUndefined();
+  });
+
   it("a device's own leg edge shows its traffic", () => {
     const t = fixture();
     t.sites[0].subnets[0].containers[2].interfaces = [{ subnetId: 'sub-2', ip: '10.0.2.9' }];

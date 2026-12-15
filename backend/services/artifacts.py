@@ -2,8 +2,10 @@
 
 Captures write their pcap here, traffic runs their time series and
 ``run.json``, dataset recordings and builds their pcaps, ledger and tables. Like job logs, bulk output stays out of SQLite; the job row keeps
-a small ``result`` summary. Names are flat and validated so a request can never
-address a file outside its job's directory.
+a small ``result`` summary. Names are validated so a request can never
+address a file outside its job's directory: a plain name, or a relative path of
+plain names (a dataset recording's ``pcaps/<group>/<point>/<chunk>.pcap``, a
+build's ``groups/<group>/flows.csv``). ``list`` shows the top level only.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+MAX_DEPTH = 6  # path segments in one name
 
 CONTENT_TYPES = {
     ".pcap": "application/vnd.tcpdump.pcap",
@@ -57,9 +60,13 @@ class ArtifactStore:
         return d
 
     def path(self, job_id: str, name: str, *, create_dir: bool = False) -> Path:
-        if not _NAME.match(name) or ".." in name:
+        parts = name.split("/")
+        if len(parts) > MAX_DEPTH or any(not _NAME.match(p) or ".." in p for p in parts):
             raise ValueError(f"Invalid artifact name: {name!r}")
-        return self.dir(job_id, create=create_dir) / name
+        path = self.dir(job_id, create=create_dir).joinpath(*parts)
+        if create_dir and len(parts) > 1:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        return path
 
     def list(self, job_id: str) -> list[Artifact]:
         d = self.dir(job_id)
@@ -90,7 +97,7 @@ class ArtifactStore:
             if not d.is_dir() or d.name in keep:
                 continue
             try:
-                newest = max([d.stat().st_mtime, *(p.stat().st_mtime for p in d.iterdir())])
+                newest = max([d.stat().st_mtime, *(p.stat().st_mtime for p in d.rglob("*"))])
             except OSError:
                 continue
             if newest < cutoff:

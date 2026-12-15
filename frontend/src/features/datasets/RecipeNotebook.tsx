@@ -8,14 +8,16 @@ import { CommitInput } from '@/shell/inspector/CommitInput';
 import { CommitTextarea } from '@/features/tutorials/CommitTextarea';
 import { nodesOf } from '@/features/monitor/selection';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Kbd, toast } from '@/ui';
-import { complete, recipeProblems, type Recipe, type RecipeContext, type RecipeNode } from './model';
+import { complete, groupViews, recipeProblems, type Recipe, type RecipeContext, type RecipeNode } from './model';
+import { devicesOf, linksOf } from './groups';
 import { RecordBar } from './RecordBar';
 import { RecipeRecordings } from './RecipeRecordings';
-import { CaptureCard } from './cards/CaptureCard';
+import { GroupsCard } from './cards/GroupsCard';
 import { ActivityCard } from './cards/ActivityCard';
 import { LabelsCard } from './cards/LabelsCard';
 import { DurationField } from './cards/OptionsPopover';
 import { useLinkChoices } from './useLinkChoices';
+import { useDeployedInterfaces } from '@/features/deployment/useDeployedInterfaces';
 
 const NO_SCENARIOS: Scenario[] = [];
 
@@ -35,9 +37,20 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
 
   const nodes = useMemo(() => new Map<string, RecipeNode>(nodesOf(topology).map((n) => [n.id, { id: n.id, name: n.name, ip: n.ip }])), [topology]);
   const links = useLinkChoices(topology);
-  const ctx: RecipeContext = useMemo(() => ({ nodes, connections: new Set(links.map((l) => l.id)) }), [nodes, links]);
+  const deployed = useDeployedInterfaces();
+  const ctx: RecipeContext = useMemo(
+    () => ({
+      nodes,
+      connections: new Set(links.map((l) => l.id)),
+      topology,
+      devices: devicesOf(topology),
+      links: linksOf(topology, deployed),
+    }),
+    [nodes, links, topology, deployed],
+  );
   const nodeOptions = useMemo(() => [...nodes.values()].map((n) => ({ value: n.id, label: n.ip ? `${n.name} · ${n.ip}` : n.name })), [nodes]);
-  const problems = recipeProblems(recipe, ctx);
+  const views = useMemo(() => groupViews(recipe, ctx), [recipe, ctx]);
+  const problems = recipeProblems(recipe, ctx, views);
   const scenarios = topology.scenarios ?? NO_SCENARIOS;
   const has = (...where: string[]) => problems.some((p) => where.includes(p.where) && (p.where !== 'options' || p.text.startsWith('Add')));
 
@@ -90,7 +103,7 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
       </header>
 
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5">
-        <CaptureCard recipe={recipe} ctx={ctx} links={links} edit={edit} problem={has('capture')} />
+        <GroupsCard recipe={recipe} views={views} ctx={ctx} links={links} edit={edit} problem={has('capture')} />
         <ActivityCard recipe={recipe} ctx={ctx} nodeOptions={nodeOptions} scenarios={scenarios} edit={edit} problem={has('background', 'steps', 'options')} />
         {!recipe.steps.length ? (
           <div className="-mt-1 rounded-lg border border-dashed border-border px-3 py-2">
@@ -101,7 +114,7 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
         <RecipeRecordings recipeId={recipe.id} />
       </div>
 
-      <RecordBar recipe={recipe} ctx={ctx} edit={edit} />
+      <RecordBar recipe={recipe} ctx={ctx} views={views} edit={edit} />
     </div>
   );
 }

@@ -325,10 +325,14 @@ export interface DatasetSlice {
   openRecipeIds: string[];
   /** The tab shown; null shows the list of recipes and recordings. */
   activeRecipeId: string | null;
+  /** The capture group open for editing in that recipe: the canvas marks its
+   *  members, and a canvas selection can be added to it. */
+  activeGroupId: string | null;
   setDatasetsOpen: (open: boolean) => void;
   openRecipe: (recipeId: string) => void;
   closeRecipe: (recipeId: string) => void;
   setActiveRecipe: (recipeId: string | null) => void;
+  setActiveGroup: (groupId: string | null) => void;
   resetDatasetSession: () => void;
 }
 

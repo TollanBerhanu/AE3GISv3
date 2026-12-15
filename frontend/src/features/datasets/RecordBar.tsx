@@ -5,7 +5,7 @@ import { useAppShallow } from '@/store/selectors';
 import { cn } from '@/lib/cn';
 import { startPolling } from '@/features/deployment/statusPolling';
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@/ui';
-import { estimate, formatDuration, recipeProblems, type Recipe, type RecipeContext } from './model';
+import { estimate, formatDuration, recipeProblems, type GroupView, type Recipe, type RecipeContext } from './model';
 import { OptionsPopover } from './cards/OptionsPopover';
 import { openRecording, startRecording, stopRecording } from './actions';
 
@@ -16,7 +16,7 @@ interface Check { ok: boolean; warn?: boolean; text: string; action?: React.Reac
 
 /** The recipe's foot: what stands between it and a recording, and the Record button
  *  (Stop while one of this topology's recordings runs). */
-export function RecordBar({ recipe, ctx, edit }: { recipe: Recipe; ctx: RecipeContext; edit: (change: (r: Recipe) => void) => void }) {
+export function RecordBar({ recipe, ctx, views, edit }: { recipe: Recipe; ctx: RecipeContext; views: GroupView[]; edit: (change: (r: Recipe) => void) => void }) {
   const { backendId, deployStatus, activity, terminals } = useAppShallow((s) => ({
     backendId: s.backendId,
     deployStatus: s.deployStatus,
@@ -26,8 +26,9 @@ export function RecordBar({ recipe, ctx, edit }: { recipe: Recipe; ctx: RecipeCo
   const [busy, setBusy] = useState(false);
   const recording = activity.find((a) => a.kind === 'dataset_record');
   const drivers = activity.filter((a) => DRIVERS.includes(a.kind));
-  const problems = recipeProblems(recipe, ctx);
+  const problems = recipeProblems(recipe, ctx, views);
   const total = estimate(recipe).total + recipe.options.warmup_s + recipe.options.tail_s;
+  const points = views.reduce((n, v) => n + v.points.length, 0);
 
   const checks: Check[] = [
     { ok: !!backendId, text: backendId ? 'Topology saved' : 'Topology not saved' },
@@ -77,7 +78,7 @@ export function RecordBar({ recipe, ctx, edit }: { recipe: Recipe; ctx: RecipeCo
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs text-fg">{blocking.length ? blocking[0].text : 'Ready to record'}</span>
                   <span className="block truncate text-2xs text-fg-muted">
-                    ≈ {formatDuration(total)} · {recipe.capture.length} capture point{recipe.capture.length === 1 ? '' : 's'} · {recipe.steps.length} step{recipe.steps.length === 1 ? '' : 's'}
+                    ≈ {formatDuration(total)} · {recipe.groups.length} group{recipe.groups.length === 1 ? '' : 's'} · {points.toLocaleString()} capture point{points === 1 ? '' : 's'}
                   </span>
                 </span>
               </button>
