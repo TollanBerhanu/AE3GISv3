@@ -317,11 +317,13 @@ rather than matching message text.
 | `POST/GET /topologies/{id}/traffic/runs`, `GET /traffic/runs/{id}[/samples\|/export]` | Traffic runs: flows and patterns (§5.7) |
 | `POST/GET /topologies/{id}/monitors`, `GET /monitors/{id}[/samples\|/export]` | Monitors: CPU, memory, network of nodes and host (§5.7) |
 | `POST /topologies/{id}/scenario/steps/run`, `…/scenario/phases/{phaseId}/run`, `GET /scenario/runs/{id}[/samples\|/export]` | Scenario runner: step through commands on nodes (§5.7) |
+| `POST/GET /topologies/{id}/datasets/recordings`, `GET/DELETE /datasets/recordings/{id}` | Dataset recordings: capture points + labelled activity (§5.7b) |
+| `POST /datasets/recordings/{id}/builds`, `GET /datasets/builds/{id}[/download]` | Build (again) into flows and features; the bundle, streamed (§5.7b) |
 | `POST /topologies/generate` | A topology from a few numbers (the benchmarks' generator) |
 | `POST/GET /benchmarks`, `GET /benchmarks/{id}[/report.md\|/export]` | Sweeps, climbs, image censuses, traffic matrices (§5.8) |
 | `GET /system/health`, `/system/labs`, `/system/environment`, `POST /system/reconcile`, `/system/labs/{hash}/purge` | Operations |
 | `WS /topologies/ws/{id}/exec/{container_id}` | Interactive shell |
-| `WS /topologies/ws/{id}/captures/{job}`, `…/traffic/{job}`, `…/monitors/{job}`, `…/scenario/{job}` | Live packets / flow samples / monitor sweeps / scenario step output |
+| `WS /topologies/ws/{id}/captures/{job}`, `…/traffic/{job}`, `…/monitors/{job}`, `…/scenario/{job}`, `…/datasets/{job}` | Live packets / flow samples / monitor sweeps / scenario step output / a recording or build |
 | `GET\|POST /topologies/{id}/webui/{node}/{path}` | Relay a node's own web UI to the browser (§5.9) |
 | `GET /agent/status`, `GET/POST /agent/chats`, `GET/PATCH/DELETE /agent/chats/{id}` | The agent: what the caller gets, their chats (§5.11) |
 | `POST /agent/chats/{id}/messages`, `…/approvals/{call}` | 202 + a run (or steer the running one); answer a risky tool call |
@@ -367,7 +369,8 @@ sequenceDiagram
   verify`. Each transition is written to the job row and mirrored into `events`.
 - **Subjects.** A job serialises on its `subject`: `topology:<id>`,
   `image:<ref>`, `source:<name>`, `capture:<topology>:<node>:<interface>`,
-  `traffic:<topology>`, `monitor:<topology>`, `scenario:<topology>` or
+  `traffic:<topology>`, `monitor:<topology>`, `scenario:<topology>`,
+  `dataset:<topology>` (a recording), `dataset-build:<recording>` or
   `benchmark` (one sweep on the
   whole host). One job runs at a time per subject; a second
   deploy returns 409 `job_active`, while a second build of the same image
@@ -699,6 +702,74 @@ new backend capability is `engine.exec_stream` (see §5.7 intro).
   the end of a run and before the next one (verified on Kathará: an orphaned
   loop died when the next run started). A tutorial's background traffic is one
   such run (plus an ordinary traffic run for its iperf3 rows).
+
+### 5.7b Datasets: recordings, the activity ledger, builds
+
+Researchers record **labelled datasets** from a lab: pcaps, bidirectional flow
+records and time-window features, each row labelled attack, benign or
+unlabeled, with a class. The recipe (where to capture, what runs when, how
+traffic is labelled, what to build) is frontend-owned like a tutorial
+(`topology.datasets`) and sent inline; the backend never reads it from the
+topology.
+
+```
+recipe ──POST──► recording job ──► pcaps + ledger.ndjson ──► build job (child process) ──► bundle
+                 (dataset_record)     (artifacts, kept)        (dataset_build: NFStream,      (README, manifest,
+                                                                features, labels)              CSV/Parquet, pcaps)
+```
+
+- **Recording** (`services/datasets/recording.py`, kind `dataset_record`,
+  subject `dataset:<topology>`, stoppable). Steps `images → prepare → capture →
+  warmup → timeline → tail → finish`. Every capture point (a link, an
+  interface, or every interface of a node) is a `CaptureSession`
+  (`services/capture.py`, the capture job's own tcpdump sidecar), all started
+  and confirmed ready before anything runs. Blocks play in **stages**
+  (`domain/datasets/schedule.py`): a block runs *after* the blocks above or
+  *with* the one above; a stage starts when every finite block of the one
+  before has ended, and one that runs until the end never holds it back. Run
+  modes: until done (capped like a scenario step), for N s, until the end.
+- **Blocks** (`services/datasets/blocks.py`): command, loop, steps (a scenario
+  phase, copied in by the editor), traffic (iperf3 through its own netns
+  driver) and wait. Commands run with `exec_stream`, marked
+  `AE3GIS_BG=ds-<recording>-<block>` (`services/marked.py`); a cut removes the
+  stream and kills its marked processes, so a block's end time is taken after
+  whatever it started is gone.
+- **The activity ledger** (`ledger.ndjson`, `domain/datasets/ledger.py`): each
+  block's and each command's start and end (epoch seconds), and each iperf3
+  connection with its ports (iperf3 names them in its `start` event). Pcap
+  timestamps and the ledger share one clock: every container runs on the
+  Docker host's kernel.
+- **The lab is the recording's.** While one runs, traffic, scenario and
+  background runs and the agent's `run_in_node` are refused (409
+  `recording_active`, `services/activity.py`), and a recording refuses to start
+  over them (409 `lab_busy` with the jobs). Captures, monitors and the live
+  view are passive and stay allowed; open terminals are only warned about.
+- **Build** (`services/datasets/build.py`, kind `dataset_build`, subject
+  `dataset-build:<recording>`, cancellable). A recording that ends (stopped or
+  not, except by a shutdown) starts one; a rebuild takes other labeling or
+  outputs without recording again. The work runs in a child process
+  (`python -m services.datasets.worker`, its own process group, so a cancel
+  kills NFStream's meters too) that writes into `.work/` and is adopted only
+  when it finishes. At most `dataset_max_concurrent_builds` at once.
+- **Labels** (`domain/datasets/labels.py`): a flow takes the label of the
+  activity that caused it, found in tiers, most specific first: *exact* (a
+  connection a traffic block made), *declared* (a flow a block declared, e.g.
+  historian → plc tcp/2404 for a command driven over ssh), *node* (started by
+  one of the block's origin nodes while it ran, ± the guard margins), then the
+  recipe's *rules* (ambient traffic: HMI polling, routing), else `unlabeled`.
+  Disagreement inside the winning tier is `ambiguous`. Activity tiers need the
+  flow to *start* during the block. A traffic block claims only its own
+  connections (an iperf3 client on the HMI must not take the HMI's polling).
+- **Features** (`domain/datasets/features.py`, plugins with documented
+  columns): window features per capture point and window, count features per
+  window and node; each packet carries its flow's label. NFStream's columns are
+  documented from their names (`flowcols.py`). The bundle's `README.md` is a
+  data dictionary of every column.
+- **Kept until deleted.** Artifact garbage collection skips dataset jobs
+  (`main.KEPT_ARTIFACT_KINDS`); deleting a recording removes its builds.
+  Pcaps are flat in the recording's directory (`capture-NN-<machine>-<iface>.pcap`);
+  the download is a store-only zip streamed as it is written (nginx/vite pass
+  it unbuffered).
 
 ### 5.8 Benchmarks
 
@@ -1177,6 +1248,26 @@ opening it never remounts the page; ⌘J, the top bars and ⌘K toggle it.
   the panel's ⋯) gives the MCP endpoint, API tokens and Claude Code / OpenCode
   setup.
 
+### 6.8 The Datasets panel
+
+`features/datasets` (staff: `useCan('generateDatasets')`; More → Datasets… or
+⌘K). It shares the right column with Tutorials (one at a time; the panel id
+stays `tutorials` so saved sizes survive) and opens the live lab view like
+them. A recipe is a notebook of numbered sections: capture points, activity
+(cells per block with timing, a label picker and "traffic it causes"), labels
+(rules, a preset for lab infrastructure, guard margins), recording & outputs,
+and the recordings made from it. A timeline at the top shows the plan as the
+backend will play it (`model.estimateTimeline`, the same stage rules); the
+record bar at the foot lists what blocks recording (unsaved, undeployed,
+problems in the recipe, something else driving the lab) and warns about open
+terminals. Recipe edits are undoable topology edits (`editDatasetRecipe`,
+behind the agent's editor lock); the session slice holds the open tabs.
+
+The recording runs in a dock tab (`RecordingView`, kind `dataset`): a live
+timeline with a playhead, packets per capture point, each block's state and
+output, then the build: its progress, label breakdowns, files, and the
+download (a plain link with `?token=`, streamed by the server, never a blob).
+
 ## 7. From topology to running containers
 
 The one flow worth understanding in detail.
@@ -1335,6 +1426,15 @@ Things that will bite if you do not know them:
   `docker-compose.bench.yml` (no reload), since a reload stops them.
 - **Connection ids address links once deployed.** A load that has to invent
   ids starts dirty so they get saved.
+- **A dataset recording owns its lab.** Anything that drives the lab is refused
+  while one records (`activity.refuse_if_recording`); add the check to any new
+  service or tool that starts processes in nodes.
+- **Process markers are scoped.** `AE3GIS_BG=<value>`: a background run's job
+  id, a recording's `ds-<job>-<block>`. Kill by exact value or prefix
+  (`services/marked.py`), never every marker, except to clean up leftovers.
+- **Builds never run in the event loop.** NFStream and a pass over every packet
+  take minutes: the worker is a child process, and its stdout lines are JSON
+  (anything else a library prints there is ignored).
 
 ---
 

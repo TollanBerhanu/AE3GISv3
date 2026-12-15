@@ -2042,6 +2042,899 @@
         "title": "ContextOut",
         "type": "object"
       },
+      "DatasetAttribution": {
+        "description": "Which flows are the block's: started by its origin nodes (default: the\nnodes its commands run on) while it runs, narrowed to targets/ports, plus\ndeclared flows.",
+        "properties": {
+          "flows": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetDeclaredFlow"
+            },
+            "maxItems": 32,
+            "title": "Flows",
+            "type": "array"
+          },
+          "origins": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origins"
+          },
+          "ports": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetPortMatch"
+            },
+            "maxItems": 32,
+            "title": "Ports",
+            "type": "array"
+          },
+          "scope": {
+            "default": "initiated",
+            "enum": [
+              "initiated",
+              "any"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "title": "DatasetAttribution",
+        "type": "object"
+      },
+      "DatasetBlock": {
+        "description": "One activity of a recording, with the label its traffic gets.",
+        "properties": {
+          "attribution": {
+            "$ref": "#/components/schemas/DatasetAttribution"
+          },
+          "class_name": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Class Name",
+            "type": "string"
+          },
+          "command": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Command",
+            "type": "string"
+          },
+          "every_s": {
+            "default": 1.0,
+            "maximum": 3600.0,
+            "minimum": 0.1,
+            "title": "Every S",
+            "type": "number"
+          },
+          "flows": {
+            "items": {
+              "$ref": "#/components/schemas/Iperf3Flow"
+            },
+            "maxItems": 64,
+            "title": "Flows",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,40}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "command",
+              "loop",
+              "steps",
+              "traffic",
+              "wait"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "default": "none",
+            "enum": [
+              "attack",
+              "benign",
+              "none"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Name",
+            "type": "string"
+          },
+          "node": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Node",
+            "type": "string"
+          },
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/TrafficPattern"
+            },
+            "maxItems": 16,
+            "title": "Patterns",
+            "type": "array"
+          },
+          "phase_name": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Phase Name",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetStep"
+            },
+            "maxItems": 200,
+            "title": "Steps",
+            "type": "array"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/DatasetTiming"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "DatasetBlock",
+        "type": "object"
+      },
+      "DatasetBuildOut": {
+        "properties": {
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DatasetFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/JobOut"
+          },
+          "labeled": {
+            "title": "Labeled",
+            "type": "boolean"
+          },
+          "live": {
+            "title": "Live",
+            "type": "boolean"
+          },
+          "options": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Options",
+            "type": "object"
+          },
+          "recording_id": {
+            "title": "Recording Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "topology_id": {
+            "title": "Topology Id",
+            "type": "string"
+          },
+          "ws_path": {
+            "title": "Ws Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recording_id",
+          "topology_id",
+          "status",
+          "live",
+          "labeled",
+          "job",
+          "ws_path",
+          "download_url"
+        ],
+        "title": "DatasetBuildOut",
+        "type": "object"
+      },
+      "DatasetBuildRequest": {
+        "description": "Rebuild a recording; what is left out comes from the recording's recipe.",
+        "properties": {
+          "labeling": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetLabeling"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outputs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetOutputs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "DatasetBuildRequest",
+        "type": "object"
+      },
+      "DatasetDeclaredFlow": {
+        "description": "Traffic a block causes beyond its own nodes (e.g. historian \u2192 plc tcp/2404\nfor a command run on the historian over ssh).",
+        "properties": {
+          "from_node": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "From Node",
+            "type": "string"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "protocol": {
+            "default": "any",
+            "enum": [
+              "tcp",
+              "udp",
+              "icmp",
+              "any"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
+          "to_node": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "To Node",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_node",
+          "to_node"
+        ],
+        "title": "DatasetDeclaredFlow",
+        "type": "object"
+      },
+      "DatasetFileOut": {
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "size",
+          "url"
+        ],
+        "title": "DatasetFileOut",
+        "type": "object"
+      },
+      "DatasetFlowOptions": {
+        "properties": {
+          "active_timeout_s": {
+            "default": 1800,
+            "maximum": 86400.0,
+            "minimum": 1.0,
+            "title": "Active Timeout S",
+            "type": "integer"
+          },
+          "idle_timeout_s": {
+            "default": 120,
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Idle Timeout S",
+            "type": "integer"
+          },
+          "splt": {
+            "default": 0,
+            "maximum": 32.0,
+            "minimum": 0.0,
+            "title": "Splt",
+            "type": "integer"
+          },
+          "statistical": {
+            "default": true,
+            "title": "Statistical",
+            "type": "boolean"
+          }
+        },
+        "title": "DatasetFlowOptions",
+        "type": "object"
+      },
+      "DatasetLabeling": {
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "guard_post_s": {
+            "default": 2.0,
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Guard Post S",
+            "type": "number"
+          },
+          "guard_pre_s": {
+            "default": 0.5,
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Guard Pre S",
+            "type": "number"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetRule"
+            },
+            "maxItems": 64,
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "title": "DatasetLabeling",
+        "type": "object"
+      },
+      "DatasetOutputs": {
+        "properties": {
+          "counts": {
+            "default": true,
+            "title": "Counts",
+            "type": "boolean"
+          },
+          "flow_options": {
+            "$ref": "#/components/schemas/DatasetFlowOptions"
+          },
+          "flows": {
+            "default": true,
+            "title": "Flows",
+            "type": "boolean"
+          },
+          "formats": {
+            "items": {
+              "enum": [
+                "csv",
+                "parquet"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Formats",
+            "type": "array"
+          },
+          "window_s": {
+            "default": 1.0,
+            "maximum": 3600.0,
+            "minimum": 0.1,
+            "title": "Window S",
+            "type": "number"
+          },
+          "windows": {
+            "default": true,
+            "title": "Windows",
+            "type": "boolean"
+          }
+        },
+        "title": "DatasetOutputs",
+        "type": "object"
+      },
+      "DatasetPoint": {
+        "description": "Where a recording captures: a link, a node interface, or a whole node.",
+        "properties": {
+          "filter": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Filter",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "snaplen": {
+            "default": 0,
+            "maximum": 262144.0,
+            "minimum": 0.0,
+            "title": "Snaplen",
+            "type": "integer"
+          },
+          "target": {
+            "discriminator": {
+              "mapping": {
+                "interface": "#/components/schemas/InterfaceTarget",
+                "link": "#/components/schemas/LinkTarget",
+                "node": "#/components/schemas/NodeTarget"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkTarget"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceTarget"
+              },
+              {
+                "$ref": "#/components/schemas/NodeTarget"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "id",
+          "target"
+        ],
+        "title": "DatasetPoint",
+        "type": "object"
+      },
+      "DatasetPortMatch": {
+        "properties": {
+          "port": {
+            "maximum": 65535.0,
+            "minimum": 0.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "protocol": {
+            "default": "any",
+            "enum": [
+              "tcp",
+              "udp",
+              "any"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "port"
+        ],
+        "title": "DatasetPortMatch",
+        "type": "object"
+      },
+      "DatasetRecordingOut": {
+        "properties": {
+          "builds": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DatasetBuildOut"
+            },
+            "title": "Builds",
+            "type": "array"
+          },
+          "captures": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Captures",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/JobOut"
+          },
+          "live": {
+            "title": "Live",
+            "type": "boolean"
+          },
+          "live_state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live State"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pcap_files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DatasetFileOut"
+            },
+            "title": "Pcap Files",
+            "type": "array"
+          },
+          "recipe": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Recipe",
+            "type": "object"
+          },
+          "recipe_id": {
+            "default": "",
+            "title": "Recipe Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "topology_id": {
+            "title": "Topology Id",
+            "type": "string"
+          },
+          "ws_path": {
+            "title": "Ws Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "topology_id",
+          "name",
+          "status",
+          "live",
+          "job",
+          "ws_path"
+        ],
+        "title": "DatasetRecordingOut",
+        "type": "object"
+      },
+      "DatasetRecordingRequest": {
+        "properties": {
+          "auto_build": {
+            "default": true,
+            "title": "Auto Build",
+            "type": "boolean"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetBlock"
+            },
+            "maxItems": 64,
+            "title": "Blocks",
+            "type": "array"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "labeling": {
+            "$ref": "#/components/schemas/DatasetLabeling"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Notes",
+            "type": "string"
+          },
+          "outputs": {
+            "$ref": "#/components/schemas/DatasetOutputs"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetPoint"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Points",
+            "type": "array"
+          },
+          "recipe_id": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Recipe Id",
+            "type": "string"
+          },
+          "tail_s": {
+            "default": 3.0,
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Tail S",
+            "type": "number"
+          },
+          "warmup_s": {
+            "default": 3.0,
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Warmup S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "points"
+        ],
+        "title": "DatasetRecordingRequest",
+        "type": "object"
+      },
+      "DatasetRule": {
+        "description": "A label for traffic no block starts (an HMI polling its PLC, routing).",
+        "properties": {
+          "class_name": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Class Name",
+            "type": "string"
+          },
+          "either_direction": {
+            "default": true,
+            "title": "Either Direction",
+            "type": "boolean"
+          },
+          "from_nodes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Nodes"
+          },
+          "id": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "enum": [
+              "attack",
+              "benign"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tcp",
+                  "udp",
+                  "icmp",
+                  "icmp6",
+                  "ospf",
+                  "igmp",
+                  "any"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": "any",
+            "title": "Protocol"
+          },
+          "to_nodes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Nodes"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "DatasetRule",
+        "type": "object"
+      },
+      "DatasetStep": {
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Args",
+            "type": "array"
+          },
+          "node": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Node",
+            "type": "string"
+          },
+          "script": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Script",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "script"
+        ],
+        "title": "DatasetStep",
+        "type": "object"
+      },
+      "DatasetTiming": {
+        "description": "When a block runs: after the previous stage, or with the previous block\n(same stage), ``offset_s`` after the stage began; until its command is\ndone, ``for`` ``seconds``, or until the recording ends.",
+        "properties": {
+          "offset_s": {
+            "default": 0.0,
+            "maximum": 3600.0,
+            "minimum": 0.0,
+            "title": "Offset S",
+            "type": "number"
+          },
+          "run": {
+            "default": "done",
+            "enum": [
+              "done",
+              "for",
+              "until_end"
+            ],
+            "title": "Run",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 86400.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "start": {
+            "default": "after",
+            "enum": [
+              "after",
+              "with"
+            ],
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "title": "DatasetTiming",
+        "type": "object"
+      },
       "DeployedInterfacesOut": {
         "description": "The deployed lab's interfaces: what captures can target.",
         "properties": {
@@ -4200,6 +5093,28 @@
           "state"
         ],
         "title": "NodeState",
+        "type": "object"
+      },
+      "NodeTarget": {
+        "description": "Capture every interface of a node.",
+        "properties": {
+          "kind": {
+            "const": "node",
+            "title": "Kind",
+            "type": "string"
+          },
+          "node_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "node_id"
+        ],
+        "title": "NodeTarget",
         "type": "object"
       },
       "NodeTypeSpec": {
@@ -8327,6 +9242,308 @@
         ]
       }
     },
+    "/api/v1/datasets/builds/{job_id}": {
+      "get": {
+        "operationId": "get_build_api_v1_datasets_builds__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetBuildOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Build",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/datasets/builds/{job_id}/download": {
+      "get": {
+        "description": "The dataset as a zip, streamed: README, manifest, tables, labels and\n(``pcaps``) the recording's pcaps, ledger and recipe.",
+        "operationId": "download_build_api_v1_datasets_builds__job_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include the recording's pcaps and ledger",
+            "in": "query",
+            "name": "pcaps",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Include the recording's pcaps and ledger",
+              "title": "Pcaps",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Build",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/datasets/recordings/{job_id}": {
+      "delete": {
+        "description": "Delete a recording, its builds and their files (409 ``dataset_busy``\nwhile either runs).",
+        "operationId": "delete_recording_api_v1_datasets_recordings__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Recording",
+        "tags": [
+          "datasets"
+        ]
+      },
+      "get": {
+        "operationId": "get_recording_api_v1_datasets_recordings__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetRecordingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Recording",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/api/v1/datasets/recordings/{job_id}/builds": {
+      "post": {
+        "description": "Build (again) from the recording's pcaps, with other labeling or\noutputs if given (otherwise the recipe's). 409 ``build_active`` while one runs.",
+        "operationId": "start_build_api_v1_datasets_recordings__job_id__builds_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatasetBuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetBuildOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Build",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
     "/api/v1/images": {
       "get": {
         "description": "Host build support, image sources and registries, and the status of each image.\n\nWithout ``topology_id``: every image the catalog describes.",
@@ -10789,6 +12006,148 @@
         "summary": "Copy Topology",
         "tags": [
           "topologies"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/datasets/recordings": {
+      "get": {
+        "description": "Recordings, newest first, each with its latest build.",
+        "operationId": "list_recordings_api_v1_topologies__topology_id__datasets_recordings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetRecordingOut"
+                  },
+                  "title": "Response List Recordings Api V1 Topologies  Topology Id  Datasets Recordings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Recordings",
+        "tags": [
+          "datasets"
+        ]
+      },
+      "post": {
+        "description": "Record a dataset: capture points start together, the blocks play, the\nactivity ledger is written; a build follows (``auto_build``). The lab is\nthe recording's meanwhile: 409 ``lab_busy`` (with the ``jobs`` driving it)\nwhen traffic, scenario or background runs are active, and those are\nrefused (``recording_active``) until it ends.",
+        "operationId": "start_recording_api_v1_topologies__topology_id__datasets_recordings_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatasetRecordingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetRecordingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Recording",
+        "tags": [
+          "datasets"
         ]
       }
     },

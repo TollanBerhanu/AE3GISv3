@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
 
 import catalog as node_catalog
 from api import accounts as accounts_api
@@ -23,6 +24,7 @@ from api import (
     captures,
     catalog,
     classroom,
+    datasets,
     deployment,
     images,
     jobs,
@@ -40,6 +42,7 @@ from api import pulse as pulse_api
 from api.errors import install_error_handlers
 from config import API_VERSION, Settings, get_settings
 from db.migrations import run_migrations
+from db.models import Job
 from db.session import make_engine, make_session_factory
 from engine.base import DeploymentEngine
 from engine.fake import make_engine as make_deployment_engine
@@ -53,6 +56,8 @@ from services import traffic as traffic_service
 from services.agent import mcp as agent_mcp
 from services.agent import runner as agent_runner
 from services.artifacts import ArtifactStore
+from services.datasets import build as dataset_build
+from services.datasets import recording as dataset_recording
 from services.deployment import register_handlers
 from services.images import ImageManager
 from services.joblogs import JobLogStore
@@ -61,8 +66,18 @@ from services.live import LiveHub
 from services.registries import RegistryManager
 from services.sources import Sources
 
+# Job kinds whose artifacts are kept until deleted, never garbage-collected
+# (datasets: a recording's pcaps and ledger, a build's tables).
+KEPT_ARTIFACT_KINDS: tuple[str, ...] = ("dataset_record", "dataset_build")
+
 # Job kinds cancelled (rather than awaited) at shutdown.
-SHUTDOWN_CANCEL_KINDS: tuple[str, ...] = ("build", "sync_source", "sync_registry", "benchmark")
+SHUTDOWN_CANCEL_KINDS: tuple[str, ...] = (
+    "build",
+    "sync_source",
+    "sync_registry",
+    "benchmark",
+    "dataset_build",
+)
 # Open-ended job kinds stopped at shutdown: they keep what they recorded, and a
 # restart (or a dev reload) does not wait on a capture that runs for hours.
 SHUTDOWN_STOP_KINDS: tuple[str, ...] = (
@@ -71,6 +86,7 @@ SHUTDOWN_STOP_KINDS: tuple[str, ...] = (
     "monitor",
     "scenario",
     "background",
+    "dataset_record",
     "pulse",
     "agent",
 )
@@ -105,6 +121,8 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     benchmark_service.register(runner)
     scenario_service.register(runner)
     background_service.register(runner)
+    dataset_recording.register(runner)
+    dataset_build.register(runner)
     agent_runner.register(runner)
     pulse = pulse_service.register(runner)
     image_manager = ImageManager(settings, runner, Sources(settings, node_catalog.sources()))
@@ -138,7 +156,9 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
             log.warning("Failed %d job(s) left running by a previous process", stale)
         registry_manager.ensure_defaults(settings.default_registry_list)
         logs.gc(settings.job_log_retention_days)
-        artifacts.gc(settings.artifact_retention_days)
+        with session_factory() as db:
+            kept = set(db.scalars(select(Job.id).where(Job.kind.in_(KEPT_ARTIFACT_KINDS))))
+        artifacts.gc(settings.artifact_retention_days, keep=kept)
         if ok:
             # Capture/traffic jobs of a previous process were just failed; their
             # sidecars (this backend's, by owner label) go too.
@@ -201,6 +221,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
         traffic.router,
         scenario.router,
         background.router,
+        datasets.router,
         pulse_api.router,
         webui.router,
         monitors.router,

@@ -240,6 +240,7 @@ async def run_in_node(ctx: ToolContext, args: ExecIn) -> ToolResult:
         node = find_container(topo.data or {}, args.node)
         if node is None:
             raise Invalid(f"No device '{args.node}' in this topology", code="unknown_node")
+        activity.refuse_if_recording(db, topo.id)
         state = EngineState.from_dict(topo.engine_state)
         name = str(node.get("name") or args.node)
     assert state is not None

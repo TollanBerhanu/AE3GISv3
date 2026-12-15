@@ -35,6 +35,10 @@ export default defineConfig({
       '^/api/v1/captures/[^/]+/pcap': {
         target: 'http://localhost:8000',
       },
+      // A dataset bundle streams for as long as its pcaps take.
+      '^/api/v1/datasets/builds/[^/]+/download': {
+        target: 'http://localhost:8000',
+      },
       '/api': {
         target: 'http://localhost:8000',
         timeout: 300000,

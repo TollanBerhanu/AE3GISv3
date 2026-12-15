@@ -112,10 +112,32 @@ def _sum(t0: float, t1: float, bps: float, args: IperfArgs, sender: bool) -> dic
     return s
 
 
-def iperf_start(args: IperfArgs, *, client: bool) -> bytes:
+def iperf_start(
+    args: IperfArgs,
+    *,
+    client: bool,
+    client_host: str = "0.0.0.0",
+    client_port: int = 40000,
+) -> bytes:
+    """iperf3's ``start`` event. Like the real one it names the connections:
+    the client's data streams (``connected``, from ``client_port + 1`` on) and,
+    on the server, the control connection (``accepted_connection``, from
+    ``client_port``)."""
+    server_host = args.host or "0.0.0.0"
+    streams = [
+        {
+            "socket": 5 + i,
+            "local_host": client_host if client else server_host,
+            "local_port": client_port + 1 + i if client else args.port,
+            "remote_host": server_host if client else client_host,
+            "remote_port": args.port if client else client_port + 1 + i,
+        }
+        for i in range(max(args.parallel, 1))
+    ]
     return _line(
         "start",
         {
+            "connected": streams,
             "version": "iperf 3.19.1 (fake)",
             "system_info": "Linux fake 6.10 aarch64",
             "test_start": {
@@ -126,7 +148,11 @@ def iperf_start(args: IperfArgs, *, client: bool) -> bytes:
                 "reverse": int(args.reverse),
                 "bidir": int(args.bidir),
             },
-            **({"connecting_to": {"host": args.host, "port": args.port}} if client else {}),
+            **(
+                {"connecting_to": {"host": args.host, "port": args.port}}
+                if client
+                else {"accepted_connection": {"host": client_host, "port": client_port}}
+            ),
         },
     )
 

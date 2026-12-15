@@ -78,6 +78,11 @@ export type AgentSendResult = S['AgentSendOut'];
 export type AgentApproval = S['AgentApprovalOut'];
 export type ApiToken = S['ApiTokenOut'];
 export type ApiTokenCreated = S['ApiTokenCreated'];
+export type DatasetRecordingRequest = S['DatasetRecordingRequest'];
+export type DatasetBuildRequest = S['DatasetBuildRequest'];
+export type DatasetRecording = S['DatasetRecordingOut'];
+export type DatasetBuild = S['DatasetBuildOut'];
+export type DatasetFile = S['DatasetFileOut'];
 
 export type ExportFormat = 'labspec' | 'kathara' | 'containerlab';
 
@@ -469,6 +474,42 @@ export function scenarioExportUrl(jobId: string): string {
   return `${V1}/scenario/runs/${encodeURIComponent(jobId)}/export`;
 }
 
+// ── Datasets ───────────────────────────────────────────────────────
+export function startRecording(topologyId: string, body: DatasetRecordingRequest): Promise<DatasetRecording> {
+  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/datasets/recordings`, json(body));
+}
+export function listRecordings(topologyId: string, limit = 50): Promise<DatasetRecording[]> {
+  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/datasets/recordings?limit=${limit}`);
+}
+export function getRecording(jobId: string): Promise<DatasetRecording> {
+  return request(`${V1}/datasets/recordings/${encodeURIComponent(jobId)}`);
+}
+export function deleteRecording(jobId: string): Promise<void> {
+  return request(`${V1}/datasets/recordings/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+}
+/** Build (again) from a recording's pcaps; left-out options come from its recipe. */
+export function startBuild(recordingId: string, body: DatasetBuildRequest = {}): Promise<DatasetBuild> {
+  return request(`${V1}/datasets/recordings/${encodeURIComponent(recordingId)}/builds`, json(body));
+}
+export function getBuild(jobId: string): Promise<DatasetBuild> {
+  return request(`${V1}/datasets/builds/${encodeURIComponent(jobId)}`);
+}
+/** A plain link to a build's bundle (streamed by the server; the token rides
+ *  in the query so the browser downloads it directly, however big). */
+export function datasetDownloadHref(buildId: string, pcaps = true): string {
+  const q = new URLSearchParams();
+  if (!pcaps) q.set('pcaps', 'false');
+  const token = getToken();
+  if (token) q.set('token', token);
+  const qs = q.toString();
+  return `${V1}/datasets/builds/${encodeURIComponent(buildId)}/download${qs ? `?${qs}` : ''}`;
+}
+/** A plain link to one file of a job (a pcap, a table). */
+export function artifactHref(url: string): string {
+  const token = getToken();
+  return token ? `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}` : url;
+}
+
 // ── Monitors ───────────────────────────────────────────────────────
 export function startMonitor(topologyId: string, body: MonitorRequest): Promise<Monitor> {
   return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/monitors`, json(body));
@@ -513,6 +554,10 @@ export function webUiUrl(topologyId: string, nodeId: string): string {
 /** The live lab view: links carrying traffic and what runs in each node. */
 export function pulseWsPath(topologyId: string): string {
   return `${V1}/topologies/ws/${encodeURIComponent(topologyId)}/pulse`;
+}
+/** A dataset recording or build, live. */
+export function datasetWsPath(topologyId: string, jobId: string): string {
+  return `${V1}/topologies/ws/${encodeURIComponent(topologyId)}/datasets/${encodeURIComponent(jobId)}`;
 }
 export function scenarioWsPath(topologyId: string, jobId: string): string {
   return `${V1}/topologies/ws/${encodeURIComponent(topologyId)}/scenario/${encodeURIComponent(jobId)}`;

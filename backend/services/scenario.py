@@ -38,7 +38,7 @@ from api.errors import Conflict, Invalid
 from db.models import Job, Topology
 from domain.topology import find_container
 from engine.base import EngineState
-from services import events, jobs, monitor
+from services import activity, events, jobs, monitor
 from services.jobs import JobRunner
 from services.live import Channel
 
@@ -189,6 +189,7 @@ def _start(
                 code="bad_state",
                 status=topo.status,
             )
+        activity.refuse_if_recording(db, topo.id)
         existing = jobs.active_for_subject(db, subject(topo.id))
         if existing is not None:
             raise Conflict(

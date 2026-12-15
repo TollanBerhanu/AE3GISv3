@@ -73,7 +73,11 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   `environment.py` (run environment + fingerprint), `topology_edit.py` (the
   agent's typed edit operations, mirroring the editor's store actions; all or
   nothing; `$N` names what op N made), `agent_views.py` (bounded text views a
-  tool hands a model: an outline with ids in `[brackets]`, job/runtime digests).
+  tool hands a model: an outline with ids in `[brackets]`, job/runtime digests),
+  `datasets/` (a recording's stage timeline, recipe checks, IP → node
+  addressing, the activity ledger, labels by tier exact → declared → node →
+  rule → unlabeled, a lean packet parse, window/count feature plugins with
+  documented columns, NFStream column docs, manifest + README).
 - `services/` — orchestration: `accounts` (the admin from the environment,
   staff accounts, classes and student sign-up with a class's join code,
   sessions, temporary passwords, the per-student lab cap), `topologies` (CRUD, `version` bump, optimistic
@@ -86,7 +90,8 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   the next deploy resumes nodes from those images, see ARCHITECTURE §5.5a), `jobs` (`JobRunner`: in-process asyncio tasks, one per job
   **subject** — `topology:<id>`, `image:<ref>`, `source:<name>`,
   `registry:<id>`, `capture:<topo>:<node>:<iface>`, `traffic:<topo>`, `monitor:<topo>`,
-  `scenario:<topo>`, `background:<topo>`, `pulse`, `benchmark` — at a time; steps on the
+  `scenario:<topo>`, `background:<topo>`, `dataset:<topo>`, `dataset-build:<rec>`,
+  `pulse`, `benchmark` — at a time; steps on the
   job row mirrored to events; per-job log files via `joblogs`; `wait`/`cancel`,
   and `request_stop` for `stoppable` kinds (winds down, keeps output, ends
   `succeeded`); `set_result` → `Job.result`; bulk output in `artifacts`
@@ -102,8 +107,16 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   `stop_on_failure`: a tutorial's lab setup),
   `background` (commands kept running in nodes until stopped, per-item state and
   output tail on the job; each starts as `env AE3GIS_BG=<job> sh -lc …` so the shell
-  itself is marked and leftovers are found and killed; stopped in parallel; a
-  tutorial's background traffic),
+  itself is marked and leftovers are found and killed (`marked`: by value or
+  prefix); stopped in parallel; a tutorial's background traffic),
+  `datasets/` (ARCHITECTURE §5.7b: `recording` plays a recipe sent inline:
+  capture points as `capture.CaptureSession`s started together, blocks in
+  stages (`blocks`: marked commands, loops, steps, iperf3 through its own
+  driver, waits), the activity ledger; the lab is the recording's
+  (`activity.refuse_if_recording` → 409 `recording_active`, its own start 409
+  `lab_busy`); `build` runs `worker` (NFStream + one packet pass → labelled
+  flows, window and count features, CSV/Parquet, manifest, README) in a child
+  process; `export` streams the bundle zip; datasets are kept until deleted),
   `pulse` (the live lab view: ONE host-wide collector `--procs` shared by every
   viewer, started with the first WebSocket subscriber and stopped 10 s after the
   last; `domain/pulse.py` turns sweeps into links carrying traffic (+ direction)
@@ -317,15 +330,17 @@ tables record every long operation.
   status lives here, never in the saved data**, `busy`), `view` (selection,
   `expanded`, theme, icon style, tool, panels, zoom, collapsed palette categories,
   the library's grid/list layout and sort),
-  `dock` (typed dock tabs: terminal | capture | traffic | monitor | scenario | webui;
+  `dock` (typed dock tabs: terminal | capture | traffic | monitor | scenario | webui | dataset;
   `openTerminal` wraps it), `auth` (accounts on/off, sign-up open, the signed-in
   user, status; flows in `features/auth/actions.ts`, the token per tab in
   `api/session.ts`; `document` also holds the record's owner / published /
   source / update_available), `tutorial` (Tutorials section open, open tabs, Edit
   toggles, steps run this session and each cell's status, which terminals are
   busy; not saved, not undoable), `pulse` (the live lab view: `linkTraffic`,
-  `nodeProcesses`, fed by `features/pulse/pulse.ts` while the Tutorials panel is
-  open on a deployed lab), `agent` (the agent panel open, its chat, the editor
+  `nodeProcesses`, fed by `features/pulse/pulse.ts` while the Tutorials or
+  Datasets panel is open on a deployed lab), `dataset` (the Datasets section open,
+  its recipe tabs; it and Tutorials share the right column, one at a time),
+  `agent` (the agent panel open, its chat, the editor
   lock `agentLock`; chats and live runs are `features/agent/agentStore.ts`'s own
   store), `activity` (running
   captures/traffic runs/monitors from `/runtime`), `catalog`,
@@ -348,7 +363,7 @@ tables record every long operation.
   temporary password, and only then starts the image refresher. A student opening a
   published topology's URL is moved to their copy.
 - **Permissions.** Components check a capability from `lib/permissions.ts`
-  (`useCan('authorTutorials' | 'manageImages' | 'publish' | …)`), never a role.
+  (`useCan('authorTutorials' | 'manageImages' | 'publish' | 'generateDatasets' | …)`), never a role.
   An admin (and accounts-off) has all; an instructor authoring, publishing,
   their class and image builds (not `manageRegistries`, `manageHost`,
   `manageUsers`); students none: no tutorial or scenario authoring
@@ -424,6 +439,13 @@ tables record every long operation.
   state is read back from tagged runs + `/runtime` (`deployed_at`, activity),
   never kept in the browser). Benchmarks
   have no UI on main: run and read them headless (`./bench.sh`).
+  Datasets: `features/datasets` (ARCHITECTURE §6.8; staff): recipes in
+  `topology.datasets` (undoable, `editDatasetRecipe`) as numbered notebook
+  sections (capture points, activity blocks with timing + label + "traffic it
+  causes", label rules, recording & outputs, its recordings), a timeline that
+  plays the recipe as the backend will (`model.estimateTimeline`), a record bar
+  with the preflight; `RecordingView` (dock) follows a recording, then its build
+  (label breakdowns, files, streamed download, Rebuild).
   Agent: `features/agent` (ARCHITECTURE §6.7): `AgentFrame` (in `RequireAuth`)
   puts the panel right of every page (⌘J, top bars, ⌘K); `stream.ts` follows a
   run's WebSocket outside React; `uiActions.ts` carries out its browser actions.
@@ -493,6 +515,9 @@ tables record every long operation.
   `…/monitors/{job}`, `…/scenario/{job}` and `topologies/ws/{id}/pulse` (the live lab
   view, no job id) (under the WS prefix so nginx/vite upgrade them; handlers
   race every wait against client disconnect, see `api/live_ws.py`).
+- `topologies/{id}/datasets/recordings` (202 + a recording; staff), `datasets/recordings/{id}`
+  (GET/DELETE), `…/builds` (202 + a rebuild), `datasets/builds/{id}[/download?pcaps=]`
+  (the bundle, streamed), WebSocket `topologies/ws/{id}/datasets/{job}` (a recording or a build).
 - `topologies/generate` (a parametric topology), `benchmarks` (202 + a
   sweep, climb, census or matrix job), `benchmarks/{id}[/report.md|/export]`;
   headless via `./bench.sh` (`backend/scripts/bench_suite.py`: a suite from

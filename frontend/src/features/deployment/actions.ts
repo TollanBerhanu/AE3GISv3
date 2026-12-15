@@ -121,7 +121,7 @@ export async function loadTopology(id: string): Promise<string | null> {
       stopPolling();
       s.clearSelection();
       s.collapseAll();
-      if (s.backendId !== rec.id) s.resetTutorialSession();
+      if (s.backendId !== rec.id) { s.resetTutorialSession(); s.resetDatasetSession(); }
       s.loadTopology(rec.data);
       applyRecord(rec);
       s.clearContainerStatuses();
@@ -240,6 +240,7 @@ export function createNewTopology(name?: string): void {
   s.collapseAll();
   s.clearBackend();
   s.resetTutorialSession();
+  s.resetDatasetSession();
   s.newTopology(name);
 }
 

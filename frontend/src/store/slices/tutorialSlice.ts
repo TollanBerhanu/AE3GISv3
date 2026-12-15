@@ -10,13 +10,19 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
   cellStatus: {},
   busyTerminals: {},
 
-  setTutorialsOpen: (tutorialsOpen) => set({ tutorialsOpen }, false, 'setTutorialsOpen'),
+  // Tutorials and Datasets share the right column: opening one closes the other.
+  setTutorialsOpen: (tutorialsOpen) =>
+    set((s) => {
+      s.tutorialsOpen = tutorialsOpen;
+      if (tutorialsOpen) s.datasetsOpen = false;
+    }, false, 'setTutorialsOpen'),
 
   openTutorial: (tutorialId, options) =>
     set((s) => {
       if (!s.openTutorialIds.includes(tutorialId)) s.openTutorialIds.push(tutorialId);
       s.activeTutorialId = tutorialId;
       s.tutorialsOpen = true;
+      s.datasetsOpen = false;
       if (options?.edit) s.editingTutorials[tutorialId] = true;
     }, false, 'openTutorial'),
 

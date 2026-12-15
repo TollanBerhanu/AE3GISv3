@@ -28,6 +28,7 @@ import { Spinner } from '@/ui';
 
 // Markdown rendering loads with the first tutorial, not with the editor.
 const TutorialsSection = lazy(() => import('@/features/tutorials/TutorialsSection').then((m) => ({ default: m.TutorialsSection })));
+const DatasetsSection = lazy(() => import('@/features/datasets/DatasetsSection').then((m) => ({ default: m.DatasetsSection })));
 
 export function EditorRoute() {
   const { topologyId = 'draft', siteId, subnetId } = useParams();
@@ -36,6 +37,7 @@ export function EditorRoute() {
   const topology = useAppStore((s) => s.topology);
   // An agent run is editing this topology: the editor is read-only meanwhile.
   const locked = useAppStore((s) => editorLocked(s));
+  const datasetsOpen = useAppStore((s) => s.datasetsOpen);
   const inflight = useRef<string | null>(null);
   useServerValidation();
 
@@ -119,9 +121,9 @@ export function EditorRoute() {
         sidebar={<Sidebar scope={scope} onNavigate={onNavigate} />}
         canvas={<TopologyCanvas scope={scope} onNavigate={onNavigate} onSave={() => void save()} readOnly={locked} />}
         inspector={<Inspector scope={scope} onNavigate={onNavigate} />}
-        tutorials={
+        section={
           <Suspense fallback={<div className="flex h-full items-center justify-center bg-surface"><Spinner /></div>}>
-            <TutorialsSection onSave={() => void save()} />
+            {datasetsOpen ? <DatasetsSection onSave={() => void save()} /> : <TutorialsSection onSave={() => void save()} />}
           </Suspense>
         }
         dock={<Dock />}

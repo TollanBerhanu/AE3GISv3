@@ -47,7 +47,7 @@ from domain.traffic.iperf3 import Iperf3StreamParser, burst_shape, is_interrupt
 from domain.traffic.patterns import PatternError, assign_ports, expand, offered_bps
 from domain.traffic.summary import FlowSummary, run_aggregates
 from engine.base import EngineState
-from services import environment, events, jobs, monitor
+from services import activity, environment, events, jobs, monitor
 from services.jobs import JobRunner
 from services.live import Channel
 from services.netns_driver import NetnsDriver, ready_timeout
@@ -348,6 +348,7 @@ def start_run(db: Session, runner: JobRunner, topo: Topology, req: dict[str, Any
                 code="bad_state",
                 status=topo.status,
             )
+        activity.refuse_if_recording(db, topo.id)
         existing = jobs.active_for_subject(db, subject(topo.id))
         if existing is not None:
             raise Conflict(

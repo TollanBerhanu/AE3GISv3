@@ -1,5 +1,5 @@
 import { Suspense, lazy } from 'react';
-import { Activity as ActivityIcon, ChevronDown, ChevronUp, Gauge, Globe, ListChecks, Radio, SquareTerminal, X } from 'lucide-react';
+import { Activity as ActivityIcon, ChevronDown, ChevronUp, Database, Gauge, Globe, ListChecks, Radio, SquareTerminal, X } from 'lucide-react';
 import { useAppStore, type DockTab } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { cn } from '@/lib/cn';
@@ -12,8 +12,9 @@ const TrafficPanel = lazy(() => import('@/features/traffic/TrafficPanel').then((
 const MonitorPanel = lazy(() => import('@/features/monitor/MonitorPanel').then((m) => ({ default: m.MonitorPanel })));
 const ScenarioPanel = lazy(() => import('@/features/scenario/ScenarioPanel').then((m) => ({ default: m.ScenarioPanel })));
 const WebUiPanel = lazy(() => import('@/features/webui/WebUiPanel').then((m) => ({ default: m.WebUiPanel })));
+const RecordingView = lazy(() => import('@/features/datasets/RecordingView').then((m) => ({ default: m.RecordingView })));
 
-const ICONS = { terminal: SquareTerminal, capture: Radio, traffic: ActivityIcon, monitor: Gauge, scenario: ListChecks, webui: Globe } as const;
+const ICONS = { terminal: SquareTerminal, capture: Radio, traffic: ActivityIcon, monitor: Gauge, scenario: ListChecks, webui: Globe, dataset: Database } as const;
 
 function title(tab: DockTab): string {
   return tab.kind === 'terminal' ? tab.name : tab.title;
@@ -35,6 +36,8 @@ function Body({ tab, active }: { tab: DockTab; active: boolean }) {
       return <div className={active ? 'flex h-full min-h-0 flex-1' : 'hidden'}><ScenarioPanel tabId={tab.id} jobId={tab.jobId} /></div>;
     case 'webui':
       return <div className={active ? 'flex h-full min-h-0 flex-1' : 'hidden'}><WebUiPanel nodeId={tab.nodeId} /></div>;
+    case 'dataset':
+      return <div className={active ? 'flex h-full min-h-0 flex-1' : 'hidden'}><RecordingView jobId={tab.jobId} /></div>;
   }
 }
 

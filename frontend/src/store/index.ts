@@ -8,6 +8,7 @@ import { createDocumentSlice } from './slices/documentSlice';
 import { createViewSlice } from './slices/viewSlice';
 import { createDockSlice } from './slices/dockSlice';
 import { createTutorialSlice } from './slices/tutorialSlice';
+import { createDatasetSlice } from './slices/datasetSlice';
 import { createActivitySlice } from './slices/activitySlice';
 import { createPulseSlice } from './slices/pulseSlice';
 import { createCatalogSlice } from './slices/catalogSlice';
@@ -31,6 +32,7 @@ export const useAppStore = create<AppState>()(
           ...createViewSlice(...a),
           ...createDockSlice(...a),
           ...createTutorialSlice(...a),
+          ...createDatasetSlice(...a),
           ...createPulseSlice(...a),
           ...createActivitySlice(...a),
           ...createCatalogSlice(...a),
@@ -96,6 +98,7 @@ const TOPOLOGY_MUTATIONS = [
   'addScenario', 'updateScenario', 'removeScenario', 'addPhase', 'updatePhase', 'removePhase', 'addStep',
   'updateStep', 'removeStep', 'moveStep', 'addTutorial', 'updateTutorial', 'removeTutorial', 'duplicateTutorial',
   'updateTutorialSetup', 'addTutorialCell', 'updateTutorialCell', 'removeTutorialCell', 'moveTutorialCell',
+  'addDatasetRecipe', 'editDatasetRecipe', 'removeDatasetRecipe', 'duplicateDatasetRecipe',
 ] as const satisfies readonly (keyof AppState)[];
 
 let agentDepth = 0;

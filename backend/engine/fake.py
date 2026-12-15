@@ -11,8 +11,8 @@ reports running. Test hooks:
 - ``fail_sidecar``: sidecar purpose -> stderr text; that sidecar exits 1 at once.
 - ``exec_results``: command line -> (exit code, stdout) for ``exec_stream`` (the
   scenario runner); unknown commands echo themselves and exit 0 (a background
-  run's, which carry its marker, keep running), a ``None`` exit code models a
-  command that runs until the step is stopped.
+  run's, which carry its marker, and a dataset recording's loops keep running),
+  a ``None`` exit code models a command that runs until the step is stopped.
 - ``capture_packets``: frames every capture sidecar emits (default: pings at
   ``capture_pps``).
 - ``fail_helper``: helper purpose -> stderr text; that helper exits 1 at once.
@@ -247,9 +247,14 @@ class FakeExec:
         try:
             self.engine.calls.append(("exec", self.command))
             # A background run's command (it carries the run's marker) keeps
-            # running, as the loops and pollers it stands for do; anything else
-            # echoes itself and exits 0.
-            default = (None, "") if "AE3GIS_BG" in self.env else (0, self.command + "\n")
+            # running, as the loops and pollers it stands for do; so does a
+            # dataset recording's loop (``ds-`` marker, a ``while`` line).
+            # Anything else echoes itself and exits 0.
+            marker = self.env.get("AE3GIS_BG")
+            looping = marker is not None and (
+                not marker.startswith("ds-") or self.command.startswith("while ")
+            )
+            default = (None, "") if looping else (0, self.command + "\n")
             code, output = self.engine.exec_results.get(self.command, default)
             if output:
                 self.emit("stdout", output if isinstance(output, bytes) else output.encode())
@@ -659,6 +664,15 @@ class FakeEngine:
         for nid in sorted(lab.running):
             self._pids.setdefault((h, nid), 10_000 + len(self._pids))
         return {nid: self._pids[(h, nid)] for nid in sorted(lab.running)}
+
+    def node_address(self, pid: int) -> str | None:
+        """The first planned IP of the node a fake pid belongs to."""
+        node = self.node_for_pid(pid)
+        for lab in self.labs.values():
+            for n in lab.plan.nodes if lab.plan else []:
+                if n.id == node:
+                    return next((i.ip for i in n.interfaces if i.ip), None)
+        return None
 
     def node_for_pid(self, pid: int) -> str | None:
         """The running node a fake pid belongs to (helpers resolve their spec)."""

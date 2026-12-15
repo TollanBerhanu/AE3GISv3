@@ -103,6 +103,19 @@ class Settings(BaseSettings):
     scenario_max_steps: int = 200
     # A background run (a tutorial's background traffic) is stopped after this long.
     background_max_seconds: int = 4 * 3600
+    # Dataset recordings (services/datasets): capture points, labelled activity
+    # blocks, then a build into flows/features. Recordings and their builds are
+    # kept until deleted (never garbage-collected with other artifacts).
+    dataset_max_seconds: int = 1800
+    # Pcap bytes one recording may write, over all its capture points.
+    dataset_max_bytes: int = 1_000_000_000
+    dataset_max_points: int = 8  # interfaces captured (a whole node counts each)
+    dataset_max_blocks: int = 64
+    dataset_max_active: int = 2  # recordings running at once on this host
+    dataset_build_max_seconds: int = 1800
+    dataset_max_concurrent_builds: int = 1
+    # NFStream meter processes per build (1 keeps flow ids deterministic).
+    dataset_build_meters: int = 1
     # Monitors (resource sampling) stop themselves after this long.
     monitor_max_seconds: int = 24 * 3600
     # The Docker host's cgroup v2 tree, bound read-only into the monitor's

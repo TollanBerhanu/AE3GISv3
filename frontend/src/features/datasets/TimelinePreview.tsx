@@ -1,0 +1,61 @@
+import { cn } from '@/lib/cn';
+import { formatDuration, type TimelineBar } from './model';
+import { LABEL_BAR } from './view';
+
+/** The recipe's activity on a time axis: one lane per block, coloured by its
+ *  label. Before a recording the bars are planned ("until done" ones are a
+ *  guess and hatched; "until the end" ones fade out); during and after one
+ *  they are what happened, with a playhead. */
+export function TimelinePreview({ bars, total, playhead, className, emptyText = 'Add blocks to see the timeline' }: {
+  bars: TimelineBar[];
+  total: number;
+  playhead?: number | null;
+  className?: string;
+  emptyText?: string;
+}) {
+  if (!bars.length) {
+    return <div className={cn('rounded-md border border-dashed border-border px-3 py-3 text-center text-2xs text-fg-subtle', className)}>{emptyText}</div>;
+  }
+  const span = Math.max(total, playhead ?? 0, 1);
+  const pct = (t: number) => `${Math.min(100, Math.max(0, (100 * t) / span))}%`;
+  const ticks = [0, span / 4, span / 2, (3 * span) / 4, span];
+  return (
+    <div className={cn('rounded-md border border-border bg-surface-2/40 p-2', className)}>
+      <div className="relative max-h-44 space-y-1 overflow-y-auto pr-0.5">
+        {bars.map((b) => {
+          const width = Math.max(b.end - b.start, 0);
+          return (
+            <div key={b.id} className="flex items-center gap-2" title={`${b.name}: ${formatDuration(b.start)} → ${b.open ? 'the end' : formatDuration(b.end)}${b.estimated ? ' (estimated)' : ''}`}>
+              <span className="w-24 shrink-0 truncate text-2xs text-fg-muted">{b.name}</span>
+              <div className="relative h-3 min-w-0 flex-1 rounded-sm bg-surface">
+                <div
+                  className={cn('absolute inset-y-0 rounded-sm', LABEL_BAR[b.label], b.estimated && 'opacity-60')}
+                  style={{
+                    left: pct(b.start),
+                    width: width > 0 ? `max(3px, calc(${pct(width)}))` : '3px',
+                    backgroundImage: b.estimated
+                      ? 'repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--surface) 45%, transparent) 4px 7px)'
+                      : undefined,
+                    maskImage: b.open ? 'linear-gradient(to right, black 70%, transparent)' : undefined,
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+        {playhead != null ? (
+          <div className="pointer-events-none absolute inset-y-0 left-26 right-0.5" aria-hidden>
+            <span className="absolute inset-y-0 w-px bg-accent shadow-[0_0_0_1px_var(--surface)]" style={{ left: pct(playhead) }} />
+          </div>
+        ) : null}
+      </div>
+      <div className="relative ml-26 mt-1 h-3 text-[10px] tabular-nums text-fg-subtle">
+        {ticks.map((t, i) => (
+          <span key={i} className={cn('absolute', i === 0 ? '' : i === ticks.length - 1 ? '-translate-x-full' : '-translate-x-1/2')} style={{ left: pct(t) }}>
+            {formatDuration(t)}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}

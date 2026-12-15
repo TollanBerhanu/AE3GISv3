@@ -61,7 +61,7 @@ def test_public_routes_are_still_there(app):
 
 def test_every_websocket_checks_access(app):
     sockets = [r for _, r in _routes(app) if isinstance(r, APIWebSocketRoute)]
-    assert len(sockets) == 7
+    assert len(sockets) == 8
     for route in sockets:
         source = inspect.getsource(route.endpoint)
         guards = ("ws_guard(", "ws_access(", "ws_chat_guard(")

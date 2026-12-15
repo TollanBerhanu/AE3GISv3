@@ -307,6 +307,7 @@ class FakeDriver(FakeHelper):
         super().__init__(engine, spec)
         self.spec_doc = json.loads(spec.files.get("/ae3gis/spec.json", b"{}"))
         self._served: set[str] = set()  # servers a client connected to
+        self._next_port = 40000  # client ports handed out, as a kernel would
 
     def out(self, proc: str, data: bytes) -> None:
         for line in data.decode().splitlines():
@@ -403,8 +404,10 @@ class FakeDriver(FakeHelper):
             self.line({"k": "exit", "p": cid, "code": 1, "t": now()})
             return
         self._served.add(sid)
-        self.out(cid, tools.iperf_start(args, client=True))
-        self.out(sid, tools.iperf_start(args, client=False))
+        host = self.engine.node_address(int(c["pid"])) or "0.0.0.0"
+        port, self._next_port = self._next_port, self._next_port + max(args.parallel, 1) + 1
+        self.out(cid, tools.iperf_start(args, client=True, client_host=host, client_port=port))
+        self.out(sid, tools.iperf_start(args, client=False, client_host=host, client_port=port))
         interval = self.engine.traffic_interval
         until_stopped = args.duration == 0
         i = 0

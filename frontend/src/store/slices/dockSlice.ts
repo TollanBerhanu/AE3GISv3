@@ -57,3 +57,4 @@ export const trafficTabId = (jobId?: string | null) => (jobId ? `traffic:${jobId
 export const monitorTabId = (jobId?: string | null) => (jobId ? `monitor:${jobId}` : 'monitor:new');
 export const scenarioTabId = (jobId?: string | null) => (jobId ? `scenario:${jobId}` : 'scenario:new');
 export const webuiTabId = (nodeId: string) => `webui:${nodeId}`;
+export const datasetTabId = (jobId: string) => `dataset:${jobId}`;

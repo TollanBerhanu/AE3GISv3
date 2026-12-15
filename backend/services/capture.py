@@ -1,7 +1,8 @@
 """Live packet capture on a deployed node interface or link, as a job.
 
 A capture runs ``tcpdump -w -`` in a sidecar sharing the node's network
-namespace (engine seam), so it works whatever image the node runs. The pcap
+namespace (engine seam), so it works whatever image the node runs
+(``CaptureSession``; dataset recordings run several at once). The pcap
 stream is relayed into ``artifacts/<job>/capture.pcap`` one whole record at a
 time, so the file is a valid capture at every moment (downloads and the live
 Wireshark stream read only up to ``committed``). Packet summaries go to the
@@ -76,7 +77,7 @@ class PcapRelay:
     def __init__(
         self,
         path: Path,
-        channel: Channel,
+        channel: Channel | None,
         loop: asyncio.AbstractEventLoop,
         *,
         max_bytes: int,
@@ -100,6 +101,9 @@ class PcapRelay:
         self.error: str | None = None
         self.done = False
         self.stopped = asyncio.Event()  # set (on the loop) when a cap is hit
+        # Set (on the loop) once tcpdump is capturing: the pcap header arrived
+        # or it printed its "listening on" banner.
+        self.ready = asyncio.Event()
         self._stderr = bytearray()
         self._batch: list[dict[str, Any]] = []
         # The last records, whether or not anyone watches: a live view opened
@@ -111,6 +115,10 @@ class PcapRelay:
     @property
     def linktype(self) -> int | None:
         return self._splitter.linktype
+
+    def _mark_ready(self) -> None:
+        if not self.ready.is_set():
+            self._loop.call_soon_threadsafe(self.ready.set)
 
     def _hit(self, why: str) -> None:
         if self.limit_hit is None:
@@ -131,7 +139,8 @@ class PcapRelay:
             if not had_header and self._splitter.header is not None:
                 self._fh.write(self._splitter.header)
                 self.committed += len(self._splitter.header)
-            watching = self._channel.subscribers > 0
+                self._mark_ready()
+            watching = self._channel is not None and self._channel.subscribers > 0
             now = time.monotonic()
             for rec in records:
                 if self.committed + len(rec.raw) > self.max_bytes:
@@ -167,6 +176,8 @@ class PcapRelay:
 
     def on_stderr(self, chunk: bytes) -> None:
         with self._lock:
+            if b"listening on" in chunk or b"listening on" in bytes(self._stderr[-32:]) + chunk:
+                self._mark_ready()
             self._stderr.extend(chunk)
             if len(self._stderr) > STDERR_KEEP:
                 del self._stderr[: len(self._stderr) - STDERR_KEEP]
@@ -174,6 +185,8 @@ class PcapRelay:
     def _publish_locked(self, now: float) -> None:
         batch, self._batch = self._batch, []
         self._last_publish = now
+        if self._channel is None:
+            return
         self._channel.publish_threadsafe(
             {"type": "packets", "items": batch, "undecoded": self.undecoded}
         )
@@ -245,6 +258,154 @@ def tcpdump_argv(interface: str, snaplen: int, bpf: str) -> list[str]:
         # One argument after "--": never a shell, never parsed as an option.
         argv += ["--", bpf.strip()]
     return argv
+
+
+# ── one capture point: a tcpdump sidecar relayed into a pcap ───────────
+
+
+class CaptureSession:
+    """``tcpdump`` on one node interface (a sidecar in the node's network
+    namespace), its pcap stream relayed into ``path``.
+
+    A capture job runs one; a dataset recording runs one per capture point,
+    started together. ``endpoint`` is a resolved ``domain.links.Endpoint``
+    (as a dict). Without a ``channel`` no packet summaries are made.
+    """
+
+    def __init__(
+        self,
+        engine: Any,
+        state: EngineState,
+        endpoint: dict[str, Any],
+        path: Path,
+        *,
+        image: str,
+        job_id: str,
+        owner: str,
+        purpose: str = "capture",
+        snaplen: int = 0,
+        bpf: str = "",
+        max_bytes: int,
+        max_packets: int | None = None,
+        channel: Channel | None = None,
+        ui_max_pps: int = 0,
+    ) -> None:
+        self.engine = engine
+        self.state = state
+        self.endpoint = endpoint
+        self.path = path
+        self.image = image
+        self.job_id = job_id
+        self.owner = owner
+        self.purpose = purpose
+        self.snaplen = snaplen
+        self.bpf = bpf
+        self.max_bytes = max_bytes
+        self.max_packets = max_packets
+        self.channel = channel
+        self.ui_max_pps = ui_max_pps
+        self.relay: PcapRelay | None = None
+        self.sidecar: Any = None
+        self.pump: asyncio.Future | None = None
+        self.exit_code: int | None = None
+
+    @property
+    def label(self) -> str:
+        return f"{self.endpoint['machine']} {self.endpoint['interface']}"
+
+    async def check_attached(self) -> None:
+        """The interface is still on the collision domain it was deployed on."""
+        ep = self.endpoint
+        attached = {i.name: i for i in await self.engine.node_interfaces(self.state, ep["node_id"])}
+        live = attached.get(ep["interface"])
+        if live is None or (
+            live.collision_domain and live.collision_domain != ep["collision_domain"]
+        ):
+            raise RuntimeError(
+                f"{ep['machine']} {ep['interface']} is no longer attached to "
+                f"{ep['collision_domain']} (redeploy the topology)"
+            )
+
+    async def start(self) -> None:
+        """Open the pcap, start the sidecar and pump its output into the relay."""
+        self.relay = PcapRelay(
+            self.path,
+            self.channel,
+            asyncio.get_running_loop(),
+            max_bytes=self.max_bytes,
+            max_packets=self.max_packets,
+            ui_max_pps=self.ui_max_pps,
+        )
+        self.sidecar = await self.engine.start_sidecar(
+            self.state,
+            SidecarSpec(
+                node_id=self.endpoint["node_id"],
+                image=self.image,
+                command=tcpdump_argv(self.endpoint["interface"], self.snaplen, self.bpf),
+                purpose=self.purpose,
+                job_id=self.job_id,
+                owner=self.owner,
+            ),
+        )
+        self.pump = asyncio.ensure_future(
+            self.sidecar.pump(self.relay.on_stdout, self.relay.on_stderr)
+        )
+
+    async def wait_ready(self, timeout: float) -> bool:
+        """True once tcpdump captures; False if it exited first or ``timeout`` passed."""
+        assert self.relay is not None and self.pump is not None
+        ready = asyncio.ensure_future(self.relay.ready.wait())
+        try:
+            await asyncio.wait(
+                {ready, self.pump}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            ready.cancel()
+        return self.relay.ready.is_set() and not self.pump.done()
+
+    async def tool_version(self) -> str:
+        with contextlib.suppress(Exception):
+            _, text = await self.sidecar.exec(["tcpdump", "--version"])
+            return text.splitlines()[0].strip() if text else ""
+        return ""
+
+    async def stop(self, grace: float = 5.0) -> int | None:
+        """SIGINT tcpdump (it flushes and prints its totals), wait up to
+        ``grace``, then remove the sidecar if it is still there."""
+        pump = self.pump
+        if pump is None:
+            return None
+        if not pump.done():
+            with contextlib.suppress(Exception):
+                await self.sidecar.signal("SIGINT")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(asyncio.shield(pump), timeout=grace)
+        if pump.done() and not pump.cancelled():
+            self.exit_code = pump.result()
+        await self.abort()
+        return self.exit_code
+
+    async def abort(self) -> None:
+        """Remove the sidecar now and wait for its pump (idempotent)."""
+        if self.pump is not None and not self.pump.done():
+            await self.sidecar.remove()
+            with contextlib.suppress(BaseException):
+                await self.pump
+
+    async def remove(self) -> None:
+        if self.sidecar is not None:
+            with contextlib.suppress(Exception):
+                await self.sidecar.remove()
+
+    def stats(self) -> dict[str, Any]:
+        relay = self.relay
+        if relay is None:
+            return {"packets": 0, "bytes": 0, "file_bytes": 0}
+        return {"packets": relay.packets, "bytes": relay.wire_bytes, "file_bytes": relay.committed}
+
+    def close(self) -> None:
+        if self.relay is not None:
+            self.relay.close()
 
 
 # ── starting (request side) ──────────────────────────────────────────
@@ -341,7 +502,7 @@ async def run_capture(runner: JobRunner, job_id: str) -> None:
     run_path = store.path(job_id, RUN_NAME, create_dir=True)
     started = datetime.now(UTC)
     relay: PcapRelay | None = None
-    sidecar = None
+    session: CaptureSession | None = None
     env: dict[str, Any] = {}
     stopped_by: str | None = None
     exit_code: int | None = None
@@ -356,42 +517,30 @@ async def run_capture(runner: JobRunner, job_id: str) -> None:
         async with runner.step(job_id, "attach", message=f"{ep['machine']} {ep['interface']}"):
             if topo.status != "deployed" or state is None:
                 raise RuntimeError("The topology is not deployed")
-            attached = {i.name: i for i in await engine.node_interfaces(state, ep["node_id"])}
-            live = attached.get(ep["interface"])
-            if live is None or (
-                live.collision_domain and live.collision_domain != ep["collision_domain"]
-            ):
-                raise RuntimeError(
-                    f"{ep['machine']} {ep['interface']} is no longer attached to "
-                    f"{ep['collision_domain']} (redeploy the topology)"
-                )
-            relay = PcapRelay(
+            session = CaptureSession(
+                engine,
+                state,
+                ep,
                 store.path(job_id, PCAP_NAME),
-                channel,
-                asyncio.get_running_loop(),
+                image=tool,
+                job_id=job_id,
+                owner=settings.ensure_instance_id(),
+                snaplen=params.get("snaplen") or 0,
+                bpf=params.get("filter") or "",
                 max_bytes=int(limits.get("max_bytes") or settings.capture_max_bytes),
                 max_packets=limits.get("max_packets"),
+                channel=channel,
                 ui_max_pps=settings.capture_ui_max_pps,
             )
+            await session.check_attached()
+            await session.start()
+            relay = session.relay
+            assert relay is not None
             _ACTIVE[job_id] = relay
-            sidecar = await engine.start_sidecar(
-                state,
-                SidecarSpec(
-                    node_id=ep["node_id"],
-                    image=tool,
-                    command=tcpdump_argv(
-                        ep["interface"], params.get("snaplen") or 0, params.get("filter") or ""
-                    ),
-                    purpose="capture",
-                    job_id=job_id,
-                    owner=settings.ensure_instance_id(),
-                ),
-            )
-            runner.log(job_id, f"Sidecar {sidecar.name}")
+            runner.log(job_id, f"Sidecar {session.sidecar.name}")
             versions = {}
-            with contextlib.suppress(Exception):
-                _, text = await sidecar.exec(["tcpdump", "--version"])
-                versions["tcpdump"] = text.splitlines()[0].strip() if text else ""
+            if version := await session.tool_version():
+                versions["tcpdump"] = version
             env = await environment.snapshot(
                 engine, settings, topo, state, tool_ref=tool, tool_versions=versions
             )
@@ -403,7 +552,8 @@ async def run_capture(runner: JobRunner, job_id: str) -> None:
         async with runner.step(
             job_id, "capture", message=f"Capturing on {ep['machine']} {ep['interface']}"
         ):
-            pump = asyncio.ensure_future(sidecar.pump(relay.on_stdout, relay.on_stderr))
+            pump = session.pump
+            assert pump is not None
             stop = asyncio.ensure_future(runner.stop_event(job_id).wait())
             capped = asyncio.ensure_future(relay.stopped.wait())
             deadline = time.monotonic() + float(
@@ -451,19 +601,11 @@ async def run_capture(runner: JobRunner, job_id: str) -> None:
                     if now >= deadline:
                         stopped_by = "limit:time"
                         break
-                if not pump.done():
-                    await sidecar.signal("SIGINT")
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(asyncio.shield(pump), timeout=5.0)
-                if pump.done() and not pump.cancelled():
-                    exit_code = pump.result()
+                exit_code = await session.stop()
             finally:
                 for task in (stop, capped):
                     task.cancel()
-                if not pump.done():
-                    await sidecar.remove()
-                    with contextlib.suppress(BaseException):
-                        await pump
+                await session.abort()
             if relay.error:
                 raise RuntimeError(f"The capture stream broke: {relay.error}")
             if stopped_by == "sidecar_exit" and exit_code not in (0, None) and relay.packets == 0:
@@ -472,9 +614,8 @@ async def run_capture(runner: JobRunner, job_id: str) -> None:
                 job_id, "capture", f"{relay.packets} packets · {relay.committed / 1e6:.1f} MB"
             )
     finally:
-        if sidecar is not None:
-            with contextlib.suppress(Exception):
-                await sidecar.remove()
+        if session is not None:
+            await session.remove()
         result = _result(params, relay, started, stopped_by, exit_code)
         _ACTIVE.pop(job_id, None)
         if relay is not None:

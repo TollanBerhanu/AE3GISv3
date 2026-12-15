@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, Download, Gauge, Plus, Radio, RefreshCw } from 'lucide-react';
+import { Activity, Database, Download, Gauge, Plus, Radio, RefreshCw } from 'lucide-react';
 import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
@@ -8,6 +8,8 @@ import { downloadPcap, openCaptureTab } from '@/features/capture/actions';
 import { formatBytes } from '@/features/capture/packetBuffer';
 import { exportTrafficRun, openTrafficPanel, openTrafficRun } from '@/features/traffic/actions';
 import { exportMonitor, openMonitor, openMonitorPanel } from '@/features/monitor/actions';
+import { download as downloadDataset, openDatasetsPanel, openRecording } from '@/features/datasets/actions';
+import { useCan } from '@/lib/permissions';
 
 function StatusBadge({ status, live }: { status: string; live: boolean }) {
   if (live) return <Badge tone="success" dot="pulse">Running</Badge>;
@@ -25,14 +27,21 @@ export function RunsSheet() {
   const [captures, setCaptures] = useState<api.Capture[] | null>(null);
   const [runs, setRuns] = useState<api.TrafficRun[] | null>(null);
   const [monitors, setMonitors] = useState<api.Monitor[] | null>(null);
+  const [recordings, setRecordings] = useState<api.DatasetRecording[] | null>(null);
+  const datasets = useCan('generateDatasets');
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     if (!backendId) return;
-    Promise.all([api.listCaptures(backendId), api.listTrafficRuns(backendId), api.listMonitors(backendId)])
-      .then(([c, r, m]) => { setCaptures(c); setRuns(r); setMonitors(m); setError(null); })
+    Promise.all([
+      api.listCaptures(backendId),
+      api.listTrafficRuns(backendId),
+      api.listMonitors(backendId),
+      datasets ? api.listRecordings(backendId) : Promise.resolve(null),
+    ])
+      .then(([c, r, m, d]) => { setCaptures(c); setRuns(r); setMonitors(m); setRecordings(d); setError(null); })
       .catch((err: unknown) => setError(api.errorMessage(err)));
-  }, [backendId]);
+  }, [backendId, datasets]);
 
   // Refresh when opened, and when something starts or finishes while open.
   useEffect(() => { if (open) refresh(); }, [open, refresh, activityKey]);
@@ -151,6 +160,43 @@ export function RunsSheet() {
               <p className="text-fg-subtle">{captures ? 'No captures yet.' : 'Loading…'}</p>
             )}
           </section>
+          {datasets ? (
+            <section>
+              <div className="mb-2 flex items-center gap-2">
+                <Database className="size-3.5 text-fg-muted" aria-hidden />
+                <h3 className="font-medium text-fg">Dataset recordings</h3>
+                <Button size="xs" variant="ghost" className="ml-auto" onClick={() => show(() => openDatasetsPanel())}><Plus /> Datasets</Button>
+              </div>
+              {recordings?.length ? (
+                <ul className="divide-y divide-border rounded-md border border-border">
+                  {recordings.map((d) => {
+                    const result = d.result as { packets?: number; duration_s?: number } | null | undefined;
+                    const build = d.builds[0];
+                    return (
+                      <li key={d.id} className="flex items-center gap-3 px-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate font-medium text-fg">{d.name}</span>
+                            <StatusBadge status={d.status} live={d.live} />
+                          </div>
+                          <div className="truncate text-2xs text-fg-muted">
+                            {when(d.job.started_at ?? d.job.created_at)}
+                            {result?.duration_s ? ` · ${result.duration_s.toFixed(0)}s` : ''}
+                            {result?.packets ? ` · ${result.packets.toLocaleString()} packets` : ''}
+                            {build ? ` · build ${build.status}` : ''}
+                          </div>
+                        </div>
+                        <Button size="xs" variant="secondary" onClick={() => show(() => openRecording(d.id, d.name))}>Open</Button>
+                        <IconButton label="Download dataset (.zip)" size="icon-sm" disabled={build?.status !== 'succeeded'} onClick={() => build && downloadDataset(api.datasetDownloadHref(build.id))}><Download /></IconButton>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-fg-subtle">{recordings ? 'No recordings yet.' : 'Loading…'}</p>
+              )}
+            </section>
+          ) : null}
         </div>
       )}
     </Sheet>

@@ -1,10 +1,11 @@
 import { Dialog as RDialog } from 'radix-ui';
 import { useNavigate } from 'react-router';
-import { Activity, BookOpen, Gauge, Boxes, Building2, Download, GraduationCap, Layers3, LayoutTemplate, Library, ListChecks, Monitor, Network, PanelLeft, PanelRight, Play, Plus, Radio, RotateCcw, Save, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
+import { Activity, BookOpen, Gauge, Boxes, Building2, Database, Download, GraduationCap, Layers3, LayoutTemplate, Library, ListChecks, Monitor, Network, PanelLeft, PanelRight, Play, Plus, Radio, RotateCcw, Save, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
 import { openTrafficPanel } from '@/features/traffic/actions';
 import { openMonitorPanel } from '@/features/monitor/actions';
 import { openScenarioPanel } from '@/features/scenario/actions';
 import { openTutorialsPanel } from '@/features/tutorials/actions';
+import { openDatasetsPanel } from '@/features/datasets/actions';
 import { useAppStore } from '@/store';
 import { useCan, useIsStudent } from '@/lib/permissions';
 import { useAppShallow } from '@/store/selectors';
@@ -33,6 +34,7 @@ export interface CommandPaletteProps {
 /** ⌘K: jump to any entity or run an editor action. */
 export function CommandPalette({ scope, onNavigate, onSave }: CommandPaletteProps) {
   const manageImages = useCan('manageImages');
+  const datasets = useCan('generateDatasets');
   const manageClass = useCan('manageClass');
   const manageUsers = useCan('manageUsers');
   const isStudent = useIsStudent();
@@ -95,6 +97,7 @@ export function CommandPalette({ scope, onNavigate, onSave }: CommandPaletteProp
                 <CommandItem onSelect={run(() => openMonitorPanel())} disabled={deployStatus !== 'deployed'} keywords={['monitor', 'cpu', 'memory', 'resources', 'benchmark', 'stats']}><Gauge /> Start monitor…</CommandItem>
                 <CommandItem onSelect={run(() => openScenarioPanel())} keywords={['scenario', 'steps', 'walkthrough', 'runbook', 'demo', 'phases', 'script']}><ListChecks /> Scenario runner…</CommandItem>
                 <CommandItem onSelect={run(() => openTutorialsPanel())} keywords={['tutorial', 'lesson', 'guide', 'notebook', 'walkthrough', 'teach', 'class']}><BookOpen /> Tutorials…</CommandItem>
+                {datasets ? <CommandItem onSelect={run(() => openDatasetsPanel())} keywords={['dataset', 'record', 'label', 'flows', 'features', 'ids', 'machine learning', 'pcap', 'nfstream']}><Database /> Datasets…</CommandItem> : null}
                 <CommandItem onSelect={run(() => st().setRunsOpen(true))} disabled={!backendId} keywords={['capture', 'pcap', 'wireshark', 'traffic', 'runs', 'monitor']}><Radio /> Monitors, captures & traffic runs</CommandItem>
               </CommandGroup>
 

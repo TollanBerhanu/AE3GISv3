@@ -547,6 +547,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/datasets/builds/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Build */
+        get: operations["get_build_api_v1_datasets_builds__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/builds/{job_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Build
+         * @description The dataset as a zip, streamed: README, manifest, tables, labels and
+         *     (``pcaps``) the recording's pcaps, ledger and recipe.
+         */
+        get: operations["download_build_api_v1_datasets_builds__job_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/recordings/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Recording */
+        get: operations["get_recording_api_v1_datasets_recordings__job_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Recording
+         * @description Delete a recording, its builds and their files (409 ``dataset_busy``
+         *     while either runs).
+         */
+        delete: operations["delete_recording_api_v1_datasets_recordings__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/datasets/recordings/{job_id}/builds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Build
+         * @description Build (again) from the recording's pcaps, with other labeling or
+         *     outputs if given (otherwise the recipe's). 409 ``build_active`` while one runs.
+         */
+        post: operations["start_build_api_v1_datasets_recordings__job_id__builds_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/images": {
         parameters: {
             query?: never;
@@ -1247,6 +1328,34 @@ export interface paths {
          *     else copying, makes an unlinked duplicate the caller owns (201).
          */
         post: operations["copy_topology_api_v1_topologies__topology_id__copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/datasets/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Recordings
+         * @description Recordings, newest first, each with its latest build.
+         */
+        get: operations["list_recordings_api_v1_topologies__topology_id__datasets_recordings_get"];
+        put?: never;
+        /**
+         * Start Recording
+         * @description Record a dataset: capture points start together, the blocks play, the
+         *     activity ledger is written; a build follows (``auto_build``). The lab is
+         *     the recording's meanwhile: 409 ``lab_busy`` (with the ``jobs`` driving it)
+         *     when traffic, scenario or background runs are active, and those are
+         *     refused (``recording_active``) until it ends.
+         */
+        post: operations["start_recording_api_v1_topologies__topology_id__datasets_recordings_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2650,6 +2759,428 @@ export interface components {
             topology: components["schemas"]["TopologyRecord"];
         };
         /**
+         * DatasetAttribution
+         * @description Which flows are the block's: started by its origin nodes (default: the
+         *     nodes its commands run on) while it runs, narrowed to targets/ports, plus
+         *     declared flows.
+         */
+        DatasetAttribution: {
+            /** Flows */
+            flows?: components["schemas"]["DatasetDeclaredFlow"][];
+            /** Origins */
+            origins?: string[] | null;
+            /** Ports */
+            ports?: components["schemas"]["DatasetPortMatch"][];
+            /**
+             * Scope
+             * @default initiated
+             * @enum {string}
+             */
+            scope: "initiated" | "any";
+            /** Targets */
+            targets?: string[];
+        };
+        /**
+         * DatasetBlock
+         * @description One activity of a recording, with the label its traffic gets.
+         */
+        DatasetBlock: {
+            attribution?: components["schemas"]["DatasetAttribution"];
+            /**
+             * Class Name
+             * @default
+             */
+            class_name: string;
+            /**
+             * Command
+             * @default
+             */
+            command: string;
+            /**
+             * Every S
+             * @default 1
+             */
+            every_s: number;
+            /** Flows */
+            flows?: components["schemas"]["Iperf3Flow"][];
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "command" | "loop" | "steps" | "traffic" | "wait";
+            /**
+             * Label
+             * @default none
+             * @enum {string}
+             */
+            label: "attack" | "benign" | "none";
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Node
+             * @default
+             */
+            node: string;
+            /** Patterns */
+            patterns?: components["schemas"]["TrafficPattern"][];
+            /**
+             * Phase Name
+             * @default
+             */
+            phase_name: string;
+            /** Steps */
+            steps?: components["schemas"]["DatasetStep"][];
+            timing?: components["schemas"]["DatasetTiming"];
+        };
+        /** DatasetBuildOut */
+        DatasetBuildOut: {
+            /** Download Url */
+            download_url: string;
+            /**
+             * Files
+             * @default []
+             */
+            files: components["schemas"]["DatasetFileOut"][];
+            /** Id */
+            id: string;
+            job: components["schemas"]["JobOut"];
+            /** Labeled */
+            labeled: boolean;
+            /** Live */
+            live: boolean;
+            /**
+             * Options
+             * @default {}
+             */
+            options: {
+                [key: string]: unknown;
+            };
+            /** Recording Id */
+            recording_id: string;
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /** Status */
+            status: string;
+            /** Topology Id */
+            topology_id: string;
+            /** Ws Path */
+            ws_path: string;
+        };
+        /**
+         * DatasetBuildRequest
+         * @description Rebuild a recording; what is left out comes from the recording's recipe.
+         */
+        DatasetBuildRequest: {
+            labeling?: components["schemas"]["DatasetLabeling"] | null;
+            outputs?: components["schemas"]["DatasetOutputs"] | null;
+        };
+        /**
+         * DatasetDeclaredFlow
+         * @description Traffic a block causes beyond its own nodes (e.g. historian → plc tcp/2404
+         *     for a command run on the historian over ssh).
+         */
+        DatasetDeclaredFlow: {
+            /** From Node */
+            from_node: string;
+            /** Port */
+            port?: number | null;
+            /**
+             * Protocol
+             * @default any
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp" | "icmp" | "any";
+            /** To Node */
+            to_node: string;
+        };
+        /** DatasetFileOut */
+        DatasetFileOut: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Name */
+            name: string;
+            /** Rows */
+            rows?: number | null;
+            /** Size */
+            size: number;
+            /** Url */
+            url: string;
+        };
+        /** DatasetFlowOptions */
+        DatasetFlowOptions: {
+            /**
+             * Active Timeout S
+             * @default 1800
+             */
+            active_timeout_s: number;
+            /**
+             * Idle Timeout S
+             * @default 120
+             */
+            idle_timeout_s: number;
+            /**
+             * Splt
+             * @default 0
+             */
+            splt: number;
+            /**
+             * Statistical
+             * @default true
+             */
+            statistical: boolean;
+        };
+        /** DatasetLabeling */
+        DatasetLabeling: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Guard Post S
+             * @default 2
+             */
+            guard_post_s: number;
+            /**
+             * Guard Pre S
+             * @default 0.5
+             */
+            guard_pre_s: number;
+            /** Rules */
+            rules?: components["schemas"]["DatasetRule"][];
+        };
+        /** DatasetOutputs */
+        DatasetOutputs: {
+            /**
+             * Counts
+             * @default true
+             */
+            counts: boolean;
+            flow_options?: components["schemas"]["DatasetFlowOptions"];
+            /**
+             * Flows
+             * @default true
+             */
+            flows: boolean;
+            /** Formats */
+            formats?: ("csv" | "parquet")[];
+            /**
+             * Window S
+             * @default 1
+             */
+            window_s: number;
+            /**
+             * Windows
+             * @default true
+             */
+            windows: boolean;
+        };
+        /**
+         * DatasetPoint
+         * @description Where a recording captures: a link, a node interface, or a whole node.
+         */
+        DatasetPoint: {
+            /**
+             * Filter
+             * @default
+             */
+            filter: string;
+            /** Id */
+            id: string;
+            /**
+             * Snaplen
+             * @default 0
+             */
+            snaplen: number;
+            /** Target */
+            target: components["schemas"]["LinkTarget"] | components["schemas"]["InterfaceTarget"] | components["schemas"]["NodeTarget"];
+        };
+        /** DatasetPortMatch */
+        DatasetPortMatch: {
+            /** Port */
+            port: number;
+            /**
+             * Protocol
+             * @default any
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp" | "any";
+        };
+        /** DatasetRecordingOut */
+        DatasetRecordingOut: {
+            /**
+             * Builds
+             * @default []
+             */
+            builds: components["schemas"]["DatasetBuildOut"][];
+            /**
+             * Captures
+             * @default []
+             */
+            captures: {
+                [key: string]: unknown;
+            }[];
+            /** Id */
+            id: string;
+            job: components["schemas"]["JobOut"];
+            /** Live */
+            live: boolean;
+            /** Live State */
+            live_state?: {
+                [key: string]: unknown;
+            } | null;
+            /** Name */
+            name: string;
+            /**
+             * Pcap Files
+             * @default []
+             */
+            pcap_files: components["schemas"]["DatasetFileOut"][];
+            /**
+             * Recipe
+             * @default {}
+             */
+            recipe: {
+                [key: string]: unknown;
+            };
+            /**
+             * Recipe Id
+             * @default
+             */
+            recipe_id: string;
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /** Status */
+            status: string;
+            /** Topology Id */
+            topology_id: string;
+            /** Ws Path */
+            ws_path: string;
+        };
+        /** DatasetRecordingRequest */
+        DatasetRecordingRequest: {
+            /**
+             * Auto Build
+             * @default true
+             */
+            auto_build: boolean;
+            /** Blocks */
+            blocks?: components["schemas"]["DatasetBlock"][];
+            /** Duration S */
+            duration_s?: number | null;
+            labeling?: components["schemas"]["DatasetLabeling"];
+            /** Name */
+            name: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            outputs?: components["schemas"]["DatasetOutputs"];
+            /** Points */
+            points: components["schemas"]["DatasetPoint"][];
+            /**
+             * Recipe Id
+             * @default
+             */
+            recipe_id: string;
+            /**
+             * Tail S
+             * @default 3
+             */
+            tail_s: number;
+            /**
+             * Warmup S
+             * @default 3
+             */
+            warmup_s: number;
+        };
+        /**
+         * DatasetRule
+         * @description A label for traffic no block starts (an HMI polling its PLC, routing).
+         */
+        DatasetRule: {
+            /**
+             * Class Name
+             * @default
+             */
+            class_name: string;
+            /**
+             * Either Direction
+             * @default true
+             */
+            either_direction: boolean;
+            /** From Nodes */
+            from_nodes?: string[] | null;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "attack" | "benign";
+            /** Port */
+            port?: number | null;
+            /**
+             * Protocol
+             * @default any
+             */
+            protocol: ("tcp" | "udp" | "icmp" | "icmp6" | "ospf" | "igmp" | "any") | number;
+            /** To Nodes */
+            to_nodes?: string[] | null;
+        };
+        /** DatasetStep */
+        DatasetStep: {
+            /** Args */
+            args?: string[];
+            /** Node */
+            node: string;
+            /** Script */
+            script: string;
+        };
+        /**
+         * DatasetTiming
+         * @description When a block runs: after the previous stage, or with the previous block
+         *     (same stage), ``offset_s`` after the stage began; until its command is
+         *     done, ``for`` ``seconds``, or until the recording ends.
+         */
+        DatasetTiming: {
+            /**
+             * Offset S
+             * @default 0
+             */
+            offset_s: number;
+            /**
+             * Run
+             * @default done
+             * @enum {string}
+             */
+            run: "done" | "for" | "until_end";
+            /** Seconds */
+            seconds?: number | null;
+            /**
+             * Start
+             * @default after
+             * @enum {string}
+             */
+            start: "after" | "with";
+        };
+        /**
          * DeployedInterfacesOut
          * @description The deployed lab's interfaces: what captures can target.
          */
@@ -3411,6 +3942,19 @@ export interface components {
             name: string;
             /** State */
             state: string;
+        };
+        /**
+         * NodeTarget
+         * @description Capture every interface of a node.
+         */
+        NodeTarget: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "node";
+            /** Node Id */
+            node_id: string;
         };
         /** NodeTypeSpec */
         NodeTypeSpec: {
@@ -5414,6 +5958,176 @@ export interface operations {
             };
         };
     };
+    get_build_api_v1_datasets_builds__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetBuildOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_build_api_v1_datasets_builds__job_id__download_get: {
+        parameters: {
+            query?: {
+                /** @description Include the recording's pcaps and ledger */
+                pcaps?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_recording_api_v1_datasets_recordings__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetRecordingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_recording_api_v1_datasets_recordings__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_build_api_v1_datasets_recordings__job_id__builds_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatasetBuildRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetBuildOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_images_api_v1_images_get: {
         parameters: {
             query?: {
@@ -6772,6 +7486,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TopologyRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_recordings_api_v1_topologies__topology_id__datasets_recordings_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetRecordingOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_recording_api_v1_topologies__topology_id__datasets_recordings_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatasetRecordingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetRecordingOut"];
                 };
             };
             /** @description Validation Error */

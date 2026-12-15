@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand';
-import type { AttackPhase, Connection, Container, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
+import type { AttackPhase, Connection, Container, DatasetRecipe, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
 import type { Catalog } from '@/catalog/catalog';
 import type { Activity, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser } from '@/api/client';
 import type { LayoutMode } from '@/canvas/layout';
@@ -106,6 +106,14 @@ export interface TopologySlice {
   updateTutorialCell: (tutorialId: string, cellId: string, updates: TutorialCellPatch) => void;
   removeTutorialCell: (tutorialId: string, cellId: string) => void;
   moveTutorialCell: (tutorialId: string, from: number, to: number) => void;
+  // ── Dataset recipes (part of the saved design, undoable; recorded through the datasets API) ──
+  /** Add a recipe (a fresh one, or `recipe` as given); returns its id. */
+  addDatasetRecipe: (recipe: DatasetRecipe) => string;
+  /** Change a recipe in place (one undo step per call). */
+  editDatasetRecipe: (recipeId: string, change: (recipe: DatasetRecipe) => void) => void;
+  removeDatasetRecipe: (recipeId: string) => void;
+  /** A copy right after it (new ids throughout); returns its id. */
+  duplicateDatasetRecipe: (recipeId: string) => string | null;
 }
 
 export interface DocumentSlice {
@@ -249,7 +257,8 @@ export type DockTab =
   | { kind: 'traffic'; id: string; jobId: string | null; title: string; seed?: { client?: string; nonce: number } }
   | { kind: 'monitor'; id: string; jobId: string | null; title: string; seed?: { nodes?: string[]; nonce: number } }
   | { kind: 'scenario'; id: string; jobId: string | null; title: string; seed?: { phaseId?: string; nonce: number } }
-  | { kind: 'webui'; id: string; nodeId: string; title: string };
+  | { kind: 'webui'; id: string; nodeId: string; title: string }
+  | { kind: 'dataset'; id: string; jobId: string; title: string };
 
 export interface DockSlice {
   dockTabs: DockTab[];
@@ -306,6 +315,21 @@ export interface TutorialSlice {
   resetTutorialProgress: (tutorialId: string) => void;
   /** Close every tab and forget progress (another topology was opened). */
   resetTutorialSession: () => void;
+}
+
+/** The Datasets section: which recipes are open as tabs. Not saved, not
+ *  undoable; reset when another topology is opened. */
+export interface DatasetSlice {
+  /** The Datasets section of the right column is shown (it takes the Tutorials' place). */
+  datasetsOpen: boolean;
+  openRecipeIds: string[];
+  /** The tab shown; null shows the list of recipes and recordings. */
+  activeRecipeId: string | null;
+  setDatasetsOpen: (open: boolean) => void;
+  openRecipe: (recipeId: string) => void;
+  closeRecipe: (recipeId: string) => void;
+  setActiveRecipe: (recipeId: string | null) => void;
+  resetDatasetSession: () => void;
 }
 
 /** Which way a link's traffic flows, relative to its connection's from → to. */
@@ -385,7 +409,7 @@ export interface AgentSlice {
   setAgentLock: (lock: AgentLock | null) => void;
 }
 
-export type AppState = TopologySlice & DocumentSlice & ViewSlice & DockSlice & TutorialSlice & PulseSlice & ActivitySlice & CatalogSlice & ImagesSlice & AuthSlice & AgentSlice;
+export type AppState = TopologySlice & DocumentSlice & ViewSlice & DockSlice & TutorialSlice & DatasetSlice & PulseSlice & ActivitySlice & CatalogSlice & ImagesSlice & AuthSlice & AgentSlice;
 
 export type Mutators = [['zustand/devtools', never], ['zustand/persist', unknown], ['temporal', unknown], ['zustand/immer', never]];
 

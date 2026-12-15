@@ -37,22 +37,17 @@ from api.errors import Conflict, Invalid
 from db.models import Job, Topology
 from domain.topology import find_container
 from engine.base import EngineState, ExecStream
-from services import events, jobs, monitor
+from services import activity, events, jobs, marked, monitor
 from services.jobs import JobRunner
-from services.scenario import argv_for
 
 log = logging.getLogger(__name__)
 
 KIND = "background"
-MARKER = "AE3GIS_BG"
+MARKER = marked.MARKER
 OUTPUT_TAIL = 4000  # bytes of each item's latest output kept
-# Kills every process in the node whose environment carries the marker (this
-# shell's own does not). Plain sh + tr + grep: present in every node image.
-KILL_MARKED = (
-    'for p in /proc/[0-9]*; do [ "$p" = "/proc/$$" ] && continue; '
-    f"tr '\\0' '\\n' <\"$p/environ\" 2>/dev/null | grep -q '^{MARKER}=' "
-    '&& kill "${p#/proc/}" 2>/dev/null; done; true'
-)
+# Kills every process in the node whose environment carries the marker, of any
+# run (this shell's own does not); see services/marked.
+KILL_MARKED = marked.kill_script()
 
 # Running runs' item views, by job id (reads while the run is live start here).
 _ACTIVE: dict[str, list[dict[str, Any]]] = {}
@@ -71,7 +66,7 @@ def active_items(job_id: str) -> list[dict[str, Any]] | None:
 def marked_argv(job_id: str, command: str) -> list[str]:
     """Run ``command`` through the node's shell, the run's marker in that
     shell's own environment (and so in everything it starts)."""
-    return ["env", f"{MARKER}={job_id}", *argv_for(command)]
+    return marked.marked_argv(job_id, command)
 
 
 # ── starting a run ──────────────────────────────────────────────────────
@@ -106,6 +101,7 @@ def start_run(db: Session, runner: JobRunner, topo: Topology, req: dict[str, Any
                 code="bad_state",
                 status=topo.status,
             )
+        activity.refuse_if_recording(db, topo.id)
         existing = jobs.active_for_subject(db, subject(topo.id))
         if existing is not None:
             raise Conflict(
@@ -144,13 +140,9 @@ def _now() -> str:
 
 
 async def _kill_marked(engine: Any, state: EngineState, node_ids: list[str]) -> None:
-    """Best effort: a node that is down, or has no ``tr``/``grep``, is skipped."""
-
-    async def one(node_id: str) -> None:
-        with contextlib.suppress(Exception):
-            await engine.exec_output(state, node_id, ["sh", "-c", KILL_MARKED], timeout=5.0)
-
-    await asyncio.gather(*(one(n) for n in node_ids))
+    """Every marked process (any run's): a lab runs one background run at a
+    time and none while a dataset is recorded. Best effort."""
+    await marked.kill_marked(engine, state, node_ids)
 
 
 async def run_background(runner: JobRunner, job_id: str) -> None:

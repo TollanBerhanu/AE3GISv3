@@ -19,3 +19,7 @@ httpx
 mcp>=2.3,<3
 anthropic>=2.14,<3
 openai>=3.59,<4
+# Datasets: flow records (NFStream, pinned: its nDPI decides the columns) and
+# Parquet tables. NFStream brings numpy, pandas and dpkt.
+nfstream==6.6.0
+pyarrow>=18

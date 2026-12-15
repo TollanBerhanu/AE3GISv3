@@ -201,6 +201,145 @@ export interface Tutorial {
   [key: string]: unknown;
 }
 
+/** Where a dataset recording captures: a link (from one of its ends), one
+ *  interface of a node, or every interface of a node. */
+export type DatasetTarget =
+  | { kind: 'link'; connection_id: string; endpoint?: 'from' | 'to' | null }
+  | { kind: 'interface'; node_id: string; interface: string }
+  | { kind: 'node'; node_id: string };
+
+export interface DatasetPoint {
+  id: string;
+  target: DatasetTarget;
+  /** A tcpdump/BPF filter (empty: everything). */
+  filter?: string;
+  /** Keep only the first bytes of each packet (headers), else whole packets. */
+  headersOnly?: boolean;
+  [key: string]: unknown;
+}
+
+export type DatasetBlockKind = 'command' | 'loop' | 'steps' | 'traffic' | 'wait';
+export type DatasetLabel = 'attack' | 'benign' | 'none';
+
+/** When a block runs: after the previous stage, or with the previous block
+ *  (same stage), `offsetS` later; until its command is done, for `seconds`,
+ *  or until the recording ends. */
+export interface DatasetTiming {
+  start: 'after' | 'with';
+  offsetS?: number;
+  run: 'done' | 'for' | 'until_end';
+  seconds?: number;
+  [key: string]: unknown;
+}
+
+/** Traffic a block causes beyond its own nodes (e.g. historian → plc tcp/2404
+ *  when the attacker drives the historian over ssh). */
+export interface DatasetDeclaredFlow {
+  id: string;
+  from: string;
+  to: string;
+  protocol: 'tcp' | 'udp' | 'icmp' | 'any';
+  port?: number | null;
+  [key: string]: unknown;
+}
+
+/** Which flows are a block's: started by its origins (default: the nodes its
+ *  commands run on) while it runs, narrowed to targets/ports, plus declared flows. */
+export interface DatasetAttribution {
+  origins?: string[] | null;
+  scope?: 'initiated' | 'any';
+  targets?: string[];
+  /** e.g. "tcp/2404, udp/53". */
+  ports?: string;
+  flows?: DatasetDeclaredFlow[];
+  [key: string]: unknown;
+}
+
+export interface DatasetStepRow { id: string; containerId: string; command: string; [key: string]: unknown }
+
+export interface DatasetTrafficFlow {
+  id: string;
+  client: string;
+  server: string;
+  protocol: 'tcp' | 'udp';
+  /** e.g. "1M"; empty: as fast as the path allows (TCP). */
+  bitrate?: string;
+  [key: string]: unknown;
+}
+
+/** One activity of a recording, with the label its traffic gets. */
+export interface DatasetBlock {
+  id: string;
+  kind: DatasetBlockKind;
+  name: string;
+  timing: DatasetTiming;
+  label: DatasetLabel;
+  className?: string;
+  attribution?: DatasetAttribution;
+  /** command / loop */
+  containerId?: string;
+  command?: string;
+  everyS?: number;
+  /** steps (e.g. a scenario phase's, copied in) */
+  steps?: DatasetStepRow[];
+  phaseName?: string;
+  /** traffic */
+  flows?: DatasetTrafficFlow[];
+  [key: string]: unknown;
+}
+
+/** A label for traffic no block starts (an HMI polling its PLC, routing). */
+export interface DatasetRule {
+  id: string;
+  label: 'attack' | 'benign';
+  className?: string;
+  /** null: any node */
+  from?: string[] | null;
+  to?: string[] | null;
+  protocol: 'tcp' | 'udp' | 'icmp' | 'icmp6' | 'ospf' | 'igmp' | 'any';
+  port?: number | null;
+  [key: string]: unknown;
+}
+
+export interface DatasetLabeling {
+  enabled: boolean;
+  rules: DatasetRule[];
+  guardPreS?: number;
+  guardPostS?: number;
+  [key: string]: unknown;
+}
+
+export interface DatasetOutputs {
+  flows: boolean;
+  windows: boolean;
+  counts: boolean;
+  windowS: number;
+  formats: ('csv' | 'parquet')[];
+  /** First-packets features (NFStream SPLT), 0 = off. */
+  splt?: number;
+  idleTimeoutS?: number;
+  activeTimeoutS?: number;
+  [key: string]: unknown;
+}
+
+/** A dataset recipe: where to capture, what runs when (each block labelled),
+ *  how traffic is labelled, and what to build. Editor-owned like tutorials:
+ *  the backend gets it inline when a recording starts. */
+export interface DatasetRecipe {
+  id: string;
+  name: string;
+  notes?: string;
+  points: DatasetPoint[];
+  blocks: DatasetBlock[];
+  labeling: DatasetLabeling;
+  outputs: DatasetOutputs;
+  warmupS?: number;
+  tailS?: number;
+  /** Seconds of activity; null: until the last finite block ends. */
+  durationS?: number | null;
+  [key: string]: unknown;
+}
+
 /** Editor view preferences stored with the topology. */
 export interface TopologyView {
   /** Position-format version; bumped when the coordinate model changes. */
@@ -228,6 +367,7 @@ export interface TopologyData {
   siteConnections: Connection[];
   scenarios?: Scenario[];
   tutorials?: Tutorial[];
+  datasets?: DatasetRecipe[];
   view?: TopologyView;
   /** Traffic flows kept with the design (run from the Traffic panel). */
   traffic?: { flows?: SavedFlow[]; [key: string]: unknown };

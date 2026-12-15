@@ -9,23 +9,24 @@ export interface EditorShellProps {
   canvas: React.ReactNode;
   sidebar?: React.ReactNode;
   inspector?: React.ReactNode;
-  /** Shown above the inspector in the right column while tutorials are open. */
-  tutorials?: React.ReactNode;
+  /** Shown above the inspector in the right column while Tutorials or Datasets are open
+   *  (one at a time; the route passes whichever is open). */
+  section?: React.ReactNode;
   dock?: React.ReactNode;
   statusBar?: React.ReactNode;
 }
 
-/** Fixed frame: top bar / [sidebar | breadcrumb + canvas + dock | tutorials over inspector] / status bar. */
-export function EditorShell({ topBar, breadcrumb, notice, canvas, sidebar, inspector, tutorials, dock, statusBar }: EditorShellProps) {
-  const { sidebarOpen, inspectorOpen, tutorialsOpen, dockMode } = useAppShallow((s) => ({
+/** Fixed frame: top bar / [sidebar | breadcrumb + canvas + dock | tutorials or datasets over inspector] / status bar. */
+export function EditorShell({ topBar, breadcrumb, notice, canvas, sidebar, inspector, section, dock, statusBar }: EditorShellProps) {
+  const { sidebarOpen, inspectorOpen, sectionOpen, dockMode } = useAppShallow((s) => ({
     sidebarOpen: s.sidebarOpen,
     inspectorOpen: s.inspectorOpen,
-    tutorialsOpen: s.tutorialsOpen,
+    sectionOpen: s.tutorialsOpen || s.datasetsOpen,
     dockMode: s.dockTabs.length === 0 ? 'hidden' : s.dockMinimized ? 'minimized' : 'open',
   }));
   const showSidebar = !!sidebar && sidebarOpen;
   const showInspector = !!inspector && inspectorOpen;
-  const showTutorials = !!tutorials && tutorialsOpen;
+  const showSection = !!section && sectionOpen;
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-app text-fg">
@@ -53,15 +54,16 @@ export function EditorShell({ topBar, breadcrumb, notice, canvas, sidebar, inspe
             {dock && dockMode === 'minimized' ? <div className="h-8 shrink-0">{dock}</div> : null}
           </main>
         </ResizablePanel>
-        {showInspector || showTutorials ? (
+        {showInspector || showSection ? (
           <>
             <ResizableHandle id="h-inspector" />
             <ResizablePanel id="inspector" defaultSize={340} minSize={260} maxSize={640}>
               {/* One structure for every combination, so toggling one section never remounts the other. */}
               <ResizableGroup orientation="vertical" className="min-h-0">
-                {showTutorials ? (
+                {showSection ? (
                   <>
-                    <ResizablePanel id="tutorials" defaultSize="60%" minSize={160} className="border-l border-border">{tutorials}</ResizablePanel>
+                    {/* Id kept from when only Tutorials lived here, so saved sizes survive. */}
+                    <ResizablePanel id="tutorials" defaultSize="60%" minSize={160} className="border-l border-border">{section}</ResizablePanel>
                     {showInspector ? <ResizableHandle id="v-right" /> : null}
                   </>
                 ) : null}

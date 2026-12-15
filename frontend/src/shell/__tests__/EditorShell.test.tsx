@@ -10,12 +10,12 @@ function renderShell() {
       breadcrumb={null}
       canvas={<div>canvas</div>}
       inspector={<div>inspector</div>}
-      tutorials={<div>tutorials</div>}
+      section={<div>tutorials</div>}
     />,
   );
 }
 
-beforeEach(() => useAppStore.setState({ inspectorOpen: true, tutorialsOpen: false, dockTabs: [] }));
+beforeEach(() => useAppStore.setState({ inspectorOpen: true, tutorialsOpen: false, datasetsOpen: false, dockTabs: [] }));
 
 describe('EditorShell right column', () => {
   it('shows the inspector alone by default', () => {
@@ -35,5 +35,14 @@ describe('EditorShell right column', () => {
     expect(screen.queryByText('inspector')).toBeNull();
     act(() => useAppStore.setState({ tutorialsOpen: false }));
     expect(screen.queryByText('tutorials')).toBeNull();
+  });
+
+  it('shows the section for Datasets too (the route passes whichever is open)', () => {
+    renderShell();
+    act(() => useAppStore.getState().setDatasetsOpen(true));
+    expect(screen.getByText('tutorials')).toBeInTheDocument();
+    expect(useAppStore.getState().tutorialsOpen).toBe(false);
+    act(() => useAppStore.getState().setTutorialsOpen(true));
+    expect(useAppStore.getState().datasetsOpen).toBe(false);
   });
 });

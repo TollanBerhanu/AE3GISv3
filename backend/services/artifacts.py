@@ -1,7 +1,7 @@
 """Files a job produces (``<artifacts_dir>/<job_id>/<name>``).
 
 Captures write their pcap here, traffic runs their time series and
-``run.json``. Like job logs, bulk output stays out of SQLite; the job row keeps
+``run.json``, dataset recordings and builds their pcaps, ledger and tables. Like job logs, bulk output stays out of SQLite; the job row keeps
 a small ``result`` summary. Names are flat and validated so a request can never
 address a file outside its job's directory.
 """
@@ -26,6 +26,8 @@ CONTENT_TYPES = {
     ".txt": "text/plain",
     ".csv": "text/csv",
     ".gz": "application/gzip",
+    ".parquet": "application/vnd.apache.parquet",
+    ".md": "text/markdown",
 }
 
 

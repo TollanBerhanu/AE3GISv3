@@ -20,9 +20,11 @@ export type Capability =
   /** Your class: sign-up, join code, students. */
   | 'manageClass'
   /** Staff accounts: add admins and instructors, roles, resets, removal. */
-  | 'manageUsers';
+  | 'manageUsers'
+  /** Record labelled datasets from a lab (captures, activity, flows, features). */
+  | 'generateDatasets';
 
-const STAFF: Capability[] = ['authorTutorials', 'authorScenarios', 'manageImages', 'publish', 'manageClass'];
+const STAFF: Capability[] = ['authorTutorials', 'authorScenarios', 'manageImages', 'publish', 'manageClass', 'generateDatasets'];
 const ADMIN: Capability[] = [...STAFF, 'manageRegistries', 'manageHost', 'manageUsers'];
 
 /** No user (accounts off before the first answer, tests) reads as an admin,

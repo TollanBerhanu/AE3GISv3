@@ -170,6 +170,10 @@ export function activityIndex(activity: readonly Activity[]): CanvasActivity {
     } else if (a.kind === 'background') {
       // A tutorial's background traffic: the same icon as a traffic run.
       for (const id of a.node_ids ?? []) trafficNodes.add(id);
+    } else if (a.kind === 'dataset_record') {
+      // A dataset recording: its captured links, and the nodes it captures on or drives.
+      for (const id of a.connection_ids ?? []) captureConnections.set(id, a.job_id);
+      for (const id of a.node_ids ?? []) trafficNodes.add(id);
     }
   }
   return { captureConnections, captureNodes, trafficNodes };

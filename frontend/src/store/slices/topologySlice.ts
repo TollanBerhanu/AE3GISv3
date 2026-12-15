@@ -1,4 +1,4 @@
-import type { AttackPhase, Connection, Container, Position, ScriptExecution, Site, Subnet, TopologyData, SavedFlow, Tutorial, TutorialCell } from '@/types/topology';
+import type { AttackPhase, Connection, Container, DatasetRecipe, Position, ScriptExecution, Site, Subnet, TopologyData, SavedFlow, Tutorial, TutorialCell } from '@/types/topology';
 import { createEmptyTopology } from '@/types/topology';
 import { generateId } from '@/lib/ids';
 import { getNextAvailableIp } from '@/utils/validation';
@@ -642,6 +642,49 @@ export const createTopologySlice: SliceCreator<TopologySlice> = (set, get) => ({
       cells.splice(to, 0, moved);
       s.dirty = true;
     }, false, 'moveTutorialCell'),
+
+  // ── Dataset recipes (part of the saved design, undoable). Blocks and rules
+  // naming a deleted node are kept and flagged, never scrubbed.
+  addDatasetRecipe: (recipe) => {
+    set((s) => {
+      ((s.topology as TopologyData).datasets ??= []).push(recipe);
+      s.dirty = true;
+    }, false, 'addDatasetRecipe');
+    return recipe.id;
+  },
+
+  editDatasetRecipe: (recipeId, change) =>
+    set((s) => {
+      const recipe = (s.topology as TopologyData).datasets?.find((r) => r.id === recipeId);
+      if (!recipe) return;
+      change(recipe);
+      s.dirty = true;
+    }, false, 'editDatasetRecipe'),
+
+  removeDatasetRecipe: (recipeId) =>
+    set((s) => {
+      const t = s.topology as TopologyData;
+      if (!t.datasets?.some((r) => r.id === recipeId)) return;
+      t.datasets = t.datasets.filter((r) => r.id !== recipeId);
+      s.dirty = true;
+    }, false, 'removeDatasetRecipe'),
+
+  duplicateDatasetRecipe: (recipeId) => {
+    const source = (get().topology as TopologyData).datasets?.find((r) => r.id === recipeId);
+    if (!source) return null;
+    const copy = JSON.parse(JSON.stringify(source)) as DatasetRecipe;
+    copy.id = generateId('dataset');
+    copy.name = `${source.name} (copy)`;
+    copy.points = copy.points.map((p) => ({ ...p, id: generateId('pt') }));
+    copy.blocks = copy.blocks.map((b) => ({ ...b, id: generateId('blk') }));
+    copy.labeling.rules = copy.labeling.rules.map((r) => ({ ...r, id: generateId('rule') }));
+    set((s) => {
+      const list = (s.topology as TopologyData).datasets ?? [];
+      list.splice(list.findIndex((r) => r.id === recipeId) + 1, 0, copy);
+      s.dirty = true;
+    }, false, 'duplicateDatasetRecipe');
+    return copy.id;
+  },
 
   deleteNodes: (ids) => set((s) => { dropNodes(s.topology as TopologyData, ids); s.dirty = true; }, false, 'deleteNodes'),
 

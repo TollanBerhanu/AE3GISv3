@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, AlertTriangle, BookOpen, Boxes, ChevronDown, Download, FileJson, Layers3, Library, ListChecks, PackageOpen, PanelLeft, PanelRight, Play, Redo2, RotateCcw, Save, Search, Square, Undo2 } from 'lucide-react';
+import { Activity, AlertTriangle, BookOpen, Boxes, ChevronDown, Database, Download, FileJson, Layers3, Library, ListChecks, PackageOpen, PanelLeft, PanelRight, Play, Redo2, RotateCcw, Save, Search, Square, Undo2 } from 'lucide-react';
 import type { ExportFormat } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { MOD } from '@/lib/keyboard';
@@ -12,6 +12,7 @@ import {
 import { JobDetailsPopover } from '@/features/deployment/JobDetailsPopover';
 import { openScenarioPanel } from '@/features/scenario/actions';
 import { openTutorialsPanel } from '@/features/tutorials/actions';
+import { openDatasetsPanel } from '@/features/datasets/actions';
 import { useCan } from '@/lib/permissions';
 import { RecordChips } from '@/features/topology/SourceBanner';
 import { AgentButton } from '@/features/agent/AgentButton';
@@ -49,6 +50,7 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
   const setMeta = useAppStore((s) => s.setTopologyMeta);
   const { canUndo, canRedo } = useUndoState();
   const manageImages = useCan('manageImages');
+  const datasets = useCan('generateDatasets');
   // An idle lab with a save to resume says so.
   const status = deployStatus === 'idle' && savedState ? { ...STATUS.idle, label: 'Saved' } : STATUS[deployStatus];
   const transitioning = deployStatus === 'deploying' || deployStatus === 'destroying';
@@ -106,6 +108,7 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
             {manageImages ? <DropdownMenuItem onSelect={() => openImages()}><Boxes /> Images…</DropdownMenuItem> : null}
             <DropdownMenuItem onSelect={() => openScenarioPanel()}><ListChecks /> Scenario runner…</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => openTutorialsPanel()}><BookOpen /> Tutorials…</DropdownMenuItem>
+            {datasets ? <DropdownMenuItem onSelect={() => openDatasetsPanel()}><Database /> Datasets…</DropdownMenuItem> : null}
             <DropdownMenuItem onSelect={() => setPurdueOpen(true)}><Layers3 /> Purdue model…</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => useAppStore.getState().setRunsOpen(true)} disabled={!backendId}><Activity /> Monitors, captures & traffic…</DropdownMenuItem>
             <DropdownMenuItem onSelect={onLibrary}><Library /> Topology library</DropdownMenuItem>
