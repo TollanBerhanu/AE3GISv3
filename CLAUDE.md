@@ -463,14 +463,16 @@ tables record every long operation.
   have no UI on main: run and read them headless (`./bench.sh`).
   Datasets: `features/datasets` (ARCHITECTURE §6.8; staff): recipes in
   `topology.datasets`, stored as the API's `DatasetRecipe` (undoable,
-  `editDatasetRecipe`), as three cards (`cards/`: Capture groups (inline
+  `editDatasetRecipe`; "datasets" in the UI), as numbered cards with a line
+  each on what they are for and empty states that act (`cards/`: Capture groups (inline
   expanding; members by search, canvas selection or the canvas menu's "Add to
   capture group", every device / group boundary, protocol and port chips,
   the rest under "More options"; the open (or hovered) group spotlighted on
   the canvas: `activeGroupId` / `previewGroupId` + `project({marks,
-  markLinks})`, "Show on canvas") · Activity (one timeline: run on, command,
-  `{to}` targets, repeat, start, stop, label) · Labeling (rules, everything
-  else, the Labels list)); field help in tooltips (`FieldLabel`), one
+  markLinks})`, "Show on canvas") · Activity (one timeline, each item in words
+  (`model.activityTimings`), a bar opens its item; what: run on, command,
+  `{to}` targets; when: repeat, start, stop; label) · Labeling (the labels
+  inline, rules, everything else) · Recordings); field help in tooltips (`FieldLabel`), one
   `TargetPicker` for devices / groups / subnets, `groups.ts` mirroring the
   backend's member, capture-point and target rules, `LabelPicker` creating
   labels inline, a footer with the preflight, Options and Record;

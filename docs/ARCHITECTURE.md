@@ -1345,7 +1345,13 @@ opening it never remounts the page; ⌘J, the top bars and ⌘K toggle it.
 `features/datasets` (staff: `useCan('generateDatasets')`; More → Datasets… or
 ⌘K). It shares the right column with Tutorials (one at a time; the panel id
 stays `tutorials` so saved sizes survive) and opens the live lab view like
-them. A recipe is a name and notes, then three cards (`cards/`).
+them. A recipe (a "dataset" in the UI; each run of it is a "recording") is a
+name and notes, then numbered cards (`cards/`), the workflow in order: 1
+Capture groups, 2 Activity, 3 Labeling, and 4 Recordings once there are any
+(`RecipeRecordings`). Each card says in one line what it is for (`Card`
+`step` + `subtitle`), and an empty one says what to do with buttons that do
+it (`EmptyHint`): "Every device" (a group of every subnet) or a group from the
+canvas selection; Command, Traffic, Wait or a scenario phase.
 
 Field names are short; what a field does is in a tooltip on its name
 (`parts.tsx`: `FieldLabel`, `Field`), and settings few recipes need fold away
@@ -1354,7 +1360,7 @@ Devices, groups and subnets are picked the same way everywhere
 (`TargetPicker.tsx`: chips in a row with **+ Add**, which opens one search).
 
 - **Capture groups** (`cards/GroupsCard.tsx`): one line per group (colour,
-  name, devices · boundary · filter, capture points) that expands in place,
+  name, devices · boundary · filter, "N points") that expands in place,
   one at a time. Open: its members as chips with + Add (one search over
   subnets, sites, types, Purdue levels, devices, links) and **Selection**
   (the canvas selection) on the same row, its devices by subnet (× excludes
@@ -1376,25 +1382,31 @@ Devices, groups and subnets are picked the same way everywhere
 - **Activity** (`cards/ActivityCard.tsx`): one numbered timeline of commands,
   iperf3 traffic and waits (+ Add, or a scenario phase's commands), drawn
   above it in label colours (`model.activityBlocks` → `planBlocks`, mirroring
-  the backend's stages; an unfinished command is a 5 s guess). A row is one
-  line (∥ when it starts with the previous one, where, `$ command`, repeat,
-  duration, label) until opened: Run on, Command, Targets (shown once the
-  command uses `{to}`), Repeat (every N s), Start (After / With previous),
-  Stop (When it exits / After N s / At the end; "When it exits" is off while
-  it repeats), Label, and under More options "Also label". Traffic has From,
-  To, protocol and rate. The card ends with "Recording ends: With the
-  activity / After N min".
-- **Labeling** (`cards/LabelsCard.tsx`): rules first (Between [targets] and
+  the backend's stages; an unfinished command is a 5 s guess; a bar is named
+  by `model.itemTitle`, "4. attacker · nmap", and clicking it opens that
+  item). A row reads in two lines: where, `$ command` and the label, then when
+  in words (`model.activityTimings`: "after #3 · every 2s · until the
+  recording ends", following the stages, so an item after ones that run until
+  the end reads "from the start") and the `{to}` targets. Opened, its fields
+  come in three groups (`FieldGroup`): What (Run on, Command, Targets, always
+  shown, with "Insert {to}" while the command lacks it), When (Repeat every
+  N s, Start: After / With previous, Stop: When it exits / After N s / At the
+  end; "When it exits" is off while it repeats) and Labeling (Label, and
+  under More options "Also label"). Traffic has From, To, protocol and rate.
+  The card ends with "Recording ends: With the activity / After N min".
+- **Labeling** (`cards/LabelsCard.tsx`): the labels in priority order as
+  coloured chips, with **Edit labels** (the ordered list: rename, move,
+  remove, add; colour by place from `--chart-N`, the default label muted);
+  then the rules, "for traffic no activity started" (Between [targets] and
   [targets], protocol, port → label; + Rule offers a custom rule or the
-  Infrastructure preset), then "Everything else → <default label>"; the
-  **Labels** button opens the ordered list (rename, move, remove, add; colour
-  by place from `--chart-N`, the default label muted), and a switch turns
-  labelling off.
+  Infrastructure preset), then "Everything else → <default label>". The
+  header's "Label traffic" switch turns labelling off.
 
 Every activity and rule picks its label in `LabelPicker` (a combobox that
 creates a label as you type). The footer lists what blocks recording (unsaved,
-undeployed, problems in the recipe, something else driving the lab), holds
-the Options popover (warm-up and tail, how often a capture point starts a
+undeployed, problems in the recipe, something else driving the lab) with the
+button that fixes the first (Save, Deploy, Stop), says with a toast when a
+running recording has ended (Open), holds the Options popover (warm-up and tail, how often a capture point starts a
 new file, tables, window size, formats, flow settings) and Record. Recipe
 edits are undoable topology edits (`editDatasetRecipe`, behind the agent's
 editor lock); the session slice holds the open tabs. An older recipe opens
@@ -1404,9 +1416,10 @@ converted (`model.complete`: capture points → a group, background and steps
 The recording runs in a dock tab (`RecordingView`, kind `dataset`): a live
 timeline with a playhead (`model.planBlocks` mirrors the backend's stages),
 a row per group (capture points, failed ones, packets, rate, kernel drops)
-and the server's free disk, each activity's state and output, then the build:
-its progress, and per group its label breakdowns in the recipe's colours, its
-files and its download; "Download all" and "Tables only" for the whole
+and the server's free disk, each activity's state and output. Once it has
+ended the dataset comes first, what happened beside it: the build's progress,
+then "Dataset ready · N flows" with the flows' labels, and per group its label
+breakdowns in the recipe's colours, its files and its download; "Download all" and "Tables only" for the whole
 dataset (plain links with `?token=`, streamed by the server, never a blob). A
 rebuild can turn labels off, take the labels and rules as recorded or as the
 recipe is now, change each group's display filter, and change the tables.
