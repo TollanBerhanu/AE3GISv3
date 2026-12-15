@@ -286,12 +286,13 @@ type BuildResult = {
   seconds?: number;
 };
 
+/** How a row got its label (the build's tiers), in the panel's words. */
 const TIER_TEXT: Record<string, string> = {
-  exact: 'exact',
-  declared: 'declared',
-  node: 'step device',
+  exact: 'traffic item',
+  declared: 'activity target',
+  node: 'activity device',
   rule: 'rule',
-  none: 'default',
+  none: 'everything else',
 };
 
 /** The recording's dataset: building, then what it holds and the download. */
@@ -389,7 +390,7 @@ function BuildPanel({ rec, topologyId, order: recorded, defaultLabel: recordedDe
       </div>
       {build.labeled && Object.keys(tiers).length ? (
         <p className="text-2xs text-fg-muted">
-          Label source: {Object.entries(tiers).map(([t, n]) => `${TIER_TEXT[t] ?? t} ${n}`).join(' · ')}
+          Flows labelled by: {Object.entries(tiers).map(([t, n]) => `${TIER_TEXT[t] ?? t} ${n.toLocaleString()}`).join(' · ')}
         </p>
       ) : null}
       {!build.labeled ? <p className="text-2xs text-fg-muted">Built without labels.</p> : null}

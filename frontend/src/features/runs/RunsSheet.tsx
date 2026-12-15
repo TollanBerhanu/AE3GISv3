@@ -186,7 +186,7 @@ export function RunsSheet() {
                             {build ? ` · build ${build.status}` : ''}
                           </div>
                         </div>
-                        <Button size="xs" variant="secondary" onClick={() => show(() => openRecording(d.id, d.name))}>Open</Button>
+                        <Button size="xs" variant="secondary" onClick={() => show(() => openRecording(d.id, d.name, d.job.started_at ?? d.job.created_at))}>Open</Button>
                         <IconButton label="Download dataset (.zip)" size="icon-sm" disabled={build?.status !== 'succeeded'} onClick={() => build && downloadDataset(api.datasetDownloadHref(build.id))}><Download /></IconButton>
                       </li>
                     );

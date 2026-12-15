@@ -22,7 +22,7 @@ export function RecordingRow({ rec, onDeleted, title }: { rec: api.DatasetRecord
     <li className="space-y-1 px-2.5 py-2">
       {title ? <div className="truncate text-2xs font-medium text-fg-muted">{title}</div> : null}
       <div className="flex items-center gap-2">
-        <button type="button" className="min-w-0 flex-1 truncate text-left text-xs font-medium text-fg hover:underline" onClick={() => openRecording(rec.id, rec.name)}>
+        <button type="button" className="min-w-0 flex-1 truncate text-left text-xs font-medium text-fg hover:underline" onClick={() => openRecording(rec.id, rec.name, rec.job.started_at ?? rec.job.created_at)}>
           {when(rec.job.started_at ?? rec.job.created_at) || rec.name}
         </button>
         <StatusBadge status={rec.status} live={rec.live} />
@@ -34,7 +34,7 @@ export function RecordingRow({ rec, onDeleted, title }: { rec: api.DatasetRecord
             <IconButton label="Recording actions" size="icon-xs"><Ellipsis /></IconButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => openRecording(rec.id, rec.name)}>Open</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openRecording(rec.id, rec.name, rec.job.started_at ?? rec.job.created_at)}>Open</DropdownMenuItem>
             <DropdownMenuItem variant="danger" disabled={rec.live} onSelect={() => void deleteRecording(rec.id).then((ok) => ok && onDeleted())}><Trash2 /> Delete recording</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
