@@ -315,3 +315,36 @@ def test_summaries_say_which_topologies_hold_a_lab(client, topology, wait_jobs, 
     rows = {t["id"]: t for t in client.get("/api/v1/topologies").json()}
     assert (rows[topology["id"]]["status"], rows[topology["id"]]["holds_lab"]) == ("deployed", True)
     assert (rows[other["id"]]["status"], rows[other["id"]]["holds_lab"]) == ("error", False)
+
+
+def test_times_are_sent_as_utc(client, topology, wait_jobs):
+    # SQLite keeps no zone; a time sent without one is read as local time by a
+    # browser, hours off outside UTC.
+    from datetime import datetime
+
+    rec = client.get(f"/api/v1/topologies/{topology['id']}").json()
+    job = client.post(f"/api/v1/topologies/{topology['id']}/deploy").json()
+    wait_jobs()
+    job = client.get(f"/api/v1/jobs/{job['id']}").json()
+    for value in (rec["created_at"], rec["updated_at"], job["created_at"], job["finished_at"]):
+        assert datetime.fromisoformat(value.replace("Z", "+00:00")).utcoffset().total_seconds() == 0
+
+
+def test_dataset_demo_preset_loads_with_a_recipe_that_expands(client):
+    from domain.datasets.recipe import expand
+    from domain.topology import iter_containers
+
+    r = client.post("/api/v1/presets/dataset-demo-office-under-attack/load")
+    assert r.status_code == 201
+    rec = r.json()
+    assert not [d for d in rec["diagnostics"] if d["severity"] == "error"]
+    data = rec["data"]
+    names = {c["id"]: c["name"] for _, _, c in iter_containers(data)}
+    (recipe,) = data["datasets"]
+    out = expand(
+        recipe, known=set(names), deployed=set(names), max_blocks=200, names=names, data=data
+    )
+    assert [b["id"] for b in out["blocks"]] == [
+        "a1-benign", "a2-benign", "a3", "a4-recon", "a5", "a6-dos", "a7",
+    ]  # fmt: skip
+    assert [g["name"] for g in out["groups"]] == ["Servers", "Office uplink"]
