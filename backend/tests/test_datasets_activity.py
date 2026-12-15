@@ -1,6 +1,6 @@
 """The activity timeline: items on devices, groups or subnets, each starting
 after or with the previous one and stopping when it exits, after some seconds
-or at the end; ``{to}`` for targets; older recipes read as a timeline; rules
+or at the end; ``{target}`` for targets (``{to}``, its older name, too); older recipes read as a timeline; rules
 naming groups and subnets; a group step that ends when its members finish."""
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ def test_start_and_stop_become_block_timing():
         ([{"kind": "command", "on": {"nodes": ["h3"]}, "command": "x"}], "node_not_deployed"),
         ([{"kind": "command", "on": {"subnets": ["mars"]}, "command": "x"}], "unknown_subnet"),
         ([{"kind": "command", "on": {"groups": ["ghost"]}, "command": "x"}], "unknown_group"),
-        ([{"kind": "command", "on": {"nodes": ["h1"]}, "command": "curl {to}"}],
+        ([{"kind": "command", "on": {"nodes": ["h1"]}, "command": "curl {target}"}],
          "no_destinations"),
         ([{"kind": "traffic", "on": {"nodes": ["h1"]}}], "empty_traffic"),
         ([{"kind": "command", "on": {"nodes": ["h1"]}, "command": " "}], "empty_command"),
@@ -145,19 +145,22 @@ def test_targets_are_devices_groups_and_subnet_hosts():
 def test_to_runs_once_per_target_or_cycles_when_repeating():
     once, cycling = _expand(
         [
-            {"kind": "command", "on": {"nodes": ["h1"]}, "command": "nmap {to}",
+            {"kind": "command", "on": {"nodes": ["h1"]}, "command": "nmap {target}",
              "to": {"nodes": ["web", "db"]}, "label": "recon"},
             {"kind": "command", "on": {"groups": ["office"]}, "command": "curl -s {to}",
              "to": {"subnets": ["servers"]}, "repeat_s": 30, "stop": "end"},
         ]
     )["blocks"]  # fmt: skip
-    # One device with {to}: still a group block, run once per target, in order.
+    # One device with {target}: still a group block, run once per target, in order.
+    # (The second item spells it {to}, its older name: the same.)
     assert once["kind"] == "group" and once["run_kind"] == "run" and once["members"] == ["h1"]
-    assert group_command(once, 0) == "for to in 10.2.0.10 10.2.0.20; do ( nmap ${to} ); done"
+    assert (
+        group_command(once, 0) == "for target in 10.2.0.10 10.2.0.20; do ( nmap ${target} ); done"
+    )
     assert once["attribution"]["targets"] == ["web", "db"]
     assert once["timing"]["run"] == "done"
     line = group_command(cycling, 0)
-    assert line.startswith("set -- ") and 'while :; do for to in "$@"; do' in line
+    assert line.startswith("set -- ") and 'while :; do for target in "$@"; do' in line
     assert set(line.split(";")[0].split()[2:]) == {"10.2.0.10", "10.2.0.20", "10.2.0.30"}
 
 
@@ -284,12 +287,12 @@ def test_blocks_say_where_they_run_and_what_as_typed():
     # The recording view names blocks as the panel names items ("Office · curl").
     blocks = _expand(
         [
-            {"kind": "command", "on": {"groups": ["office"]}, "command": "curl -s http://{to}/",
+            {"kind": "command", "on": {"groups": ["office"]}, "command": "curl -s http://{target}/",
              "to": {"nodes": ["web"]}, "repeat_s": 2, "stop": "end"},
             {"kind": "command", "on": {"nodes": ["h1"]}, "command": "id"},
         ]
     )["blocks"]  # fmt: skip
     assert [(b["who"], b["shown"]) for b in blocks] == [
-        ("Office", "curl -s http://{to}/"),
+        ("Office", "curl -s http://{target}/"),
         ("H1", "id"),
     ]

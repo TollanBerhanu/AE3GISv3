@@ -4,7 +4,7 @@ Each block runs as one coroutine (``BlockRun.run``) and writes what it does to
 the recording's ledger (``domain.datasets.ledger``): every command it starts
 in a node, with when it started and ended; every connection its traffic made.
 
-A ``group`` block (a command on several devices, or with ``{to}``) starts
+A ``group`` block (a command on several devices, or with ``{target}``) starts
 one command per device with ``exec_detached``: nothing streams back, so a
 thousand devices hold no thread or socket. One that should end by itself
 ends once no device still runs its marked command (``marked.running_marked``,

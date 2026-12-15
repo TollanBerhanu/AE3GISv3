@@ -427,7 +427,7 @@ def test_group_activity_runs_detached_on_every_member(client, topology, wait_job
                 "kind": "repeat",
                 "group": "hosts",
                 "to_group": "routers",
-                "command": "ping -c1 {to}",
+                "command": "ping -c1 {target}",
                 "every_s": 1,
                 "label": "browsing",
             }
@@ -445,7 +445,7 @@ def test_group_activity_runs_detached_on_every_member(client, topology, wait_job
     assert set(started) == {"hA", "hB"}
     line = started["hA"][-1]
     assert started["hA"][:2] == ["env", f"AE3GIS_BG=ds-{rec['id']}-bg1-browsing"]
-    assert line.startswith("set -- ") and "ping -c1 ${to}" in line
+    assert line.startswith("set -- ") and "ping -c1 ${target}" in line
     assert {"10.0.1.1", "10.0.2.1"} <= set(line.split(";")[0].split())
     # One start and one end per member in the ledger; the members were swept.
     ledger = client.get(f"{V1}/jobs/{rec['id']}/artifacts/ledger.ndjson").text.splitlines()

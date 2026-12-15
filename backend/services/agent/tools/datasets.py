@@ -126,7 +126,7 @@ def _activity_line(
         if a.get("repeat_s"):
             what += f" (again {a['repeat_s']:g} s after each run)"
         if (a.get("to") or {}) and any((a.get("to") or {}).values()):
-            what += f"; {{to}} = {where(a.get('to'))}"
+            what += f"; {{target}} = {where(a.get('to'))}"
     label = a.get("label") or "no label"
     return f"  {i}. [{label}] {what} · {when}"
 
@@ -230,7 +230,7 @@ def _fill_ids(recipe: dict[str, Any]) -> dict[str, Any]:
     "site, type, Purdue level or by hand; captured on each device or at the group's edge; "
     "with a capture filter and an optional display filter), its activity timeline (commands, "
     "iperf3 traffic and waits on devices, groups or subnets; each starting after or with the "
-    "previous one and stopping when it exits, after some seconds or at the end; {to} for "
+    "previous one and stopping when it exits, after some seconds or at the end; {target} for "
     "targets), and the label each item's traffic gets. It is saved with the topology and "
     "opens in the user's Datasets panel for review; record it with record_dataset. Read the "
     "'datasets' doc first.",

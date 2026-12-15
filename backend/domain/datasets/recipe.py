@@ -15,8 +15,8 @@ blocks with timing (``domain.datasets.schedule``), labeling and outputs.
   or ``with`` it, and stops when it exits (``done``), ``after`` some seconds
   (``for``) or at the ``end`` (``until_end``).
 - A command on one device is a ``command`` block (a ``loop`` when it
-  repeats); on several, or with ``{to}``, a ``group`` block: one detached
-  command per device (``group_command``). ``{to}`` is a target's address:
+  repeats); on several, or with ``{target}``, a ``group`` block: one detached
+  command per device (``group_command``). ``{target}`` is a target's address:
   run once, the command runs once per target, in order; repeating, each
   device cycles through its own seeded order of them, starts spread over the
   first interval.
@@ -45,7 +45,13 @@ from domain.topology import iter_containers as _iter_containers
 from domain.topology import iter_subnets
 
 DEFAULT_LABEL = "unlabeled"
-MAX_DESTINATIONS = 32  # addresses one member cycles through ({to})
+MAX_DESTINATIONS = 32  # addresses one member cycles through ({target})
+# A command's placeholder for a target's address; ``{target}`` is its older name.
+PLACEHOLDERS = ("{target}", "{to}")
+
+
+def uses_target(command: str) -> bool:
+    return any(p in command for p in PLACEHOLDERS)
 
 
 class RecipeError(ValueError):
@@ -262,7 +268,9 @@ def group_command(block: dict[str, Any], index: int) -> str:
     rng = random.Random(f"{block['seed']}:{index}")
     node = block["members"][index]
     dests = [ip for n, ip in block.get("dest_ips") or [] if n != node]
-    body = str(block["template"]).replace("{to}", "${to}")
+    body = str(block["template"])
+    for placeholder in PLACEHOLDERS:
+        body = body.replace(placeholder, "${target}")
     every = float(block.get("every_s") or 2.0)
     if block["run_kind"] == "repeat":
         rng.shuffle(dests)
@@ -270,12 +278,12 @@ def group_command(block: dict[str, Any], index: int) -> str:
         offset = f"sleep {rng.uniform(0, every):.2f}; "
         if dests:
             return (
-                f'set -- {" ".join(dests)}; {offset}while :; do for to in "$@"; do '
+                f'set -- {" ".join(dests)}; {offset}while :; do for target in "$@"; do '
                 f"( {body} ); sleep {_seconds(every)}; done; done"
             )
         return f"{offset}while :; do ( {body} ); sleep {_seconds(every)}; done"
     if dests:
-        return f"for to in {' '.join(dests)}; do ( {body} ); done"
+        return f"for target in {' '.join(dests)}; do ( {body} ); done"
     return body
 
 
@@ -590,9 +598,9 @@ def expand(
         running = deployed_in(picked, what, "none of its devices is deployed")
         to_nodes = [x for x in targets(item.get("to"), what) if x in deployed]
         dest_ips = [[x, home_ip[x]] for x in to_nodes if x in home_ip]
-        uses_to = "{to}" in command
+        uses_to = uses_target(command)
         if uses_to and not dest_ips:
-            raise RecipeError(f"{what}: {{to}} needs targets with addresses", "no_destinations")
+            raise RecipeError(f"{what}: {{target}} needs targets with addresses", "no_destinations")
         also = targets(item.get("also"), what)
         where = describe(on)
         if every:

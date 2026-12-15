@@ -120,8 +120,8 @@ def test_display_names_a_script_after_what_it_runs():
     assert pulse.display("bash", "bash -c while :; do date; sleep 1; done")[0] == "date"
     assert pulse.display("bash", "-bash") == ("bash", "-bash")
     assert pulse.display("kworker", "") == ("kworker", "kworker")
-    # A loop's variable is not a program: a dataset's {to} loop is named for its command.
-    loop = 'sh -lc set -- 10.0.1.20; sleep 0.4; while :; do for to in "$@"; do ( curl -s http://${to}/ ); sleep 1; done; done'
+    # A loop's variable is not a program: a dataset's {target} loop is named for its command.
+    loop = 'sh -lc set -- 10.0.1.20; sleep 0.4; while :; do for target in "$@"; do ( curl -s http://${target}/ ); sleep 1; done; done'
     assert pulse.display("sh", loop)[0] == "curl"
     assert (
         pulse.display("sh", "sh -lc for to in 10.0.1.20; do ( nmap -F ${to} ); done")[0] == "nmap"
