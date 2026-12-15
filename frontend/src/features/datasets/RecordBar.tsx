@@ -90,10 +90,10 @@ export function RecordBar({ recipe, ctx, views, edit, onSave }: {
           <Button size="xs" variant="danger-soft" onClick={() => void stopRecording(recording.job_id)}><Square /> Stop</Button>
         </div>
       ) : (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
           <Popover>
             <PopoverTrigger asChild>
-              <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/40">
+              <button type="button" className="flex min-w-0 flex-1 basis-44 items-center gap-1.5 rounded-md px-1 py-0.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/40">
                 {blocking.length ? <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden /> : <Check className="size-3.5 shrink-0 text-success" aria-hidden />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs text-fg">{blocking.length ? blocking[0].text : 'Ready to record'}</span>
@@ -119,11 +119,13 @@ export function RecordBar({ recipe, ctx, views, edit, onSave }: {
               ) : null}
             </PopoverContent>
           </Popover>
-          {fix}
-          <OptionsPopover recipe={recipe} edit={(change) => edit((r) => { change(r.options); })} />
-          <Button size="sm" variant="primary" disabled={!ready || busy} loading={busy} onClick={() => void record()}>
-            {busy ? null : <Circle className="fill-current" />} Record
-          </Button>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {fix}
+            <OptionsPopover recipe={recipe} edit={(change) => edit((r) => { change(r.options); })} />
+            <Button size="sm" variant="primary" disabled={!ready || busy} loading={busy} onClick={() => void record()}>
+              {busy ? null : <Circle className="fill-current" />} Record
+            </Button>
+          </div>
         </div>
       )}
     </footer>

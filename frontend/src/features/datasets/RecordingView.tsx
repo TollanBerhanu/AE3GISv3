@@ -6,7 +6,7 @@ import type { TopologyData } from '@/types/topology';
 import { cn } from '@/lib/cn';
 import { Badge, Button, Select, Spinner } from '@/ui';
 import { cancelBuild, deleteRecording, download, stopRecording } from './actions';
-import { formatDuration, planBlocks, type RecordedBlock as RecBlock, type TimelineBar } from './model';
+import { blockTitle, formatDuration, planBlocks, type RecordedBlock as RecBlock, type TimelineBar } from './model';
 import { BlockState, LabelBar, LabelChip, StatusBadge } from './parts';
 import { formatBytes } from './view';
 import { RebuildDialog } from './RebuildDialog';
@@ -185,7 +185,7 @@ function timeline(
   origin: number | null,
   now: number | null,
 ): { bars: TimelineBar[]; total: number } {
-  const plan = planBlocks(blocks);
+  const plan = planBlocks(blocks.map((b, i) => ({ ...b, name: blockTitle(b, i) })));
   const activityStart = stream.activityStart ?? result?.activity_start ?? null;
   const offset = origin && activityStart ? activityStart - origin : 0;
   const done = new Map((result?.blocks ?? []).map((b) => [b.id, b]));
@@ -223,7 +223,7 @@ function BlockList({ blocks, order, defaultLabel, stream, result, origin }: {
   const done = new Map((result?.blocks ?? []).map((b) => [b.id, b]));
   return (
     <ul className="divide-y divide-border rounded-md border border-border bg-surface">
-      {blocks.map((b) => {
+      {blocks.map((b, i) => {
         const r = done.get(b.id);
         const l = stream.blocks[b.id];
         const status = r ? (r.skipped ? 'skipped' : r.status ?? 'unknown') : l?.status ?? 'pending';
@@ -233,7 +233,19 @@ function BlockList({ blocks, order, defaultLabel, stream, result, origin }: {
         return (
           <li key={b.id} className="space-y-0.5 px-2.5 py-1.5">
             <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-xs font-medium text-fg">{b.name}</span>
+              <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs" title={b.name}>
+                <span className="shrink-0 text-2xs tabular-nums text-fg-subtle">{i + 1}</span>
+                {b.who && b.kind !== 'traffic' && b.shown ? (
+                  <>
+                    <span className="shrink-0 font-medium text-fg">{b.who}</span>
+                    <span className="min-w-0 truncate font-mono text-fg-muted">$ {b.shown}</span>
+                  </>
+                ) : b.who ? (
+                  <span className="min-w-0 truncate font-medium text-fg">{b.who} <span className="font-normal text-fg-subtle">{b.shown}</span></span>
+                ) : (
+                  <span className="min-w-0 truncate font-medium text-fg">{blockTitle(b, i).replace(/^\d+\. /, '')}</span>
+                )}
+              </span>
               {b.label ? <LabelChip label={b.label} order={order} defaultLabel={defaultLabel} className="max-w-32 shrink-0" /> : null}
               <BlockState status={status} />
             </div>

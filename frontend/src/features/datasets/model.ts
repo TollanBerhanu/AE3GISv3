@@ -425,8 +425,21 @@ export function activityTimings(items: readonly Activity[]): string[] {
 export function itemTitle(a: Activity, describe: (t: Targets) => string): string {
   if (a.kind === 'wait') return `Wait ${formatDuration(a.seconds ?? 0)}`;
   if (a.kind === 'traffic') return `${describe(a.on)} → ${describe(a.to)}`;
-  const program = a.command.trim().split(/\s+/).find((w) => !['sudo', 'env', 'timeout', 'nohup'].includes(w) && !/^\d+$/.test(w) && !w.includes('=')) ?? '';
-  return `${describe(a.on)} · ${program.split('/').pop() || '…'}`;
+  return `${describe(a.on)} · ${programOf(a.command)}`;
+}
+
+/** The program a command line runs: "sudo nmap -T4 x" → "nmap". */
+export function programOf(command: string): string {
+  const word = command.trim().split(/\s+/).find((w) => !['sudo', 'env', 'timeout', 'nohup'].includes(w) && !/^\d+$/.test(w) && !w.includes('=')) ?? '';
+  return word.split('/').pop() || '…';
+}
+
+/** A recorded block in the panel's words ("2. Clients · curl", "3. Wait 20s");
+ *  a recording made before blocks said where and what keeps the backend's name. */
+export function blockTitle(b: RecordedBlock, i: number): string {
+  if (b.kind === 'wait' && b.timing?.seconds) return `${i + 1}. Wait ${formatDuration(b.timing.seconds)}`;
+  if (!b.who) return `${i + 1}. ${b.name}`;
+  return b.kind === 'traffic' ? `${i + 1}. ${b.who}` : `${i + 1}. ${b.who} · ${programOf(b.shown ?? '')}`;
 }
 
 /** The items as the blocks a recording plays (mirrors the backend's expand). */
@@ -475,6 +488,9 @@ export interface RecordedBlock {
   kind: string;
   label?: string;
   nodes?: string[];
+  /** Where it ran ("Clients", "ws-1 → web") and what, as typed (recordings made since these were added). */
+  who?: string;
+  shown?: string;
   timing?: { start?: 'after' | 'with'; offset_s?: number; run?: 'done' | 'for' | 'until_end'; seconds?: number | null };
 }
 

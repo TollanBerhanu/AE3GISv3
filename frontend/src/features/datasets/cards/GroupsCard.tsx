@@ -74,7 +74,7 @@ export function GroupsCard({ recipe, views, ctx, links, edit, problem }: {
       hint={recipe.groups.length ? (
         <Tooltip content={POINTS_TIP} side="top">
           <span className="cursor-help underline decoration-dotted decoration-fg-subtle underline-offset-2" tabIndex={0}>
-            {points.toLocaleString()} capture point{points === 1 ? '' : 's'}
+            {points.toLocaleString()} point{points === 1 ? '' : 's'}
           </span>
         </Tooltip>
       ) : undefined}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TopologyData } from '@/types/topology';
 import {
-  activityBlocks, activityFromPhase, activityTimings, activityTotal, complete, defaultRecipe, emptyTargets, ensureLabel, formatDuration, groupMarks,
+  activityBlocks, activityFromPhase, blockTitle, activityTimings, activityTotal, complete, defaultRecipe, emptyTargets, ensureLabel, formatDuration, groupMarks,
   infrastructureRules, itemTitle, labelColor, labelOrder, labelUses, moveLabel, newActivity, planBlocks, recipeProblems, removeLabel, renameLabel,
   sshHosts, sshNodes, type Activity, type Recipe, type RecipeContext, type RecipeNode,
 } from '../model';
@@ -252,6 +252,15 @@ describe('items in words', () => {
     expect(itemTitle(wait(90), describe)).toBe('Wait 1m 30s');
     expect(itemTitle({ ...newActivity('traffic'), on: { nodes: ['a'], groups: [], subnets: [] }, to: { nodes: ['b'], groups: [], subnets: [] } }, describe)).toBe('a → b');
     expect(itemTitle(at({ command: '' }), describe)).toBe('? · …');
+  });
+});
+
+describe('recorded blocks in the panel\'s words', () => {
+  it('names a block by where and what, else keeps the backend\'s name', () => {
+    expect(blockTitle({ id: 'a1', name: 'Every 1 s on Clients: curl …', kind: 'group', who: 'Clients', shown: 'curl -s http://{to}/' }, 0)).toBe('1. Clients · curl');
+    expect(blockTitle({ id: 'a2', name: 'Traffic A → B', kind: 'traffic', who: 'A → B', shown: 'TCP 1M' }, 1)).toBe('2. A → B');
+    expect(blockTitle({ id: 'a3', name: 'Wait 20 s', kind: 'wait', timing: { run: 'for', seconds: 20 } }, 2)).toBe('3. Wait 20s');
+    expect(blockTitle({ id: 'a4', name: 'Every 5 s on hmi: poll', kind: 'loop' }, 3)).toBe('4. Every 5 s on hmi: poll');
   });
 });
 

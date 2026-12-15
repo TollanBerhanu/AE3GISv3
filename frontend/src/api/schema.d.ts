@@ -2560,7 +2560,10 @@ export interface components {
         };
         /** Body_import_json_api_v1_topologies_import_json_post */
         Body_import_json_api_v1_topologies_import_json_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BuildRequest */

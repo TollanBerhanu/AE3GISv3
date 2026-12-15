@@ -81,7 +81,7 @@ export function Card({ title, step, subtitle, tip, hint, action, children, probl
   problem?: boolean;
 }) {
   const heading = (
-    <h3 className={cn('text-xs font-semibold text-fg', tip && 'cursor-help underline decoration-dotted decoration-fg-subtle underline-offset-2')} tabIndex={tip ? 0 : undefined}>
+    <h3 className={cn('shrink-0 whitespace-nowrap text-xs font-semibold text-fg', tip && 'cursor-help underline decoration-dotted decoration-fg-subtle underline-offset-2')} tabIndex={tip ? 0 : undefined}>
       {title}
     </h3>
   );
