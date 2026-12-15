@@ -169,6 +169,7 @@ def test_traffic_between_targets():
         ]
     )["blocks"]  # fmt: skip
     assert traffic["name"] == "Traffic Office → WEB, DB"
+    assert (traffic["who"], traffic["shown"]) == ("Office → WEB, DB", "UDP 5M")
     assert traffic["timing"]["run"] == "for" and traffic["timing"]["seconds"] == 30
     assert traffic["patterns"] == [
         {
@@ -277,3 +278,18 @@ def test_a_step_on_a_group_ends_when_every_member_finished(
     ends = [p for p in procs if p["block"].startswith("a1") and p["state"] == "end"]
     assert sorted(p["node"] for p in ends) == ["hA", "hB"]
     assert all(p["status"] == "ok" for p in ends)
+
+
+def test_blocks_say_where_they_run_and_what_as_typed():
+    # The recording view names blocks as the panel names items ("Office · curl").
+    blocks = _expand(
+        [
+            {"kind": "command", "on": {"groups": ["office"]}, "command": "curl -s http://{to}/",
+             "to": {"nodes": ["web"]}, "repeat_s": 2, "stop": "end"},
+            {"kind": "command", "on": {"nodes": ["h1"]}, "command": "id"},
+        ]
+    )["blocks"]  # fmt: skip
+    assert [(b["who"], b["shown"]) for b in blocks] == [
+        ("Office", "curl -s http://{to}/"),
+        ("H1", "id"),
+    ]
