@@ -214,9 +214,12 @@ def display(comm: str, args: str) -> tuple[str, str]:
         return comm, args or comm
     # Shell words, then the first that names a program: not a keyword, not an
     # assignment (``FOO=1 cmd``, ``export FOO=1``), not an option or a number.
+    # The word after ``for`` names the loop variable (``for to in …``), not a program.
+    prev = ""
     for word in re.split(r"[\s;&|()<>`'\"]+", script):
         base = word.rsplit("/", 1)[-1]
-        if not base or base in _SHELL_WORDS or "=" in word or not base[0].isalpha():
+        after_for, prev = prev == "for", word or prev
+        if not base or after_for or base in _SHELL_WORDS or "=" in word or not base[0].isalpha():
             continue
         return base, script
     return comm, script
