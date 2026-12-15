@@ -430,7 +430,7 @@
               "groups": [],
               "subnets": []
             },
-            "command": "nping --tcp -p 80 --flags syn --rate 500 -c 100000 {to}",
+            "command": "nping --tcp -g 40404 -p 80 --flags syn --rate 500 -c 100000 {to}",
             "repeat_s": null,
             "start": "after",
             "stop": "after",
