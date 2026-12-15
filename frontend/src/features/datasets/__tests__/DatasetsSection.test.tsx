@@ -101,7 +101,7 @@ describe('DatasetsSection', () => {
     expect(startRecording).toHaveBeenCalledWith('topo1', expect.objectContaining({ auto_build: true, recipe: expect.objectContaining({ id, labels: [{ name: 'recon', color: '' }] }) }));
   });
 
-  it('runs a command on a group, with {to} targets picked by search', async () => {
+  it('runs a command on a group, with {target} targets picked by search', async () => {
     const { hmi, plc } = setup();
     const id = createRecipe();
     S().editDatasetRecipe(id, (r) => { r.groups.push({ ...newGroup('Hosts', { nodes: [hmi, plc] }), id: 'hosts' }); });
@@ -113,11 +113,11 @@ describe('DatasetsSection', () => {
     fireEvent.click(await screen.findByRole('option', { name: /Hosts/ }));
     expect(recipes()[0].activity[0].on.groups).toEqual(['hosts']);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    // Targets are always there; until the command uses {to}, a button puts it in.
+    // Targets are always there; until the command uses {target}, a button puts it in.
     act(() => { S().editDatasetRecipe(id, (r) => { r.activity[0].command = 'ping -c1'; }); });
-    fireEvent.click(within(happens).getByRole('button', { name: 'Insert {to}' }));
-    expect(recipes()[0].activity[0].command).toBe('ping -c1 {to}');
-    expect(within(happens).queryByRole('button', { name: 'Insert {to}' })).toBeNull();
+    fireEvent.click(within(happens).getByRole('button', { name: 'Insert {target}' }));
+    expect(recipes()[0].activity[0].command).toBe('ping -c1 {target}');
+    expect(within(happens).queryByRole('button', { name: 'Insert {target}' })).toBeNull();
     fireEvent.click(within(happens).getByRole('button', { name: 'Add: Targets' }));
     fireEvent.change(await screen.findByPlaceholderText(/Search groups, subnets, devices/), { target: { value: 'plc' } });
     fireEvent.click(await screen.findByRole('option', { name: /plc/ }));
@@ -239,13 +239,13 @@ describe('DatasetsSection', () => {
     const id = createRecipe();
     S().editDatasetRecipe(id, (r) => {
       r.activity.push(
-        { ...newActivity('command', hmi), id: 'a1', command: 'curl http://{to}/', repeat_s: 2, stop: 'end', to: { nodes: [plc], groups: [], subnets: [] } },
+        { ...newActivity('command', hmi), id: 'a1', command: 'curl http://{target}/', repeat_s: 2, stop: 'end', to: { nodes: [plc], groups: [], subnets: [] } },
         { ...newActivity('command', plc), id: 'a2', command: 'nmap 10.0.3.0/24' },
       );
     });
     renderSection();
     const happens = screen.getByRole('region', { name: 'Activity' });
-    expect(within(happens).getByText('from the start · every 2s · until the recording ends · {to} = plc')).toBeInTheDocument();
+    expect(within(happens).getByText('from the start · every 2s · until the recording ends · {target} = plc')).toBeInTheDocument();
     expect(within(happens).getByText('from the start · until it exits')).toBeInTheDocument();
     expect(within(happens).queryByRole('group', { name: 'What' })).toBeNull();
     fireEvent.click(within(happens).getByRole('button', { name: 'Open 2. plc · nmap' }));
