@@ -1,5 +1,6 @@
 import copy
 
+import pytest
 from fastapi.testclient import TestClient
 
 from config import Settings
@@ -330,11 +331,22 @@ def test_times_are_sent_as_utc(client, topology, wait_jobs):
         assert datetime.fromisoformat(value.replace("Z", "+00:00")).utcoffset().total_seconds() == 0
 
 
-def test_dataset_demo_preset_loads_with_a_recipe_that_expands(client):
+@pytest.mark.parametrize(
+    ("preset", "blocks", "groups"),
+    [
+        (
+            "dataset-demo-office-under-attack",
+            ["a1-benign", "a2-benign", "a3", "a4-recon", "a5", "a6-dos", "a7"],
+            ["Servers", "Office uplink"],
+        ),
+        ("dataset-demo-simple", ["a1-benign", "a2", "a3-recon", "a4-dos", "a5"], ["Lab"]),
+    ],
+)
+def test_dataset_demo_presets_load_with_a_recipe_that_expands(client, preset, blocks, groups):
     from domain.datasets.recipe import expand
     from domain.topology import iter_containers
 
-    r = client.post("/api/v1/presets/dataset-demo-office-under-attack/load")
+    r = client.post(f"/api/v1/presets/{preset}/load")
     assert r.status_code == 201
     rec = r.json()
     assert not [d for d in rec["diagnostics"] if d["severity"] == "error"]
@@ -344,7 +356,5 @@ def test_dataset_demo_preset_loads_with_a_recipe_that_expands(client):
     out = expand(
         recipe, known=set(names), deployed=set(names), max_blocks=200, names=names, data=data
     )
-    assert [b["id"] for b in out["blocks"]] == [
-        "a1-benign", "a2-benign", "a3", "a4-recon", "a5", "a6-dos", "a7",
-    ]  # fmt: skip
-    assert [g["name"] for g in out["groups"]] == ["Servers", "Office uplink"]
+    assert [b["id"] for b in out["blocks"]] == blocks
+    assert [g["name"] for g in out["groups"]] == groups

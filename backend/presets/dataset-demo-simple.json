@@ -1,0 +1,312 @@
+{
+  "name": "Dataset Demo: Simple web attack",
+  "description": "One LAN: a client browsing a web server and an attacker that scans it, then floods it. A minimal lab for showing dataset recording. Includes the dataset \"Web traffic and an attack\" (Datasets panel): one capture group, four activity items, labels benign, recon and dos; about a minute to record.",
+  "topology": {
+    "name": "Dataset Demo: Simple web attack",
+    "description": "One LAN: a client browsing a web server and an attacker that scans it, then floods it. A minimal lab for showing dataset recording.",
+    "sites": [
+      {
+        "id": "site-lab",
+        "name": "Lab",
+        "location": "",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "subnets": [
+          {
+            "id": "lan",
+            "name": "LAN",
+            "cidr": "10.0.1.0/24",
+            "gateway": "10.0.1.1",
+            "containers": [
+              {
+                "id": "router",
+                "name": "Router",
+                "type": "router",
+                "ip": "10.0.1.1"
+              },
+              {
+                "id": "switch",
+                "name": "Switch",
+                "type": "switch",
+                "ip": "10.0.1.2"
+              },
+              {
+                "id": "client",
+                "name": "client",
+                "type": "workstation",
+                "ip": "10.0.1.10",
+                "image": "tollan/benign-client:latest"
+              },
+              {
+                "id": "web",
+                "name": "web",
+                "type": "web-server",
+                "ip": "10.0.1.20",
+                "image": "tollan/apache-server:latest"
+              },
+              {
+                "id": "attacker",
+                "name": "attacker",
+                "type": "attacker",
+                "ip": "10.0.1.66",
+                "image": "tollan/malicious-client:latest"
+              }
+            ],
+            "connections": [
+              {
+                "id": "c-switch-router",
+                "from": "switch",
+                "to": "router"
+              },
+              {
+                "id": "c-switch-client",
+                "from": "switch",
+                "to": "client"
+              },
+              {
+                "id": "c-switch-web",
+                "from": "switch",
+                "to": "web"
+              },
+              {
+                "id": "c-switch-attacker",
+                "from": "switch",
+                "to": "attacker"
+              }
+            ],
+            "position": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        ],
+        "subnetConnections": []
+      }
+    ],
+    "siteConnections": [],
+    "datasets": [
+      {
+        "id": "dataset-simple",
+        "name": "Web traffic and an attack",
+        "notes": "The client browses the web server the whole time (benign). After 20 s the attacker scans the web server (recon), then SYN-floods it for 20 s (dos).",
+        "groups": [
+          {
+            "id": "grp-lab",
+            "name": "Lab",
+            "color": "",
+            "members": {
+              "nodes": [],
+              "links": [],
+              "subnets": [
+                "lan"
+              ],
+              "sites": [],
+              "types": [],
+              "purdue_levels": [],
+              "only_types": [],
+              "exclude": []
+            },
+            "listen": "devices",
+            "filter": {
+              "mode": "all",
+              "protocols": [],
+              "peers": [],
+              "ports": [],
+              "direction": "both",
+              "raw": ""
+            },
+            "display_filter": "",
+            "headers_only": false
+          }
+        ],
+        "capture": [],
+        "background": [],
+        "steps": [],
+        "activity": [
+          {
+            "id": "browse",
+            "kind": "command",
+            "on": {
+              "nodes": [
+                "client"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [
+                "web"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "command": "curl -s -o /dev/null http://{to}/",
+            "repeat_s": 1.0,
+            "start": "after",
+            "stop": "end",
+            "seconds": null,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "benign",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          },
+          {
+            "id": "baseline",
+            "kind": "wait",
+            "on": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "command": "",
+            "repeat_s": null,
+            "start": "after",
+            "stop": "exit",
+            "seconds": 20.0,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          },
+          {
+            "id": "scan",
+            "kind": "command",
+            "on": {
+              "nodes": [
+                "attacker"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [
+                "web"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "command": "nmap -T4 -F {to}",
+            "repeat_s": null,
+            "start": "after",
+            "stop": "exit",
+            "seconds": null,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "recon",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          },
+          {
+            "id": "flood",
+            "kind": "command",
+            "on": {
+              "nodes": [
+                "attacker"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [
+                "web"
+              ],
+              "groups": [],
+              "subnets": []
+            },
+            "command": "nping --tcp -p 80 --flags syn --rate 500 -c 100000 {to}",
+            "repeat_s": null,
+            "start": "after",
+            "stop": "after",
+            "seconds": 20.0,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "dos",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          },
+          {
+            "id": "cooldown",
+            "kind": "wait",
+            "on": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "to": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            },
+            "command": "",
+            "repeat_s": null,
+            "start": "after",
+            "stop": "exit",
+            "seconds": 10.0,
+            "protocol": "tcp",
+            "bitrate": "1M",
+            "label": "",
+            "also": {
+              "nodes": [],
+              "groups": [],
+              "subnets": []
+            }
+          }
+        ],
+        "labels": [
+          {
+            "name": "dos",
+            "color": ""
+          },
+          {
+            "name": "recon",
+            "color": ""
+          },
+          {
+            "name": "benign",
+            "color": ""
+          }
+        ],
+        "default_label": "unlabeled",
+        "rules": [],
+        "labeled": true,
+        "options": {
+          "warmup_s": 3.0,
+          "tail_s": 3.0,
+          "duration_s": null,
+          "window_s": 1.0,
+          "flows": true,
+          "windows": true,
+          "counts": true,
+          "formats": [
+            "csv",
+            "parquet"
+          ],
+          "idle_timeout_s": 120,
+          "splt": 0,
+          "chunk_minutes": 30.0
+        }
+      }
+    ]
+  }
+}
