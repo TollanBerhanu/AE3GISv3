@@ -339,7 +339,11 @@ def test_times_are_sent_as_utc(client, topology, wait_jobs):
             ["a1-benign", "a2-benign", "a3", "a4-recon", "a5", "a6-dos", "a7"],
             ["Servers", "Office uplink"],
         ),
-        ("dataset-demo-simple", ["a1-benign", "a2", "a3-recon", "a4-dos", "a5"], ["Lab"]),
+        (
+            "dataset-demo-simple",
+            ["a1-benign", "a2", "a3", "a4-recon", "a5-dos", "a6"],
+            ["Clients", "Servers", "Benign network"],
+        ),
     ],
 )
 def test_dataset_demo_presets_load_with_a_recipe_that_expands(client, preset, blocks, groups):
