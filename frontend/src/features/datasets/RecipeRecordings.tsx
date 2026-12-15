@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { deleteRecording, download, openRecording } from './actions';
 import { formatDuration } from './model';
 import { LabelBar, StatusBadge } from './parts';
-import { formatBytes } from './view';
+import { buildLabels, formatBytes } from './view';
 import { useRecordings } from './useRecordings';
 
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
@@ -17,6 +17,7 @@ export function RecordingRow({ rec, onDeleted, title }: { rec: api.DatasetRecord
   const result = rec.result as Result;
   const build = rec.builds[0];
   const counts = (build?.result as BuildResult)?.counts?.flows;
+  const legend = buildLabels(build?.result);
   return (
     <li className="space-y-1 px-2.5 py-2">
       {title ? <div className="truncate text-2xs font-medium text-fg-muted">{title}</div> : null}
@@ -46,22 +47,25 @@ export function RecordingRow({ rec, onDeleted, title }: { rec: api.DatasetRecord
         {rec.status === 'failed' && rec.job.error ? <span className="truncate text-danger">{rec.job.error}</span> : null}
         {build && build.status !== 'succeeded' ? <span>build {build.status}</span> : null}
       </div>
-      {counts ? <LabelBar counts={counts} /> : null}
+      {counts ? <LabelBar counts={counts} order={legend.order} defaultLabel={legend.defaultLabel} /> : null}
     </li>
   );
 }
 
-/** ⑤ The recordings made from one recipe. */
+/** The recordings made from one recipe (nothing until the first). */
 export function RecipeRecordings({ recipeId }: { recipeId: string }) {
   const { recordings, error, refresh } = useRecordings();
   if (error) return <p className="text-2xs text-danger">{error}</p>;
   if (!recordings) return <div className="flex justify-center py-2"><Spinner /></div>;
   const mine = recordings.filter((r) => r.recipe_id === recipeId);
-  if (!mine.length) return <p className="text-2xs text-fg-muted">None yet. Press Record to make the first.</p>;
+  if (!mine.length) return null;
   return (
-    <ul className="divide-y divide-border rounded-md border border-border bg-surface">
-      {mine.map((r) => <RecordingRow key={r.id} rec={r} onDeleted={refresh} />)}
-      {mine.length >= 50 ? <li className="px-2.5 py-1.5"><Button size="xs" variant="link" onClick={refresh}>Refresh</Button></li> : null}
-    </ul>
+    <section aria-label="Recordings" className="space-y-1">
+      <h3 className="px-1 text-2xs font-medium uppercase tracking-wide text-fg-muted">Recordings</h3>
+      <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+        {mine.map((r) => <RecordingRow key={r.id} rec={r} onDeleted={refresh} />)}
+        {mine.length >= 50 ? <li className="px-2.5 py-1.5"><Button size="xs" variant="link" onClick={refresh}>Refresh</Button></li> : null}
+      </ul>
+    </section>
   );
 }

@@ -15,12 +15,6 @@ from domain.datasets.features import ColumnDoc
 
 SCHEMA = "ae3gis-dataset/1"
 
-LABEL_LEGEND = {
-    "attack": "caused by an activity block labelled attack (or an attack rule)",
-    "benign": "caused by a block labelled benign, or matched by a benign rule",
-    "unlabeled": "nothing in the recipe explains it (never assumed benign)",
-    "ambiguous": "blocks labelled attack and benign both explain it",
-}
 STOPPED = {
     "completed": "every block ran",
     "duration": "its set time ran out",
@@ -32,12 +26,30 @@ STOPPED = {
     "capture_exit": "a capture stopped",
 }
 TIER_LEGEND = {
-    "exact": "a connection a traffic block made (its ports are known)",
-    "declared": "a flow the block declared it causes",
-    "node": "started by one of the block's origin nodes while the block ran",
+    "exact": "a connection a traffic activity made (its ports are known)",
+    "declared": "a traffic activity's client → server (its ports unknown)",
+    "node": "started while an activity ran, by its device, a host it reached over ssh, "
+    "or a device it named",
     "rule": "one of the recipe's rules",
-    "none": "no match",
+    "none": "nothing explains it: the default label",
 }
+
+
+def label_legend(labeling: dict[str, Any], blocks: list[dict[str, Any]]) -> dict[str, str]:
+    """What each label covers, in priority order (the default last)."""
+    out: dict[str, str] = {}
+    for name in labeling.get("labels") or []:
+        acts = [b.get("name") or b.get("id") for b in blocks if b.get("label") == name]
+        rules = [r for r in labeling.get("rules") or [] if r.get("label") == name]
+        parts = []
+        if acts:
+            parts.append("traffic of " + "; ".join(str(a) for a in acts))
+        if rules:
+            parts.append(f"{len(rules)} rule{'s' if len(rules) > 1 else ''}")
+        out[name] = ", and ".join(parts) or "not used in this recording"
+    default = labeling.get("default_label") or "unlabeled"
+    out[default] = "anything no activity or rule explains (never assumed normal)"
+    return out
 
 
 def _iso(t: float | None) -> str | None:
@@ -68,7 +80,9 @@ def manifest(
         "recording": recording,
         "build": build,
         "labeling": recipe.get("labeling") if build.get("labeled") else {"enabled": False},
-        "label_legend": LABEL_LEGEND if build.get("labeled") else {},
+        "label_legend": label_legend(recipe.get("labeling") or {}, recipe.get("blocks") or [])
+        if build.get("labeled")
+        else {},
         "label_counts": counts,
         "files": files,
         "versions": versions,
@@ -120,8 +134,8 @@ def readme(m: dict[str, Any], tables: dict[str, list[ColumnDoc]]) -> str:
         "",
         "Times are seconds since the recording started. Labels come from these blocks.",
         "",
-        "| Block | Id | Kind | Nodes | Label | Class | Start | End | Status |",
-        "|---|---|---|---|---|---|---:|---:|---|",
+        "| Activity | Id | Kind | Nodes | Label | Start | End | Status |",
+        "|---|---|---|---|---|---:|---:|---|",
     ]
     for b in rec.get("blocks") or []:
         start = "" if b.get("start_s") is None else f"{b['start_s']:.1f}"
@@ -129,32 +143,31 @@ def readme(m: dict[str, Any], tables: dict[str, list[ColumnDoc]]) -> str:
         lines.append(
             f"| {_md(b.get('name'))} | `{b.get('id', '')}` | {b.get('kind')} "
             f"| {_md(', '.join(b.get('nodes') or []))} "
-            f"| {b.get('label')} | {_md(b.get('class_name'))} | {start} | {end} "
+            f"| {_md(b.get('label') or '—')} | {start} | {end} "
             f"| {b.get('status') or b.get('skipped') or ''} |"
         )
     if m.get("label_legend"):
-        lines += ["", "## Labels", ""]
+        lines += ["", "## Labels", "", "In priority order: when several match, the first wins.", ""]
         for name, text in m["label_legend"].items():
-            lines.append(f"- **{name}**: {text}")
+            lines.append(f"- **{_md(name)}**: {_md(text)}")
         lines += ["", "How each flow's label was found (`label_tier`):", ""]
         for name, text in TIER_LEGEND.items():
             lines.append(f"- `{name}`: {text}")
         lab = m.get("labeling") or {}
         lines += [
             "",
-            f"Activity matches allow {lab.get('guard_pre_s', 0)} s before a block starts and "
-            f"{lab.get('guard_post_s', 0)} s after it ends. A window is attack if any of its "
-            "packets belong to an attack flow, benign if all its IP packets are benign, else "
-            "unlabeled.",
+            f"A flow is an activity's if it starts while the activity runs (from "
+            f"{lab.get('guard_pre_s', 0)} s before to {lab.get('guard_post_s', 0)} s after). A "
+            "window takes the highest-priority label among its packets, else the default.",
         ]
         if lab.get("rules"):
-            lines += ["", "| Rule | From | To | Protocol | Port | Label | Class |"]
-            lines.append("|---|---|---|---|---|---|---|")
+            lines += ["", "| Rule | Between | And | Protocol | Port | Label |"]
+            lines.append("|---|---|---|---|---|---|")
             for r in lab["rules"]:
                 lines.append(
                     f"| {r['id']} | {_md(', '.join(r['from_nodes'] or ['any']))} | "
                     f"{_md(', '.join(r['to_nodes'] or ['any']))} | {r['protocol']} | "
-                    f"{r.get('port') or 'any'} | {r['label']} | {_md(r.get('class_name'))} |"
+                    f"{r.get('port') or 'any'} | {_md(r['label'])} |"
                 )
         for table, counts in (m.get("label_counts") or {}).items():
             parts = ", ".join(f"{k} {v:,}" for k, v in counts.items() if v)

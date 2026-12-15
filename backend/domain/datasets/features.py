@@ -22,12 +22,13 @@ from __future__ import annotations
 
 import bisect
 import math
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from domain.datasets.addressing import AddressBook
-from domain.datasets.labels import AMBIGUOUS, ATTACK, BENIGN, LABELS, UNLABELED, window_label
+from domain.datasets.labels import window_label
 from domain.datasets.packets import ACK, FIN, ICMP, ICMP6, PSH, RST, SYN, TCP, UDP, Hdr
 
 # Well-known ports counted per window, by name (ICS first).
@@ -73,11 +74,11 @@ class FlowLabels:
         self._by_key: dict[tuple, list[tuple[float, float, str, str]]] = {}
         self._sorted = True
 
-    def add(self, key: tuple, first: float, last: float, label: str, class_name: str) -> None:
-        self._by_key.setdefault(key, []).append((first, last, label, class_name))
+    def add(self, key: tuple, first: float, last: float, label: str) -> None:
+        self._by_key.setdefault(key, []).append((first, last, label))
         self._sorted = False
 
-    def lookup(self, key: tuple, ts: float) -> tuple[str, str] | None:
+    def lookup(self, key: tuple, ts: float) -> str | None:
         if not self._sorted:
             for spans in self._by_key.values():
                 spans.sort()
@@ -87,9 +88,9 @@ class FlowLabels:
             return None
         i = bisect.bisect_right(spans, (ts + self.tol, math.inf)) - 1
         while i >= 0:
-            first, last, label, cls = spans[i]
+            first, last, label = spans[i]
             if first - self.tol <= ts <= last + self.tol:
-                return label, cls
+                return label
             if last + self.tol < ts - 3600:  # far behind; stop scanning
                 break
             i -= 1
@@ -102,7 +103,7 @@ class FeatureSet(Protocol):
 
     def columns(self) -> list[ColumnDoc]: ...
 
-    def consume(self, point: str, h: Hdr, label: str | None, class_name: str | None) -> None: ...
+    def consume(self, point: str, h: Hdr, label: str | None) -> None: ...
 
     def rows(self) -> Iterator[dict[str, Any]]: ...
 
@@ -115,14 +116,54 @@ def _r(x: float, digits: int = 3) -> float:
     return round(x, digits)
 
 
-LABEL_COLUMNS = [
-    ColumnDoc("label", "str", "attack, benign or unlabeled (see Labels)"),
-    ColumnDoc("classes", "str", "Classes of the labelled flows in the row, ';'-separated"),
-    ColumnDoc("pkts_attack", "int", "Packets of attack flows"),
-    ColumnDoc("pkts_benign", "int", "Packets of benign flows"),
-    ColumnDoc("pkts_unlabeled", "int", "IP packets of unlabeled flows"),
-    ColumnDoc("pkts_ambiguous", "int", "IP packets of ambiguous flows"),
-]
+def column_slug(label: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_") or "label"
+
+
+class LabelColumns:
+    """A labelled table's label columns: the row's ``label``, every label in
+    it, and its IP packets per label (``pkts_<label>``, the default too)."""
+
+    def __init__(self, order: list[str], default: str) -> None:
+        self.order = list(order)
+        self.default = default
+        names = [*(x for x in self.order if x != default), default]
+        self.pkts: dict[str, str] = {}
+        used: set[str] = {"pkts"}
+        for name in names:
+            col = f"pkts_{column_slug(name)}"
+            n = 2
+            while col in used:
+                col, n = f"pkts_{column_slug(name)}_{n}", n + 1
+            used.add(col)
+            self.pkts[name] = col
+
+    def columns(self) -> list[ColumnDoc]:
+        return [
+            ColumnDoc(
+                "label",
+                "str",
+                "The row's label: the highest-priority label among its "
+                f"packets, else {self.default!r}",
+            ),
+            ColumnDoc("labels", "str", "Every label among the row's packets, ';'-separated"),
+            *(
+                ColumnDoc(col, "int", f"IP packets labelled {name!r}")
+                for name, col in self.pkts.items()
+            ),
+        ]
+
+    def values(self, by_label: dict[str, int]) -> dict[str, Any]:
+        present = sorted(
+            (n for n, k in by_label.items() if k),
+            key=lambda n: (self.order.index(n) if n in self.order else len(self.order), n),
+        )
+        return {
+            "label": window_label(by_label, self.order, self.default),
+            "labels": ";".join(present),
+            **{col: by_label.get(name, 0) for name, col in self.pkts.items()},
+        }
+
 
 TIME_COLUMNS = [
     ColumnDoc("capture_point", "str", "The capture point (see manifest.json points)"),
@@ -165,17 +206,18 @@ class _Win:
     new_conns: int = 0
     apps: dict = field(default_factory=dict)
     by_label: dict = field(default_factory=dict)
-    classes: set = field(default_factory=set)
 
 
 class _Windowed:
     """Window bookkeeping shared by the feature sets."""
 
-    def __init__(self, t0: float, window_s: float, t_end: float | None, labeled: bool) -> None:
+    def __init__(
+        self, t0: float, window_s: float, t_end: float | None, labels: LabelColumns | None
+    ) -> None:
         self.t0 = t0
         self.w = window_s
         self.t_end = t_end
-        self.labeled = labeled
+        self.labels = labels
 
     def index(self, ts: float) -> int:
         return max(0, int((ts - self.t0) // self.w))
@@ -189,17 +231,16 @@ class _Windowed:
             return None
         return max(0, math.ceil((self.t_end - self.t0) / self.w) - 1)
 
-    def label_cols(self, by_label: dict[str, int], classes: set[str]) -> dict[str, Any]:
-        if not self.labeled:
-            return {}
-        return {
-            "label": window_label(by_label),
-            "classes": ";".join(sorted(c for c in classes if c)),
-            "pkts_attack": by_label.get(ATTACK, 0),
-            "pkts_benign": by_label.get(BENIGN, 0),
-            "pkts_unlabeled": by_label.get(UNLABELED, 0),
-            "pkts_ambiguous": by_label.get(AMBIGUOUS, 0),
-        }
+    def label_cols(self, by_label: dict[str, int]) -> dict[str, Any]:
+        return self.labels.values(by_label) if self.labels else {}
+
+    def label_docs(self) -> list[ColumnDoc]:
+        return self.labels.columns() if self.labels else []
+
+    def count_label(self, by_label: dict[str, int], label: str | None) -> None:
+        if self.labels is not None:
+            lab = label or self.labels.default
+            by_label[lab] = by_label.get(lab, 0) + 1
 
 
 class WindowFeatures(_Windowed):
@@ -207,9 +248,14 @@ class WindowFeatures(_Windowed):
     title = "Window features"
 
     def __init__(
-        self, t0: float, window_s: float, *, t_end: float | None = None, labeled: bool = True
+        self,
+        t0: float,
+        window_s: float,
+        *,
+        t_end: float | None = None,
+        labels: LabelColumns | None = None,
     ) -> None:
-        super().__init__(t0, window_s, t_end, labeled)
+        super().__init__(t0, window_s, t_end, labels)
         self._wins: dict[tuple[str, int], _Win] = {}
         self._points: list[str] = []
         self._seen: dict[str, set] = {}
@@ -253,9 +299,9 @@ class WindowFeatures(_Windowed):
         cols += [
             ColumnDoc(f"app_{n}", "int", f"Packets to or from the {n} port(s)") for n in APP_NAMES
         ]
-        return cols + (LABEL_COLUMNS if self.labeled else [])
+        return cols + self.label_docs()
 
-    def consume(self, point: str, h: Hdr, label: str | None, class_name: str | None) -> None:
+    def consume(self, point: str, h: Hdr, label: str | None) -> None:
         if point not in self._seen:
             self._points.append(point)
             self._seen[point] = set()
@@ -311,11 +357,7 @@ class WindowFeatures(_Windowed):
         if key not in self._seen[point]:
             self._seen[point].add(key)
             w.new_conns += 1
-        if self.labeled:
-            lab = label or UNLABELED
-            w.by_label[lab] = w.by_label.get(lab, 0) + 1
-            if lab in (ATTACK, BENIGN) and class_name:
-                w.classes.add(class_name)
+        self.count_label(w.by_label, label)
 
     def rows(self) -> Iterator[dict[str, Any]]:
         last = self.last_index()
@@ -365,7 +407,7 @@ class WindowFeatures(_Windowed):
         }
         for name in APP_NAMES:
             row[f"app_{name}"] = w.apps.get(name, 0)
-        row.update(self.label_cols(w.by_label, w.classes))
+        row.update(self.label_cols(w.by_label))
         return row
 
 
@@ -387,7 +429,6 @@ class _Node:
     conns_out: set = field(default_factory=set)
     conns_in: set = field(default_factory=set)
     by_label: dict = field(default_factory=dict)
-    classes: set = field(default_factory=set)
 
 
 class CountFeatures(_Windowed):
@@ -401,9 +442,9 @@ class CountFeatures(_Windowed):
         book: AddressBook,
         *,
         t_end: float | None = None,
-        labeled: bool = True,
+        labels: LabelColumns | None = None,
     ) -> None:
-        super().__init__(t0, window_s, t_end, labeled)
+        super().__init__(t0, window_s, t_end, labels)
         self.book = book
         self._cells: dict[tuple[str, int, str], _Node] = {}
 
@@ -428,7 +469,7 @@ class CountFeatures(_Windowed):
             ColumnDoc("rst_in", "int", "TCP RST the node received"),
             ColumnDoc("unreach_in", "int", "ICMP destination-unreachable the node received"),
         ]
-        return cols + (LABEL_COLUMNS if self.labeled else [])
+        return cols + self.label_docs()
 
     def _cell(self, point: str, i: int, node: str) -> _Node:
         c = self._cells.get((point, i, node))
@@ -436,7 +477,7 @@ class CountFeatures(_Windowed):
             c = self._cells[(point, i, node)] = _Node()
         return c
 
-    def consume(self, point: str, h: Hdr, label: str | None, class_name: str | None) -> None:
+    def consume(self, point: str, h: Hdr, label: str | None) -> None:
         if not h.ip:
             return
         i = self.index(h.ts)
@@ -469,11 +510,7 @@ class CountFeatures(_Windowed):
                     c.rst_in += bool(h.flags & RST)
                 if h.icmp_type in ((3,) if h.proto == ICMP else (1,) if h.proto == ICMP6 else ()):
                     c.unreach_in += 1
-            if self.labeled:
-                lab = label or UNLABELED
-                c.by_label[lab] = c.by_label.get(lab, 0) + 1
-                if lab in (ATTACK, BENIGN) and class_name:
-                    c.classes.add(class_name)
+            self.count_label(c.by_label, label)
 
     def rows(self) -> Iterator[dict[str, Any]]:
         for point, i, node in sorted(self._cells):
@@ -498,12 +535,18 @@ class CountFeatures(_Windowed):
                 "rst_out": c.rst_out,
                 "rst_in": c.rst_in,
                 "unreach_in": c.unreach_in,
-                **self.label_cols(c.by_label, c.classes),
+                **self.label_cols(c.by_label),
             }
 
 
-def label_counts(labels: Iterable[str]) -> dict[str, int]:
-    out = dict.fromkeys(LABELS, 0)
+def label_counts(labels: Iterable[str], order: list[str], default: str) -> dict[str, int]:
+    """How many rows per label, in priority order (the default last)."""
+    seen: dict[str, int] = {}
     for lab in labels:
-        out[lab] = out.get(lab, 0) + 1
-    return out
+        seen[lab] = seen.get(lab, 0) + 1
+    names = [
+        *(x for x in order if x != default),
+        default,
+        *sorted(set(seen) - set(order) - {default}),
+    ]
+    return {name: seen.get(name, 0) for name in names}

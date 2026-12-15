@@ -1,126 +1,118 @@
 import { describe, expect, it } from 'vitest';
-import type { DatasetBlock, DatasetRecipe } from '@/types/topology';
 import {
-  blockNear, blockProblem, defaultRecipe, estimateTimeline, infrastructureRules, newBlock, parsePorts, recipeProblems, stagesOf,
-  toRecordingRequest, type RecipeContext,
+  complete, defaultRecipe, ensureLabel, estimate, formatDuration, infrastructureRules, labelColor, labelOrder, labelUses,
+  newBackground, newStep, planBlocks, recipeProblems, renameLabel, sshHosts, sshNodes, stepsFromPhase,
+  type Recipe, type RecipeContext, type RecipeNode,
 } from '../model';
 
-const ctx: RecipeContext = {
-  nodes: new Map([
-    ['attacker', { id: 'attacker', name: 'attacker', ip: '10.0.5.10' }],
-    ['historian', { id: 'historian', name: 'historian', ip: '10.0.5.20' }],
-    ['plc', { id: 'plc', name: 'plc', ip: '10.0.3.50' }],
-    ['hmi', { id: 'hmi', name: 'hmi', ip: '10.0.3.30' }],
-  ]),
-  connections: new Set(['c1']),
-};
+const nodes = new Map<string, RecipeNode>([
+  ['hmi', { id: 'hmi', name: 'HMI', ip: '10.0.3.30/24' }],
+  ['plc', { id: 'plc', name: 'PLC', ip: '10.0.3.50' }],
+  ['kali', { id: 'kali', name: 'kali', ip: '10.0.9.5' }],
+  ['hist', { id: 'hist', name: 'historian', ip: '10.0.4.10' }],
+]);
+const ctx: RecipeContext = { nodes, connections: new Set(['c1']) };
 
-function block(kind: DatasetBlock['kind'], patch: Partial<DatasetBlock> = {}): DatasetBlock {
-  return { ...newBlock(kind), ...patch, timing: { ...newBlock(kind).timing, ...(patch.timing ?? {}) } };
-}
-
-/** Scenario B, as a researcher would write it. */
-function scenarioB(): DatasetRecipe {
-  const r = defaultRecipe('Scenario B');
-  r.points = [{ id: 'pt1', target: { kind: 'link', connection_id: 'c1' }, filter: 'not port 22', headersOnly: true }];
-  r.blocks = [
-    block('loop', { id: 'poll', name: 'HMI polling', containerId: 'hmi', command: 'poll plc', everyS: 2, label: 'benign', className: 'scada-poll', timing: { start: 'after', run: 'until_end' } }),
-    block('wait', { id: 'base', name: 'Baseline', timing: { start: 'with', run: 'for', seconds: 60 } }),
-    block('command', { id: 'scan', name: 'Scan', containerId: 'attacker', command: 'nmap -sn 10.0.5.0/24', label: 'attack', className: 'recon', timing: { start: 'after', run: 'done' } }),
-    block('command', {
-      id: 'write', name: 'Open breaker', containerId: 'attacker', command: "ssh root@10.0.5.20 'c104 open'", label: 'attack', className: 'control',
-      timing: { start: 'after', run: 'done', offsetS: 5 },
-      attribution: { flows: [{ id: 'd1', from: 'historian', to: 'plc', protocol: 'tcp', port: 2404 }], ports: '' },
-    }),
-    block('traffic', { id: 'bulk', name: 'Bulk', flows: [{ id: 'f1', client: 'hmi', server: 'historian', protocol: 'udp', bitrate: '1M' }], label: 'benign', className: 'bulk', timing: { start: 'with', run: 'for', seconds: 30 } }),
-  ];
-  r.labeling.rules = infrastructureRules();
+function ready(): Recipe {
+  const r = defaultRecipe('B');
+  r.capture.push({ id: 'p1', target: { kind: 'link', connection_id: 'c1' }, filter: '', headers_only: false });
+  r.background.push({ ...newBackground('repeat', 'hmi'), command: 'poll 10.0.3.50', label: 'scada-poll' });
+  r.steps.push({ ...newStep('wait'), seconds: 20 });
+  r.steps.push({ ...newStep('command', 'kali'), command: 'nmap -sn 10.0.3.0/24', label: 'recon' });
   return r;
 }
 
-describe('dataset recipe model', () => {
-  it('groups blocks into stages', () => {
-    expect(stagesOf(scenarioB().blocks).map((s) => s.map((b) => b.id))).toEqual([['poll', 'base'], ['scan'], ['write', 'bulk']]);
+describe('a recipe', () => {
+  it('is complete and records once it says where, what and how long', () => {
+    expect(recipeProblems(ready(), ctx)).toEqual([]);
+    const empty = defaultRecipe('A');
+    expect(recipeProblems(empty, ctx).map((p) => p.where)).toEqual(['capture', 'options']);
+    empty.options.duration_s = 60;
+    expect(recipeProblems(empty, ctx).map((p) => p.where)).toEqual(['capture']);
   });
 
-  it('estimates the timeline the way the backend plays it', () => {
-    const { bars, total, stages } = estimateTimeline(scenarioB());
-    const at = Object.fromEntries(bars.map((b) => [b.id, b]));
-    expect(stages).toBe(3);
-    // Polling never holds the next stage; the 60 s baseline does.
-    expect(at.base).toMatchObject({ start: 0, end: 60 });
-    expect(at.scan).toMatchObject({ start: 60, end: 65, estimated: true });
-    // "+5 s" counts from its stage's start; the traffic runs with it.
-    expect(at.write).toMatchObject({ start: 70, end: 75 });
-    expect(at.bulk).toMatchObject({ start: 65, end: 95 });
-    expect(total).toBe(95);
-    expect(at.poll).toMatchObject({ start: 0, end: 95, open: true });
-    // A fixed duration cuts everything at it.
-    const cut = estimateTimeline({ ...scenarioB(), durationS: 80 });
-    expect(cut.total).toBe(80);
-    expect(cut.bars.find((b) => b.id === 'bulk')!.end).toBe(80);
-  });
-
-  it('says what keeps a recipe from recording', () => {
-    expect(recipeProblems(scenarioB(), ctx)).toEqual([]);
-    const r = scenarioB();
-    r.points = [];
-    r.blocks[2].containerId = 'ghost';
-    r.blocks[3].className = '';
-    r.blocks[4].flows![0].bitrate = 'fast';
-    const texts = recipeProblems(r, ctx).map((p) => p.text);
-    expect(texts).toEqual([
-      'Add a capture point',
-      'Scan: Its node is gone from the topology',
-      'Open breaker: Give the label a class (e.g. recon, scada-poll)',
-      'Bulk: Flow 1: a rate like 1M, 500K or 1G',
+  it('names what is unfinished, item by item', () => {
+    const r = ready();
+    r.steps[1].node = 'gone';
+    r.background.push(newBackground('traffic'));
+    r.rules.push({ ...infrastructureRules()[0], label: '' });
+    r.options.formats = [];
+    expect(recipeProblems(r, ctx).map((p) => p.text)).toEqual([
+      'Background 2: No flows',
+      'Step 2: Device not in the topology',
+      'Rule without a label',
+      'No output format',
     ]);
-    const onlyLoops = defaultRecipe('x');
-    onlyLoops.points = scenarioB().points;
-    onlyLoops.blocks = [scenarioB().blocks[0]];
-    expect(recipeProblems(onlyLoops, ctx).map((p) => p.where)).toEqual(['recording']);
-    expect(recipeProblems({ ...onlyLoops, durationS: 120 }, ctx)).toEqual([]);
   });
 
-  it('checks a block on its own', () => {
-    expect(blockProblem(block('loop', { containerId: 'hmi', command: 'x', timing: { start: 'after', run: 'done' } }), ctx)).toMatch(/can't run until done/);
-    expect(blockProblem(block('steps'), ctx)).toBe('Add a step, or load a scenario phase');
-    expect(blockProblem(block('traffic', { flows: [{ id: 'f', client: 'hmi', server: 'hmi', protocol: 'tcp' }] }), ctx)).toBe('Flow 1 sends to itself');
-    expect(blockProblem(block('command', { containerId: 'plc', command: 'id', attribution: { ports: 'tcp/99999' } }), ctx)).toMatch(/Ports like/);
+  it('fills what a stored recipe lacks, keeping what it has', () => {
+    const r = complete({ id: 'x', name: 'X', steps: [{ id: '', kind: 'wait', seconds: 5 } as never], options: { window_s: 2 } as never });
+    expect(r.steps[0]).toMatchObject({ kind: 'wait', seconds: 5, label: '', also_from: [] });
+    expect(r.steps[0].id).not.toBe('');
+    expect(r.options).toMatchObject({ window_s: 2, warmup_s: 3, formats: ['csv', 'parquet'] });
+    expect(r).toMatchObject({ id: 'x', default_label: 'unlabeled', labeled: true, capture: [], rules: [] });
+  });
+});
+
+describe('labels', () => {
+  it('are the listed ones first, then those items use, in order', () => {
+    const r = ready();
+    r.labels.push({ name: 'exfil', color: '' });
+    expect(labelOrder(r)).toEqual(['exfil', 'scada-poll', 'recon']);
+    ensureLabel(r, 'recon');
+    ensureLabel(r, 'unlabeled'); // the default label is never listed
+    expect(r.labels.map((l) => l.name)).toEqual(['exfil', 'recon']);
   });
 
-  it('parses ports', () => {
-    expect(parsePorts('tcp/2404, 502 udp/53')).toEqual([
-      { protocol: 'tcp', port: 2404 },
-      { protocol: 'any', port: 502 },
-      { protocol: 'udp', port: 53 },
+  it('are renamed everywhere and counted', () => {
+    const r = ready();
+    r.rules.push(...infrastructureRules());
+    expect(labelUses(r, 'infrastructure')).toBe(3);
+    renameLabel(r, 'recon', 'scan');
+    expect(r.steps[1].label).toBe('scan');
+    expect(labelUses(r, 'recon')).toBe(0);
+  });
+
+  it('take a chart colour by their place; the default label is muted', () => {
+    const order = ['a', 'b'];
+    expect(labelColor(order, 'b')).toBe('var(--chart-2)');
+    expect(labelColor(order, 'unlabeled', 'unlabeled')).toBe('var(--fg-subtle)');
+    expect(labelColor([...'abcdefg'], 'g')).toBe('var(--chart-1)');
+  });
+});
+
+describe('ssh', () => {
+  it('finds the hosts a command reaches, skipping option values', () => {
+    expect(sshHosts("sshpass -p x ssh -o StrictHostKeyChecking=no -p 22 root@10.0.4.10 'c104 send'")).toEqual(['10.0.4.10']);
+    expect(sshHosts('ssh historian uptime && /usr/bin/ssh -i k user@plc:22 ls')).toEqual(['historian', 'plc']);
+    expect(sshHosts('echo ssh')).toEqual([]);
+  });
+
+  it('resolves them to devices by address or name', () => {
+    expect(sshNodes('ssh root@10.0.3.30 ls; ssh Historian ls', nodes).map((n) => n.id)).toEqual(['hmi', 'hist']);
+  });
+});
+
+describe('duration', () => {
+  it('lays steps end to end; unfinished commands are a guess', () => {
+    const { segments, total } = estimate(ready());
+    expect(segments.map((s) => [s.start, s.end, s.estimated])).toEqual([[0, 20, false], [20, 25, true]]);
+    expect(total).toBe(25);
+    expect(formatDuration(125)).toBe('2m 5s');
+  });
+
+  it('plans a recording\'s blocks by stage: until-the-end blocks never hold the next back', () => {
+    const { bars, total } = planBlocks([
+      { id: 'bg', name: 'poll', kind: 'loop', timing: { start: 'after', run: 'until_end' } },
+      { id: 'w', name: 'wait', kind: 'wait', timing: { start: 'after', run: 'for', seconds: 20 } },
+      { id: 's', name: 'scan', kind: 'command', label: 'recon', timing: { start: 'after', run: 'done' } },
     ]);
-    expect(parsePorts('')).toEqual([]);
-    expect(parsePorts('http')).toBeNull();
+    expect(bars.map((b) => [b.id, b.start, b.end, b.open])).toEqual([['bg', 0, 25, true], ['w', 0, 20, false], ['s', 20, 25, false]]);
+    expect(total).toBe(25);
   });
+});
 
-  it('places a new block on the node above it', () => {
-    const b = blockNear('command', scenarioB(), 3);
-    expect(b).toMatchObject({ kind: 'command', containerId: 'attacker', label: 'none' });
-    expect(blockNear('loop', scenarioB(), 0).containerId).toBe('');
-  });
-
-  it('maps the recipe to the recording request', () => {
-    const req = toRecordingRequest(scenarioB());
-    expect(req.points).toEqual([{ id: 'p1', target: { kind: 'link', connection_id: 'c1' }, filter: 'not port 22', snaplen: 128 }]);
-    // Ids read as names in the dataset's label columns.
-    expect(req.blocks!.map((b) => b.id)).toEqual(['b1-hmi-polling', 'b2-baseline', 'b3-scan', 'b4-open-breaker', 'b5-bulk']);
-    expect(req.labeling!.rules!.map((r) => r.id)).toEqual(['r1-infrastructure', 'r2-infrastructure', 'r3-infrastructure']);
-    const [poll, base, scan, write, bulk] = req.blocks!;
-    expect(poll).toMatchObject({ kind: 'loop', node: 'hmi', command: 'poll plc', every_s: 2, label: 'benign', class_name: 'scada-poll', timing: { start: 'after', run: 'until_end', seconds: null } });
-    expect(base).toMatchObject({ kind: 'wait', label: 'none', class_name: '', timing: { start: 'with', run: 'for', seconds: 60 } });
-    expect(scan.attribution).toEqual({ origins: null, scope: 'initiated', targets: [], ports: [], flows: [] });
-    expect(write.timing).toEqual({ start: 'after', offset_s: 5, run: 'done', seconds: null });
-    expect(write.attribution!.flows).toEqual([{ from_node: 'historian', to_node: 'plc', protocol: 'tcp', port: 2404 }]);
-    expect(bulk.flows).toEqual([{ generator: 'iperf3', id: 'f1', client: 'hmi', server: 'historian', protocol: 'udp', bitrate: '1M', parallel: 1, direction: 'forward', omit_s: 0 }]);
-    expect(req.labeling!.rules!.map((r) => r.protocol)).toEqual(['ospf', 'igmp', 'icmp6']);
-    expect(req.labeling!.rules![0]).toMatchObject({ label: 'benign', class_name: 'infrastructure', from_nodes: null, to_nodes: null });
-    expect(req.outputs).toMatchObject({ flows: true, windows: true, counts: true, window_s: 1, formats: ['csv', 'parquet'] });
-    expect(req).toMatchObject({ name: 'Scenario B', warmup_s: 3, tail_s: 3, duration_s: null, auto_build: true });
-  });
+it('turns a scenario phase into steps, quoting arguments', () => {
+  const steps = stepsFromPhase({ executions: [{ containerId: 'kali', script: 'nmap', args: ['-sS', 'a b'] }] });
+  expect(steps[0]).toMatchObject({ kind: 'command', node: 'kali', command: "nmap -sS 'a b'" });
 });

@@ -37,6 +37,7 @@ from domain.datasets.features import (
     CountFeatures,
     FeatureSet,
     FlowLabels,
+    LabelColumns,
     WindowFeatures,
     flow_key,
     label_counts,
@@ -168,7 +169,7 @@ def _flows(
                 t_start_s=round(first - t0, 6),
                 t_end_s=round(last - t0, 6),
             )
-            label, cls = None, None
+            label = None
             if labeler is not None:
                 res = labeler.label(
                     FlowView(
@@ -181,13 +182,13 @@ def _flows(
                         last,
                     )
                 )
-                label, cls = res.label, res.class_name
+                label = res.label
                 row.update(
                     label=res.label,
-                    label_class=res.class_name,
                     label_tier=res.tier,
                     label_blocks=";".join(res.blocks),
                     label_rule=res.rule or "",
+                    labels_matched=";".join(res.matched),
                 )
             labels.add(
                 flow_key(
@@ -199,8 +200,7 @@ def _flows(
                 ),
                 first,
                 last,
-                label or "unlabeled",
-                cls or "",
+                label or "",
             )
             table.add(row)
             count += 1
@@ -221,12 +221,12 @@ def _features(
         emit("stage", stage="features", point=cap["id"], i=i + 1, n=len(caps))
         labels = flow_labels.get(cap["id"])
         for h in read_pcap(Path(spec["recording_dir"]) / cap["file"]):
-            lab: tuple[str, str] | None = None
+            lab: str | None = None
             if labeled and labels is not None and h.ip:
                 lab = labels.lookup(flow_key(h.proto, h.src, h.sport, h.dst, h.dport), h.ts)
-                lab = lab or ("unlabeled", "")
+                lab = lab or None  # the default label
             for fs in sets:
-                fs.consume(cap["id"], h, *(lab or (None, None)))
+                fs.consume(cap["id"], h, lab if h.ip else None)
             seen += 1
             if seen % PROGRESS_EVERY_PACKETS == 0:
                 emit("progress", stage="features", packets=seen)
@@ -241,6 +241,8 @@ def build(spec: dict[str, Any]) -> dict[str, Any]:
     outputs = spec["outputs"]
     labeling = spec["labeling"]
     labeled = bool(labeling.get("enabled"))
+    order = list(labeling.get("labels") or [])
+    default = str(labeling.get("default_label") or "unlabeled")
     book = AddressBook(spec["addresses"])
     events = [
         json.loads(line)
@@ -251,10 +253,11 @@ def build(spec: dict[str, Any]) -> dict[str, Any]:
     labeler = None
     if labeled:
         labeler = Labeler(
-            specs=specs_from_blocks(recipe["blocks"]),
+            specs=specs_from_blocks(recipe["blocks"], order),
             ledger=ledger,
             book=book,
-            rules=rules_from(labeling.get("rules") or []),
+            rules=rules_from(labeling.get("rules") or [], order),
+            default_label=default,
             guard_pre_s=float(labeling.get("guard_pre_s", 0.5)),
             guard_post_s=float(labeling.get("guard_post_s", 2.0)),
         )
@@ -262,7 +265,6 @@ def build(spec: dict[str, Any]) -> dict[str, Any]:
     files: list[dict[str, Any]] = []
     tables_doc: dict[str, list[ColumnDoc]] = {}
     counts: dict[str, dict[str, int]] = {}
-    classes: dict[str, dict[str, int]] = {}
     tiers: dict[str, int] = {}
 
     # Flows also label packets, so they run whenever labels or flows are wanted.
@@ -274,18 +276,16 @@ def build(spec: dict[str, Any]) -> dict[str, Any]:
         files += flow_table.write(out, outputs["formats"])
         tables_doc["flows"] = flow_table.columns
         if labeled:
-            counts["flows"] = label_counts(r["label"] for r in flow_table.rows)
-            classes["flows"] = dict(
-                Counter(r["label_class"] for r in flow_table.rows if r["label_class"])
-            )
+            counts["flows"] = label_counts((r["label"] for r in flow_table.rows), order, default)
             tiers = dict(Counter(r["label_tier"] for r in flow_table.rows))
 
     sets: list[FeatureSet] = []
+    columns = LabelColumns(order, default) if labeled else None
     t0, t_end, w = spec["t0"], spec["t_end"], float(outputs["window_s"])
     if outputs["windows"]:
-        sets.append(WindowFeatures(t0, w, t_end=t_end, labeled=labeled))
+        sets.append(WindowFeatures(t0, w, t_end=t_end, labels=columns))
     if outputs["counts"]:
-        sets.append(CountFeatures(t0, w, book, t_end=t_end, labeled=labeled))
+        sets.append(CountFeatures(t0, w, book, t_end=t_end, labels=columns))
     packets = _features(spec, sets, flow_labels, labeled) if sets else 0
     descriptions = {
         "windows": f"Window features: per capture point and {w:g} s window",
@@ -298,17 +298,17 @@ def build(spec: dict[str, Any]) -> dict[str, Any]:
         files += table.write(out, outputs["formats"])
         tables_doc[fs.name] = table.columns
         if labeled:
-            counts[fs.name] = label_counts(r["label"] for r in table.rows)
+            counts[fs.name] = label_counts((r["label"] for r in table.rows), order, default)
 
     if labeled:
         (out / "labels.json").write_text(
-            json.dumps({"counts": counts, "classes": classes, "tiers": tiers}, indent=2)
+            json.dumps({"labels": [*order, default], "counts": counts, "tiers": tiers}, indent=2)
         )
         files.append(
             {
                 "name": "labels.json",
                 "rows": None,
-                "description": "Label counts per table, per class, per tier",
+                "description": "The labels (priority order), rows per label and table, how flows were labelled",
             }
         )
     caveats = list(spec.get("caveats") or [])
@@ -353,7 +353,7 @@ def build(spec: dict[str, Any]) -> dict[str, Any]:
         "labeled": labeled,
         "files": files,
         "counts": counts,
-        "classes": classes,
+        "labels": [*order, default] if labeled else [],
         "tiers": tiers,
         "rows": {f["name"].rsplit(".", 1)[0]: f["rows"] for f in files if f["rows"] is not None},
         "packets": packets,

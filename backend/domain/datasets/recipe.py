@@ -1,35 +1,35 @@
-"""A recording request, checked and normalized (pure).
+"""A dataset recipe, checked and expanded for the recording (pure).
 
-The API checks the request's shape (``api/schemas.py``); this checks what it
-means against the deployed lab and writes it in the form the recording and
-the build use (saved as the recording's ``recipe.json``):
+The editor (and the agent) write a simple recipe (``api.schemas.DatasetRecipe``):
+capture points, what runs the whole time (``background``), the ``steps`` in
+order, an ordered list of ``labels`` (higher wins), a ``default_label`` for
+what nothing explains, ``rules`` for traffic no step starts, and ``options``.
 
-- every node a block, step, attribution or rule names exists, and the ones
-  commands run on are deployed;
-- each block's run mode suits its kind, and the timeline ends
-  (``domain.datasets.schedule``);
-- commands are final shell lines (a loop's repetition, a step's arguments).
+``expand`` checks it against the deployed lab and writes it in the form the
+recording and the build use (saved as the recording's ``recipe.json``):
+blocks with timing (``domain.datasets.schedule``), labeling and outputs.
 
-Traffic blocks are planned by the service (``traffic.plan_flows``), which
+- Background items run from the start until the recording ends: ``repeat``
+  (a loop), ``run`` (a command kept running), ``traffic`` (iperf3).
+- Steps run one after another once the background has started: a command
+  until it finishes (or at most ``seconds``), a ``wait`` of ``seconds``.
+- A step's traffic is what its node starts while it runs, what a host it
+  reaches over ssh starts (``ssh_targets``), and what ``also_from`` starts.
+
+Traffic items are planned by the service (``traffic.plan_flows``), which
 fills their ``planned_flows`` and ``nodes``.
 """
 
 from __future__ import annotations
 
+import re
 import shlex
+from collections.abc import Callable
 from typing import Any
 
 from domain.datasets.schedule import BlockTiming, TimelineError, validate
 
-KINDS = ("command", "loop", "steps", "traffic", "wait")
-RUNS_FOR_KIND: dict[str, tuple[str, ...]] = {
-    "command": ("done", "for", "until_end"),
-    "loop": ("for", "until_end"),
-    "steps": ("done", "for"),
-    "traffic": ("for", "until_end"),
-    "wait": ("for",),
-}
-LABELS = ("attack", "benign", "none")
+DEFAULT_LABEL = "unlabeled"
 
 
 class RecipeError(ValueError):
@@ -37,15 +37,6 @@ class RecipeError(ValueError):
         super().__init__(message)
         self.code = code
         self.extra = extra
-
-
-def command_line(script: str, args: list[Any] | None = None) -> str:
-    """A step's command line: its script, then its arguments shell-quoted
-    (as the scenario runner builds them)."""
-    line = (script or "").strip()
-    if args:
-        line = (line + " " + " ".join(shlex.quote(str(a)) for a in args)).strip()
-    return line
 
 
 def _seconds(x: float) -> str:
@@ -58,6 +49,341 @@ def loop_command(command: str, every_s: float) -> str:
     return f"while :; do ( {command} ); sleep {_seconds(every_s)}; done"
 
 
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+# ── ssh: a step that drives another host ────────────────────────────────
+
+_SSH_VALUE_OPTS = set("bcDEeFIiJLlmOoPpQRSWw")
+
+
+def ssh_hosts(command: str) -> list[str]:
+    """Hosts a command line reaches with ``ssh`` (directly, or through
+    ``sshpass``, ``timeout``…): ``ssh -p 22 root@10.0.5.20 'cmd'`` → 10.0.5.20."""
+    try:
+        words = shlex.split(command, posix=True)
+    except ValueError:
+        words = command.split()
+    hosts: list[str] = []
+    i = 0
+    while i < len(words):
+        word = words[i].rsplit("/", 1)[-1]
+        if word == "ssh":
+            j = i + 1
+            while j < len(words) and words[j].startswith("-"):
+                opt = words[j]
+                # "-p 22" takes a value; "-p22" or "-oFoo=bar" carry it.
+                if len(opt) == 2 and opt[1] in _SSH_VALUE_OPTS:
+                    j += 1
+                j += 1
+            if j < len(words):
+                target = words[j].split("@", 1)[-1]
+                if target.startswith("ssh://"):
+                    target = target[6:]
+                hosts.append(target.split(":", 1)[0])
+            i = j
+        i += 1
+    return list(dict.fromkeys(h for h in hosts if h))
+
+
+def ssh_targets(command: str, resolve: Callable[[str], str | None]) -> list[str]:
+    """The nodes a command reaches over ssh (hosts ``resolve`` knows)."""
+    return list(dict.fromkeys(n for h in ssh_hosts(command) if (n := resolve(h))))
+
+
+# ── expanding a recipe ──────────────────────────────────────────────────
+
+
+def _labels(raw: dict[str, Any]) -> list[str]:
+    """The label list (names, priority order), deduplicated; labels used by
+    items or rules but not listed join at the end."""
+    names = [str(x.get("name") or "").strip() for x in raw.get("labels") or []]
+    used = [str(x.get("label") or "").strip() for x in (raw.get("background") or [])]
+    used += [str(x.get("label") or "").strip() for x in (raw.get("steps") or [])]
+    used += [str(x.get("label") or "").strip() for x in (raw.get("rules") or [])]
+    return list(dict.fromkeys(n for n in names + used if n))
+
+
+def _rules(raw: list[dict[str, Any]], need: Callable[[Any, str], str]) -> list[dict[str, Any]]:
+    out = []
+    for i, r in enumerate(raw):
+        label = str(r.get("label") or "").strip()
+        if not label:
+            raise RecipeError(f"Rule {i + 1} has no label", "bad_label")
+        what = f"Rule {i + 1}"
+        out.append(
+            {
+                "id": str(r.get("id") or "").strip() or f"r{i + 1}-{slug(label)}"[:40],
+                "label": label,
+                "from_nodes": [need(n, what) for n in r["from_nodes"]]
+                if r.get("from_nodes")
+                else None,
+                "to_nodes": [need(n, what) for n in r["to_nodes"]] if r.get("to_nodes") else None,
+                "protocol": r.get("protocol") or "any",
+                "port": r.get("port"),
+                "either_direction": True,
+            }
+        )
+    return out
+
+
+def labeling_of(
+    raw: dict[str, Any], *, known: set[str], labels: list[str] | None = None
+) -> dict[str, Any]:
+    """The labeling a build uses: label order, default label, rules, margins."""
+
+    def need(node: Any, what: str) -> str:
+        node = str(node or "")
+        if node not in known:
+            raise RecipeError(
+                f"{what} names no node {node!r} of this topology", "unknown_node", node=node
+            )
+        return node
+
+    order = labels if labels is not None else _labels(raw)
+    rules = _rules(list(raw.get("rules") or []), need)
+    for r in rules:
+        if r["label"] not in order:
+            order.append(r["label"])
+    return {
+        "enabled": bool(raw.get("labeled", True)),
+        "labels": order,
+        "default_label": str(raw.get("default_label") or DEFAULT_LABEL).strip() or DEFAULT_LABEL,
+        "rules": rules,
+        "guard_pre_s": 0.5,
+        "guard_post_s": 2.0,
+    }
+
+
+def outputs_of(options: dict[str, Any]) -> dict[str, Any]:
+    formats = [f for f in (options.get("formats") or ["csv", "parquet"]) if f in ("csv", "parquet")]
+    return {
+        "flows": bool(options.get("flows", True)),
+        "windows": bool(options.get("windows", True)),
+        "counts": bool(options.get("counts", True)),
+        "window_s": float(options.get("window_s") or 1.0),
+        "formats": formats or ["csv"],
+        "flow_options": {
+            "statistical": True,
+            "splt": int(options.get("splt") or 0),
+            "idle_timeout_s": int(options.get("idle_timeout_s") or 120),
+            "active_timeout_s": 1800,
+        },
+    }
+
+
+def _short(command: str, n: int = 48) -> str:
+    line = " ".join(command.split())
+    return line if len(line) <= n else line[: n - 1] + "…"
+
+
+def expand(
+    raw: dict[str, Any],
+    *,
+    known: set[str],
+    deployed: set[str],
+    max_blocks: int,
+    names: dict[str, str] | None = None,
+    resolve: Callable[[str], str | None] = lambda _h: None,
+) -> dict[str, Any]:
+    """Check a recipe and expand it into blocks the recording plays.
+    ``names``: node id → name (block names); ``resolve``: host (IP or name) →
+    node id (a step's ssh targets)."""
+    names = names or {}
+    background = list(raw.get("background") or [])
+    steps = list(raw.get("steps") or [])
+    if len(background) + len(steps) > max_blocks:
+        raise RecipeError(
+            f"The recipe has {len(background) + len(steps)} activities; the limit is {max_blocks}",
+            "too_many_blocks",
+            limit=max_blocks,
+        )
+
+    def need(node: Any, what: str, *, run: bool = False) -> str:
+        node = str(node or "")
+        if not node:
+            raise RecipeError(f"{what}: pick a device", "unknown_node", node=node)
+        if node not in known:
+            raise RecipeError(
+                f"{what} names no device {node!r} of this topology", "unknown_node", node=node
+            )
+        if run and node not in deployed:
+            raise RecipeError(
+                f"{what} runs on {node!r}, which is not deployed", "node_not_deployed", node=node
+            )
+        return node
+
+    def name_of(node: str) -> str:
+        return names.get(node, node)
+
+    blocks: list[dict[str, Any]] = []
+
+    def block(**fields: Any) -> dict[str, Any]:
+        att = fields.pop("attribution", {})
+        out = {
+            "attribution": {
+                "origins": None,
+                "scope": "initiated",
+                "targets": [],
+                "ports": [],
+                "flows": [],
+                "via": [],
+                "also": [],
+                **att,
+            },
+            "nodes": [],
+            **fields,
+        }
+        blocks.append(out)
+        return out
+
+    for i, item in enumerate(background):
+        kind = item.get("kind")
+        label = str(item.get("label") or "").strip()
+        bid = f"bg{i + 1}" + (f"-{slug(label)}" if label else "")
+        timing = {
+            "start": "with" if i else "after",
+            "offset_s": 0.0,
+            "run": "until_end",
+            "seconds": None,
+        }
+        what = f"Background {i + 1}"
+        if kind == "traffic":
+            if not item.get("flows"):
+                raise RecipeError(f"{what} has no flows", "empty_traffic", item=item.get("id"))
+            ends = " · ".join(
+                f"{name_of(f.get('client', ''))} → {name_of(f.get('server', ''))}"
+                for f in item["flows"][:3]
+            )
+            block(
+                id=bid[:40],
+                item_id=item.get("id"),
+                section="background",
+                kind="traffic",
+                name=f"Traffic {ends}",
+                timing=timing,
+                label=label,
+                flows=list(item["flows"]),
+                patterns=[],
+            )
+        elif kind in ("repeat", "run"):
+            node = need(item.get("node"), what, run=True)
+            command = str(item.get("command") or "").strip()
+            if not command:
+                raise RecipeError(f"{what} has no command", "empty_command", item=item.get("id"))
+            every = float(item.get("every_s") or 2.0)
+            line = loop_command(command, every) if kind == "repeat" else command
+            prefix = (
+                f"Every {_seconds(every)} s on {name_of(node)}"
+                if kind == "repeat"
+                else (f"On {name_of(node)}")
+            )
+            block(
+                id=bid[:40],
+                item_id=item.get("id"),
+                section="background",
+                kind="loop" if kind == "repeat" else "command",
+                name=f"{prefix}: {_short(command)}",
+                timing=timing,
+                label=label,
+                node=node,
+                command=line,
+                every_s=every,
+                nodes=[node],
+                attribution={"via": ssh_targets(command, resolve)},
+            )
+        else:
+            raise RecipeError(f"{what} has an unknown kind {kind!r}", "bad_kind")
+
+    for i, item in enumerate(steps):
+        kind = item.get("kind")
+        label = str(item.get("label") or "").strip()
+        bid = f"step{i + 1}" + (f"-{slug(label)}" if label else "")
+        seconds = item.get("seconds")
+        what = f"Step {i + 1}"
+        timing = {"start": "after", "offset_s": 0.0, "run": "done", "seconds": None}
+        if kind == "wait":
+            if not (seconds and float(seconds) > 0):
+                raise RecipeError(f"{what}: say how long to wait", "bad_timing")
+            timing.update(run="for", seconds=float(seconds))
+            block(
+                id=bid[:40],
+                item_id=item.get("id"),
+                section="steps",
+                kind="wait",
+                name=f"Wait {_seconds(float(seconds))} s",
+                timing=timing,
+                label=label,
+            )
+        elif kind == "command":
+            node = need(item.get("node"), what, run=True)
+            command = str(item.get("command") or "").strip()
+            if not command:
+                raise RecipeError(f"{what} has no command", "empty_command", item=item.get("id"))
+            if seconds:
+                timing.update(run="for", seconds=float(seconds))
+            also = [need(n, what) for n in item.get("also_from") or []]
+            block(
+                id=bid[:40],
+                item_id=item.get("id"),
+                section="steps",
+                kind="command",
+                name=f"{name_of(node)}: {_short(command)}",
+                timing=timing,
+                label=label,
+                node=node,
+                command=command,
+                nodes=[node],
+                attribution={"via": ssh_targets(command, resolve), "also": also},
+            )
+        else:
+            raise RecipeError(f"{what} has an unknown kind {kind!r}", "bad_kind")
+
+    options = dict(raw.get("options") or {})
+    duration = options.get("duration_s")
+    try:
+        validate(
+            [
+                BlockTiming(
+                    id=b["id"],
+                    start=b["timing"]["start"],
+                    run=b["timing"]["run"],
+                    seconds=b["timing"]["seconds"],
+                )
+                for b in blocks
+            ],
+            duration,
+        )
+    except TimelineError as exc:
+        if exc.code == "no_end":
+            raise RecipeError("Add a step, or set how long to record (Options)", "no_end") from None
+        raise RecipeError(str(exc), exc.code) from None
+
+    order = _labels(raw)
+    return {
+        "recipe_id": str(raw.get("id") or ""),
+        "name": str(raw.get("name") or "").strip() or "Dataset",
+        "notes": str(raw.get("notes") or ""),
+        "warmup_s": float(options.get("warmup_s", 3.0)),
+        "tail_s": float(options.get("tail_s", 3.0)),
+        "duration_s": duration,
+        "points": [
+            {
+                "id": str(c.get("id") or ""),
+                "target": c["target"],
+                "filter": str(c.get("filter") or "").strip(),
+                "snaplen": 128 if c.get("headers_only") else 0,
+            }
+            for c in raw.get("capture") or []
+        ],
+        "blocks": blocks,
+        "labeling": labeling_of(raw, known=known, labels=order),
+        "outputs": outputs_of(options),
+        "source": raw,
+    }
+
+
 def timing_of(block: dict[str, Any]) -> BlockTiming:
     t = block.get("timing") or {}
     return BlockTiming(
@@ -67,198 +393,3 @@ def timing_of(block: dict[str, Any]) -> BlockTiming:
         run=t.get("run") or "done",
         seconds=t.get("seconds"),
     )
-
-
-def normalize(
-    req: dict[str, Any],
-    *,
-    known: set[str],
-    deployed: set[str],
-    max_blocks: int,
-) -> dict[str, Any]:
-    blocks_in = list(req.get("blocks") or [])
-    if len(blocks_in) > max_blocks:
-        raise RecipeError(
-            f"The recipe has {len(blocks_in)} blocks; the limit is {max_blocks}",
-            "too_many_blocks",
-            limit=max_blocks,
-        )
-
-    def need(node: Any, what: str, *, run: bool = False) -> str:
-        node = str(node or "")
-        if not node or node not in known:
-            raise RecipeError(
-                f"{what} names no node {node!r} of this topology", "unknown_node", node=node
-            )
-        if run and node not in deployed:
-            raise RecipeError(
-                f"{what} runs on {node!r}, which is not deployed", "node_not_deployed", node=node
-            )
-        return node
-
-    ids: set[str] = set()
-    blocks: list[dict[str, Any]] = []
-    for raw in blocks_in:
-        bid = str(raw.get("id") or "")
-        if not bid or bid in ids:
-            raise RecipeError(f"Block id {bid!r} is missing or used twice", "duplicate_block")
-        ids.add(bid)
-        kind = raw.get("kind")
-        if kind not in KINDS:
-            raise RecipeError(f"Block {bid!r} has an unknown kind {kind!r}", "bad_kind")
-        name = str(raw.get("name") or "").strip() or bid
-        timing = timing_of(raw)
-        if timing.run not in RUNS_FOR_KIND[kind]:
-            allowed = ", ".join(RUNS_FOR_KIND[kind])
-            raise RecipeError(
-                f"{name}: a {kind} block runs {allowed}, not {timing.run!r}", "bad_run", block=bid
-            )
-        label = raw.get("label") or "none"
-        if label not in LABELS:
-            raise RecipeError(f"{name}: unknown label {label!r}", "bad_label", block=bid)
-        att = dict(raw.get("attribution") or {})
-        what = f"Block {name!r}"
-        out: dict[str, Any] = {
-            "id": bid,
-            "name": name,
-            "kind": kind,
-            "timing": {
-                "start": timing.start,
-                "offset_s": timing.offset_s,
-                "run": timing.run,
-                "seconds": timing.seconds,
-            },
-            "label": label,
-            "class_name": str(raw.get("class_name") or "").strip()[:64] if label != "none" else "",
-            "attribution": {
-                "origins": [need(n, what) for n in att["origins"]]
-                if att.get("origins") is not None
-                else None,
-                "scope": att.get("scope") or "initiated",
-                "targets": [need(n, what) for n in att.get("targets") or []],
-                "ports": [
-                    {"protocol": p.get("protocol") or "any", "port": int(p["port"])}
-                    for p in att.get("ports") or []
-                ],
-                "flows": [
-                    {
-                        "from_node": need(f.get("from_node"), what),
-                        "to_node": need(f.get("to_node"), what),
-                        "protocol": f.get("protocol") or "any",
-                        "port": f.get("port"),
-                    }
-                    for f in att.get("flows") or []
-                ],
-            },
-            "nodes": [],
-        }
-        if kind in ("command", "loop"):
-            node = need(raw.get("node"), what, run=True)
-            command = str(raw.get("command") or "").strip()
-            if not command:
-                raise RecipeError(f"{name} has no command", "empty_command", block=bid)
-            if kind == "loop":
-                every = float(raw.get("every_s") or 1.0)
-                if every < 0.1:
-                    raise RecipeError(f"{name}: a loop pauses at least 0.1 s", "bad_timing")
-                out["every_s"] = every
-                command = loop_command(command, every)
-            out.update(node=node, command=command, nodes=[node])
-        elif kind == "steps":
-            steps = []
-            for i, s in enumerate(raw.get("steps") or []):
-                node = need(s.get("node"), what, run=True)
-                line = command_line(str(s.get("script") or ""), s.get("args"))
-                if not line:
-                    raise RecipeError(
-                        f"{name}: step {i + 1} has no command", "empty_command", block=bid
-                    )
-                steps.append({"index": i, "node": node, "command": line})
-            if not steps:
-                raise RecipeError(f"{name} has no steps", "empty_steps", block=bid)
-            out["steps"] = steps
-            out["phase_name"] = str(raw.get("phase_name") or "")
-            out["nodes"] = list(dict.fromkeys(s["node"] for s in steps))
-        elif kind == "traffic":
-            if not (raw.get("flows") or raw.get("patterns")):
-                raise RecipeError(f"{name} has no flows", "empty_traffic", block=bid)
-            out["flows"] = list(raw.get("flows") or [])
-            out["patterns"] = list(raw.get("patterns") or [])
-        blocks.append(out)
-
-    duration = req.get("duration_s")
-    try:
-        validate([timing_of(b) for b in blocks], duration)
-    except TimelineError as exc:
-        raise RecipeError(str(exc), exc.code) from None
-
-    labeling = normalize_labeling(req.get("labeling") or {}, known=known)
-    outputs = dict(req.get("outputs") or {})
-    return {
-        "recipe_id": str(req.get("recipe_id") or ""),
-        "name": str(req.get("name") or "").strip() or "Dataset",
-        "notes": str(req.get("notes") or ""),
-        "warmup_s": float(req.get("warmup_s") if req.get("warmup_s") is not None else 3.0),
-        "tail_s": float(req.get("tail_s") if req.get("tail_s") is not None else 3.0),
-        "duration_s": duration,
-        "points": list(req.get("points") or []),
-        "blocks": blocks,
-        "labeling": labeling,
-        "outputs": normalize_outputs(outputs),
-    }
-
-
-def normalize_labeling(raw: dict[str, Any], *, known: set[str]) -> dict[str, Any]:
-    """Labeling settings with their rules checked (nodes must exist)."""
-    rules = []
-    for i, r in enumerate(raw.get("rules") or []):
-        if r.get("label") not in ("attack", "benign"):
-            raise RecipeError(f"Rule {i + 1} has no label", "bad_label")
-        for key in ("from_nodes", "to_nodes"):
-            for n in r.get(key) or []:
-                if n not in known:
-                    raise RecipeError(
-                        f"Rule {i + 1} names no node {n!r} of this topology",
-                        "unknown_node",
-                        node=n,
-                    )
-        rules.append(
-            {
-                "id": str(r.get("id") or f"r{i + 1}"),
-                "label": r["label"],
-                "class_name": str(r.get("class_name") or "").strip()[:64],
-                "from_nodes": [str(n) for n in r["from_nodes"]]
-                if r.get("from_nodes") is not None
-                else None,
-                "to_nodes": [str(n) for n in r["to_nodes"]]
-                if r.get("to_nodes") is not None
-                else None,
-                "protocol": r.get("protocol") or "any",
-                "port": r.get("port"),
-                "either_direction": bool(r.get("either_direction", True)),
-            }
-        )
-    return {
-        "enabled": bool(raw.get("enabled", True)),
-        "rules": rules,
-        "guard_pre_s": float(raw.get("guard_pre_s", 0.5)),
-        "guard_post_s": float(raw.get("guard_post_s", 2.0)),
-    }
-
-
-def normalize_outputs(raw: dict[str, Any]) -> dict[str, Any]:
-    flow = dict(raw.get("flow_options") or {})
-    formats = [f for f in (raw.get("formats") or ["csv", "parquet"]) if f in ("csv", "parquet")]
-    return {
-        "flows": bool(raw.get("flows", True)),
-        "windows": bool(raw.get("windows", True)),
-        "counts": bool(raw.get("counts", True)),
-        "window_s": float(raw.get("window_s") or 1.0),
-        "formats": formats or ["csv"],
-        "flow_options": {
-            "statistical": bool(flow.get("statistical", True)),
-            "splt": int(flow.get("splt") or 0),
-            "idle_timeout_s": int(flow.get("idle_timeout_s") or 120),
-            "active_timeout_s": int(flow.get("active_timeout_s") or 1800),
-        },
-    }

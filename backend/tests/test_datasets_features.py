@@ -12,6 +12,7 @@ from domain.datasets.features import (
     APP_NAMES,
     CountFeatures,
     FlowLabels,
+    LabelColumns,
     WindowFeatures,
     flow_key,
     label_counts,
@@ -70,20 +71,19 @@ def test_flow_labels_by_key_and_time():
     fl = FlowLabels()
     key = flow_key(6, "10.0.2.5", 502, "10.0.1.5", 40000)
     assert key == flow_key(6, "10.0.1.5", 40000, "10.0.2.5", 502)
-    fl.add(key, 100.0, 105.0, "attack", "control")
-    fl.add(key, 200.0, 201.0, "benign", "poll")  # the same 5-tuple, reused later
-    assert fl.lookup(key, 100.0) == ("attack", "control")
-    assert fl.lookup(key, 105.001) == ("attack", "control")
+    fl.add(key, 100.0, 105.0, "control")
+    fl.add(key, 200.0, 201.0, "poll")  # the same 5-tuple, reused later
+    assert fl.lookup(key, 100.0) == "control"
+    assert fl.lookup(key, 105.001) == "control"
     assert fl.lookup(key, 150.0) is None
-    assert fl.lookup(key, 200.5) == ("benign", "poll")
+    assert fl.lookup(key, 200.5) == "poll"
     assert fl.lookup(flow_key(6, "1.1.1.1", 1, "2.2.2.2", 2), 100) is None
 
 
 def _feed(fs, packets, labels):
     for ts, frame in packets:
         h = parse(frame, ts, len(frame), LINKTYPE_ETHERNET)
-        lab = labels(h)
-        fs.consume("p1", h, *(lab or (None, None)))
+        fs.consume("p1", h, labels(h))
 
 
 def test_window_features_and_labels():
@@ -93,13 +93,14 @@ def test_window_features_and_labels():
     packets += [
         (t0 + 3.2 + i * 0.01, pg.udp("10.0.1.5", 6000 + i, "10.0.2.5", 53)) for i in range(5)
     ]
-    wf = WindowFeatures(t0, 1.0, t_end=t0 + 5.0)
+    columns = LabelColumns(["iec104-control", "dns lookups"], "normal")
+    wf = WindowFeatures(t0, 1.0, t_end=t0 + 5.0, labels=columns)
 
     def labels(h):
         if h.proto == 6:
-            return ("attack", "control")
+            return "iec104-control"
         if h.proto == 17:
-            return ("benign", "dns")
+            return "dns lookups"
         return None
 
     _feed(wf, packets, labels)
@@ -108,18 +109,22 @@ def test_window_features_and_labels():
     w0, w1, w2, w3 = rows[:4]
     assert (w0["packets"], w0["tcp_packets"], w0["tcp_syn"], w0["tcp_synack"]) == (12, 12, 1, 1)
     assert (w0["tcp_fin"], w0["app_modbus"], w0["new_conns"], w0["uniq_pairs"]) == (2, 12, 1, 2)
-    assert (w0["label"], w0["classes"], w0["pkts_attack"]) == ("attack", "control", 12)
+    assert (w0["label"], w0["labels"], w0["pkts_iec104_control"]) == (
+        "iec104-control",
+        "iec104-control",
+        12,
+    )
     assert w0["len_min"] > 0 and w0["iat_mean_ms"] == pytest.approx(10.0, abs=0.5)
-    assert (w1["packets"], w1["label"]) == (0, "unlabeled")
-    assert (w2["non_ip_packets"], w2["arp_packets"], w2["label"]) == (1, 1, "unlabeled")
+    assert (w1["packets"], w1["label"]) == (0, "normal")
+    assert (w2["non_ip_packets"], w2["arp_packets"], w2["label"]) == (1, 1, "normal")
     assert (w3["udp_packets"], w3["uniq_dst_ports"], w3["new_conns"], w3["app_dns"]) == (5, 1, 5, 5)
-    assert (w3["label"], w3["classes"], w3["pkts_benign"]) == ("benign", "dns", 5)
+    assert (w3["label"], w3["pkts_dns_lookups"], w3["pkts_normal"]) == ("dns lookups", 5, 0)
     assert w3["t_rel_s"] == 3.0 and w3["t_start"] == 1003.0 and w3["pps"] == 5.0
     names = [c.name for c in wf.columns()]
     assert set(rows[0]) == set(names) and len(names) == len(set(names))
     assert {f"app_{n}" for n in APP_NAMES} <= set(names)
 
-    unlabeled = WindowFeatures(t0, 1.0, labeled=False)
+    unlabeled = WindowFeatures(t0, 1.0)
     _feed(unlabeled, packets, labels)
     first = next(unlabeled.rows())
     assert "label" not in first and set(first) == {c.name for c in unlabeled.columns()}
@@ -138,27 +143,30 @@ def test_count_features_per_node():
         (0.5, pg.icmp("10.0.2.5", "10.0.1.5", typ=3)),
         (0.6, pg.udp("9.9.9.9", 1, "10.0.2.5", 2)),
     ]
-    cf = CountFeatures(t0, 1.0, BOOK)
-    _feed(cf, scan, lambda h: ("attack", "recon") if h.src == "10.0.1.5" else None)
+    cf = CountFeatures(t0, 1.0, BOOK, labels=LabelColumns(["recon"], "unlabeled"))
+    _feed(cf, scan, lambda h: "recon" if h.src == "10.0.1.5" else None)
     rows = {r["node"]: r for r in cf.rows()}
     a, b = rows["hA"], rows["hB"]
     assert (a["pkts_out"], a["syn_out"], a["dst_ports_out"], a["targets_out"]) == (10, 10, 10, 10)
     assert (a["conns_out"], a["peers_out"], a["rst_in"], a["unreach_in"]) == (10, 1, 10, 1)
     assert (b["syn_in"], b["conns_in"], b["rst_out"], b["peers_in"]) == (10, 11, 10, 2)
-    assert (a["label"], a["classes"]) == ("attack", "recon")
-    assert b["label"] == "attack" and b["pkts_attack"] == 10 and b["pkts_unlabeled"] == 12
+    assert (a["label"], a["labels"]) == ("recon", "recon;unlabeled")
+    assert b["label"] == "recon" and b["pkts_recon"] == 10 and b["pkts_unlabeled"] == 12
+    assert b["labels"] == "recon;unlabeled"
     assert set(a) == {c.name for c in cf.columns()}
     assert a["node_name"] == "Host A"
 
 
 def test_manifest_and_readme_document_every_column():
     flows = flow_columns(["src_ip", "dst_ip", "bidirectional_packets"], labeled=True)
-    wf = WindowFeatures(0.0, 1.0)
+    wf = WindowFeatures(0.0, 1.0, labels=LabelColumns(["recon", "scada-poll"], "normal"))
     recipe = {
         "name": "Scenario B",
         "notes": "IEC-104 attack with HMI polling",
         "labeling": {
             "enabled": True,
+            "labels": ["recon", "scada-poll"],
+            "default_label": "normal",
             "guard_pre_s": 0.5,
             "guard_post_s": 2.0,
             "rules": [
@@ -168,11 +176,11 @@ def test_manifest_and_readme_document_every_column():
                     "to_nodes": None,
                     "protocol": "tcp",
                     "port": 2404,
-                    "label": "benign",
-                    "class_name": "scada-poll",
+                    "label": "scada-poll",
                 }
             ],
         },
+        "blocks": [{"id": "step1-recon", "name": "Scan | sweep", "label": "recon"}],
     }
     m = manifest(
         recipe=recipe,
@@ -189,8 +197,8 @@ def test_manifest_and_readme_document_every_column():
                     "name": "Scan | sweep",
                     "kind": "command",
                     "nodes": ["attacker"],
-                    "label": "attack",
-                    "class_name": "recon",
+                    "id": "step1-recon",
+                    "label": "recon",
                     "start_s": 20.0,
                     "end_s": 31.5,
                     "status": "ok",
@@ -200,7 +208,9 @@ def test_manifest_and_readme_document_every_column():
         build={"job_id": "b1", "labeled": True},
         topology={"id": "t", "name": "ICS B", "version": 3},
         files=[{"name": "flows.csv", "rows": 1500, "description": "Labelled flows"}],
-        counts={"flows": label_counts(["attack", "benign", "benign"])},
+        counts={
+            "flows": label_counts(["recon", "normal", "normal"], ["recon", "scada-poll"], "normal")
+        },
         versions={"nfstream": "6.6.0", "ae3gis": "abc123"},
         caveats=["A flow seen at two capture points appears twice."],
     )
@@ -210,7 +220,10 @@ def test_manifest_and_readme_document_every_column():
     assert "| `label_tier` |" in text and "| `tcp_syn` |" in text
     assert "Scan \\| sweep" in text  # table cells are escaped
     assert "it ended because every block ran" in text and "`pcaps/`" in text
-    assert "flows: attack 1, benign 2" in text
-    assert "| r1 | hmi | any | tcp | 2404 | benign | scada-poll |" in text
+    assert "flows: recon 1, normal 2" in text
+    assert "| r1 | hmi | any | tcp | 2404 | scada-poll |" in text
+    assert "- **recon**: traffic of Scan \\| sweep" in text
+    assert "- **scada-poll**: 1 rule" in text and "- **normal**: anything no activity" in text
+    assert "| `pkts_scada_poll` | int |" in text
     assert "A flow seen at two capture points appears twice." in text
     assert "nfstream 6.6.0" in text and m["schema"] == "ae3gis-dataset/1"

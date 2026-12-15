@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { AlertTriangle, Check, Circle, CircleDot, Square, X } from 'lucide-react';
 import * as api from '@/api/client';
 import { useAppShallow } from '@/store/selectors';
-import type { DatasetRecipe } from '@/types/topology';
 import { cn } from '@/lib/cn';
 import { startPolling } from '@/features/deployment/statusPolling';
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@/ui';
-import { estimateTimeline, formatDuration, recipeProblems, type RecipeContext } from './model';
+import { estimate, formatDuration, recipeProblems, type Recipe, type RecipeContext } from './model';
+import { OptionsPopover } from './cards/OptionsPopover';
 import { openRecording, startRecording, stopRecording } from './actions';
 
 const DRIVERS = ['traffic', 'scenario', 'background'];
@@ -16,7 +16,7 @@ interface Check { ok: boolean; warn?: boolean; text: string; action?: React.Reac
 
 /** The recipe's foot: what stands between it and a recording, and the Record button
  *  (Stop while one of this topology's recordings runs). */
-export function RecordBar({ recipe, ctx }: { recipe: DatasetRecipe; ctx: RecipeContext }) {
+export function RecordBar({ recipe, ctx, edit }: { recipe: Recipe; ctx: RecipeContext; edit: (change: (r: Recipe) => void) => void }) {
   const { backendId, deployStatus, activity, terminals } = useAppShallow((s) => ({
     backendId: s.backendId,
     deployStatus: s.deployStatus,
@@ -27,28 +27,27 @@ export function RecordBar({ recipe, ctx }: { recipe: DatasetRecipe; ctx: RecipeC
   const recording = activity.find((a) => a.kind === 'dataset_record');
   const drivers = activity.filter((a) => DRIVERS.includes(a.kind));
   const problems = recipeProblems(recipe, ctx);
-  const est = estimateTimeline(recipe);
-  const total = est.total + (recipe.warmupS ?? 3) + (recipe.tailS ?? 3);
+  const total = estimate(recipe).total + recipe.options.warmup_s + recipe.options.tail_s;
 
   const checks: Check[] = [
-    { ok: !!backendId, text: backendId ? 'Saved' : 'Save the topology' },
-    { ok: deployStatus === 'deployed', text: deployStatus === 'deployed' ? 'The lab is deployed' : 'Deploy the topology' },
+    { ok: !!backendId, text: backendId ? 'Topology saved' : 'Topology not saved' },
+    { ok: deployStatus === 'deployed', text: deployStatus === 'deployed' ? 'Lab deployed' : 'Lab not deployed' },
     problems.length
-      ? { ok: false, text: `${problems.length} thing${problems.length === 1 ? '' : 's'} to fix: ${problems[0].text}` }
-      : { ok: true, text: 'The recipe is complete' },
+      ? { ok: false, text: `${problems.length} issue${problems.length === 1 ? '' : 's'}: ${problems[0].text}` }
+      : { ok: true, text: 'Recipe valid' },
     drivers.length
       ? {
           ok: false,
-          text: `${drivers.map((d) => DRIVER_NAMES[d.kind] ?? d.kind).join(', ')} running: the dataset should hold only what the recipe does`,
+          text: `${drivers.map((d) => DRIVER_NAMES[d.kind] ?? d.kind).join(', ')} running`,
           action: (
             <Button size="xs" variant="outline" onClick={() => void Promise.all(drivers.map((d) => api.stopJob(d.job_id))).then(() => backendId && startPolling(backendId))}>
               Stop
             </Button>
           ),
         }
-      : { ok: true, text: 'Nothing else drives the lab' },
+      : { ok: true, text: 'No other runs active' },
   ];
-  if (terminals) checks.push({ ok: true, warn: true, text: `${terminals} terminal${terminals === 1 ? ' is' : 's are'} open: anything typed there is recorded and left unlabeled` });
+  if (terminals) checks.push({ ok: true, warn: true, text: `${terminals} open terminal${terminals === 1 ? '' : 's'} (traffic gets the default label)` });
   const blocking = checks.filter((c) => !c.ok);
   const ready = blocking.length === 0 && !recording;
 
@@ -78,13 +77,13 @@ export function RecordBar({ recipe, ctx }: { recipe: DatasetRecipe; ctx: RecipeC
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs text-fg">{blocking.length ? blocking[0].text : 'Ready to record'}</span>
                   <span className="block truncate text-2xs text-fg-muted">
-                    about {formatDuration(total)} · {recipe.points.length} capture point{recipe.points.length === 1 ? '' : 's'} · {recipe.blocks.length} block{recipe.blocks.length === 1 ? '' : 's'}
+                    ≈ {formatDuration(total)} · {recipe.capture.length} capture point{recipe.capture.length === 1 ? '' : 's'} · {recipe.steps.length} step{recipe.steps.length === 1 ? '' : 's'}
                   </span>
                 </span>
               </button>
             </PopoverTrigger>
             <PopoverContent className="w-80 space-y-1.5 p-3" align="start" side="top">
-              <p className="text-xs font-medium text-fg">Before recording</p>
+              <p className="text-xs font-medium text-fg">Checks</p>
               {checks.map((c, i) => (
                 <div key={i} className="flex items-start gap-2 text-2xs">
                   {c.warn ? <AlertTriangle className="mt-0.5 size-3 shrink-0 text-warning" /> : c.ok ? <Check className="mt-0.5 size-3 shrink-0 text-success" /> : <X className="mt-0.5 size-3 shrink-0 text-danger" />}
@@ -99,6 +98,7 @@ export function RecordBar({ recipe, ctx }: { recipe: DatasetRecipe; ctx: RecipeC
               ) : null}
             </PopoverContent>
           </Popover>
+          <OptionsPopover recipe={recipe} edit={(change) => edit((r) => { change(r.options); })} />
           <Button size="sm" variant="primary" disabled={!ready || busy} loading={busy} onClick={() => void record()}>
             {busy ? null : <Circle className="fill-current" />} Record
           </Button>

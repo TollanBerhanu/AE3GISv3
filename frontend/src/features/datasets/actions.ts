@@ -4,9 +4,9 @@ import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { datasetTabId } from '@/store/slices/dockSlice';
 import { startPolling } from '@/features/deployment/statusPolling';
-import type { DatasetRecipe, TopologyData } from '@/types/topology';
+import type { TopologyData } from '@/types/topology';
 import { toast } from '@/ui';
-import { defaultRecipe, toRecordingRequest } from './model';
+import { complete, defaultRecipe, type Recipe } from './model';
 
 /** Show the Datasets section of the right column (it takes the Tutorials' place). */
 export function openDatasetsPanel(): void {
@@ -30,11 +30,11 @@ export function openRecording(jobId: string, title = 'Dataset recording'): void 
 const KIND_NAMES: Record<string, string> = { traffic: 'a traffic run', scenario: 'a scenario run', background: 'background commands' };
 
 /** Record the recipe on the deployed lab; its live view opens in the dock. */
-export async function startRecording(recipe: DatasetRecipe): Promise<api.DatasetRecording | null> {
+export async function startRecording(recipe: Recipe): Promise<api.DatasetRecording | null> {
   const id = useAppStore.getState().backendId;
   if (!id) return null;
   try {
-    const rec = await api.startRecording(id, toRecordingRequest(recipe));
+    const rec = await api.startRecording(id, { recipe: complete(recipe), recipe_id: '', auto_build: true });
     openRecording(rec.id, rec.name);
     startPolling(id);
     return rec;
@@ -42,16 +42,16 @@ export async function startRecording(recipe: DatasetRecipe): Promise<api.Dataset
     if (err instanceof api.ApiError && err.code === 'lab_busy') {
       const jobs = (err.data.jobs as { job_id: string; kind: string; label: string }[] | undefined) ?? [];
       const what = jobs.map((j) => (j.label ? `${KIND_NAMES[j.kind] ?? j.kind} (${j.label})` : KIND_NAMES[j.kind] ?? j.kind)).join(', ');
-      toast.error('Something else is driving the lab', {
-        description: `Stop ${what || 'it'} first, so the dataset only holds what the recipe does.`,
-        action: jobs.length ? { label: 'Stop it', onClick: () => void Promise.all(jobs.map((j) => api.stopJob(j.job_id))).then(() => startPolling(id)) } : undefined,
+      toast.error('Lab is busy', {
+        description: `Stop ${what || 'the running job'} before recording.`,
+        action: jobs.length ? { label: 'Stop', onClick: () => void Promise.all(jobs.map((j) => api.stopJob(j.job_id))).then(() => startPolling(id)) } : undefined,
       });
       return null;
     }
     const running = err instanceof api.ApiError && err.code === 'recording_active' ? String(err.data.job_id ?? '') : '';
     toast.error('Could not start the recording', {
       description: api.errorMessage(err),
-      action: running ? { label: 'Show it', onClick: () => openRecording(running) } : undefined,
+      action: running ? { label: 'Open', onClick: () => openRecording(running) } : undefined,
     });
     return null;
   }

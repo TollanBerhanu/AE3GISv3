@@ -82,6 +82,14 @@ describe('handleUiAction', () => {
     expect(startPolling).toHaveBeenCalledWith('topo-1');
   });
 
+  it('opens a drafted dataset recipe, and a recording in the dock', () => {
+    openTopology();
+    handleUiAction({ type: 'open_view', topology_id: 'topo-1', view: 'datasets', recipe_id: 'ds-1' }, RUN);
+    expect(S()).toMatchObject({ datasetsOpen: true, openRecipeIds: ['ds-1'], activeRecipeId: 'ds-1' });
+    handleUiAction({ type: 'open_view', topology_id: 'topo-1', view: 'dataset_recording', job_id: 'job-9' }, RUN);
+    expect(S().dockTabs.some((t) => t.kind === 'dataset' && t.jobId === 'job-9')).toBe(true);
+  });
+
   it('ignores actions about a topology that is not open', () => {
     openTopology();
     handleUiAction({ type: 'select', topology_id: 'elsewhere', ids: ['h1'] }, RUN);

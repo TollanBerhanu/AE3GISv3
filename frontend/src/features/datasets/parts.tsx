@@ -1,75 +1,40 @@
 // Small pieces the Datasets panel and the recording view share.
-import { useState } from 'react';
-import { ChevronRight } from 'lucide-react';
-import type { DatasetLabel } from '@/types/topology';
 import { cn } from '@/lib/cn';
 import { Badge } from '@/ui';
-import { LABEL_TEXT } from './model';
-import { LABEL_BAR } from './view';
+import { labelColor } from './model';
 
-export function LabelPill({ label, className: cls }: { label: DatasetLabel | string; className?: string }) {
-  const tone = label === 'attack' ? 'danger' : label === 'benign' ? 'success' : label === 'ambiguous' ? 'warning' : 'neutral';
-  const text = label in LABEL_TEXT ? LABEL_TEXT[label as DatasetLabel] : label;
-  return <Badge tone={tone} className={cls}>{text}</Badge>;
-}
-
-/** Attack / Benign / No label, as one segmented control. */
-export function LabelPicker({ value, onChange, size = 'sm' }: { value: DatasetLabel; onChange: (v: DatasetLabel) => void; size?: 'sm' | 'xs' }) {
-  const items: { v: DatasetLabel; on: string }[] = [
-    { v: 'attack', on: 'bg-danger-soft text-danger border-danger/40' },
-    { v: 'benign', on: 'bg-success-soft text-success border-success/40' },
-    { v: 'none', on: 'bg-surface-2 text-fg border-border-strong' },
-  ];
+/** A label as a dot and its name, in its colour. */
+export function LabelChip({ label, order, defaultLabel, className: cls }: {
+  label: string;
+  order: readonly string[];
+  defaultLabel?: string;
+  className?: string;
+}) {
+  if (!label) return <span className={cn('text-2xs text-fg-subtle', cls)}>no label</span>;
   return (
-    <div role="radiogroup" aria-label="Label" className="inline-flex shrink-0 overflow-hidden rounded-md border border-border">
-      {items.map(({ v, on }) => (
-        <button
-          key={v}
-          type="button"
-          role="radio"
-          aria-checked={value === v}
-          onClick={() => onChange(v)}
-          className={cn(
-            'border-l border-transparent px-2 font-medium outline-none first:border-l-0 focus-visible:ring-2 focus-visible:ring-accent/40',
-            size === 'xs' ? 'h-5 text-2xs' : 'h-6 text-xs',
-            value === v ? on : 'text-fg-muted hover:bg-hover hover:text-fg',
-          )}
-        >
-          {LABEL_TEXT[v]}
-        </button>
-      ))}
-    </div>
+    <span className={cn('inline-flex min-w-0 items-center gap-1 text-2xs font-medium text-fg', cls)} title={label}>
+      <span className="size-2 shrink-0 rounded-full" style={{ background: labelColor(order, label, defaultLabel) }} aria-hidden />
+      <span className="truncate">{label}</span>
+    </span>
   );
 }
 
-/** A numbered, collapsible section of the recipe. */
-export function Section({ index, title, summary, action, children, defaultOpen = true, problem }: {
-  index: number;
+/** One of the recipe's three parts: a titled card. */
+export function Card({ title, hint, action, children, problem }: {
   title: string;
-  summary?: React.ReactNode;
+  hint?: React.ReactNode;
   action?: React.ReactNode;
   children: React.ReactNode;
-  defaultOpen?: boolean;
   problem?: boolean;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
   return (
-    <section aria-label={title} className="border-b border-border last:border-b-0">
-      <div className="flex items-center gap-2 px-3 py-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-          className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
-        >
-          <ChevronRight className={cn('size-3.5 shrink-0 text-fg-subtle transition-transform', open && 'rotate-90')} aria-hidden />
-          <span className={cn('flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums', problem ? 'bg-warning-soft text-warning' : 'bg-surface-2 text-fg-muted')}>{index}</span>
-          <span className="text-xs font-semibold text-fg">{title}</span>
-          {summary ? <span className="min-w-0 truncate text-2xs text-fg-muted">{summary}</span> : null}
-        </button>
-        {action}
-      </div>
-      {open ? <div className="space-y-2 px-3 pb-3">{children}</div> : null}
+    <section aria-label={title} className={cn('rounded-lg border bg-surface', problem ? 'border-warning/50' : 'border-border')}>
+      <header className="flex items-center gap-2 px-3 pb-1 pt-2.5">
+        <h3 className="text-xs font-semibold text-fg">{title}</h3>
+        {hint ? <span className="min-w-0 truncate text-2xs text-fg-muted">{hint}</span> : null}
+        <span className="ml-auto flex shrink-0 items-center gap-1">{action}</span>
+      </header>
+      <div className="space-y-2 px-3 pb-3">{children}</div>
     </section>
   );
 }
@@ -99,23 +64,23 @@ export function BlockState({ status }: { status: string | undefined }) {
   return <Badge tone={m.tone} dot={m.pulse ? 'pulse' : undefined}>{m.text}</Badge>;
 }
 
-/** A stacked bar of label counts, with a legend. */
-export function LabelBar({ counts, total: givenTotal }: { counts: Record<string, number>; total?: number }) {
-  const order = ['attack', 'benign', 'ambiguous', 'unlabeled'];
-  const total = givenTotal ?? order.reduce((n, k) => n + (counts[k] ?? 0), 0);
+/** Rows per label as one stacked bar, in priority order, with a legend. */
+export function LabelBar({ counts, order, defaultLabel }: { counts: Record<string, number>; order: readonly string[]; defaultLabel?: string }) {
+  const names = [...new Set([...order, ...Object.keys(counts)])].filter((n) => counts[n]);
+  const total = names.reduce((n, k) => n + counts[k], 0);
   if (!total) return <span className="text-2xs text-fg-subtle">nothing</span>;
   return (
     <div className="space-y-1">
-      <div className="flex h-2 w-full overflow-hidden rounded-full bg-surface-2" role="img" aria-label={order.map((k) => `${k} ${counts[k] ?? 0}`).join(', ')}>
-        {order.map((k) => (counts[k] ? <div key={k} className={LABEL_BAR[k]} style={{ width: `${(100 * counts[k]) / total}%` }} /> : null))}
+      <div className="flex h-2 w-full overflow-hidden rounded-full bg-surface-2" role="img" aria-label={names.map((k) => `${k} ${counts[k]}`).join(', ')}>
+        {names.map((k) => <div key={k} style={{ width: `${(100 * counts[k]) / total}%`, background: labelColor(order, k, defaultLabel) }} />)}
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-2xs text-fg-muted">
-        {order.map((k) => (counts[k] ? (
+        {names.map((k) => (
           <span key={k} className="flex items-center gap-1 tabular-nums">
-            <span className={cn('size-1.5 rounded-full', LABEL_BAR[k])} aria-hidden />
+            <span className="size-1.5 rounded-full" style={{ background: labelColor(order, k, defaultLabel) }} aria-hidden />
             {k} {counts[k].toLocaleString()} <span className="text-fg-subtle">({Math.round((100 * counts[k]) / total)}%)</span>
           </span>
-        ) : null))}
+        ))}
       </div>
     </div>
   );

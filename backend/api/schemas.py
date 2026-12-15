@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
 
 class Diagnostic(BaseModel):
@@ -1408,6 +1408,18 @@ class AgentDecisionIn(BaseModel):
 # ── datasets (recordings and builds) ───────────────────────────────────
 
 
+def check_label(v: str) -> str:
+    v = v.strip()
+    if any(not ch.isprintable() for ch in v):
+        raise ValueError("a label is one line of printable text")
+    return v
+
+
+Label = Annotated[str, Field(max_length=64), AfterValidator(check_label)]
+# Items' ids are the editor's (stable keys); empty ones are filled in.
+ItemId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{0,64}$")]
+
+
 class NodeTarget(BaseModel):
     """Capture every interface of a node."""
 
@@ -1418,153 +1430,127 @@ class NodeTarget(BaseModel):
 DatasetTarget = Annotated[LinkTarget | InterfaceTarget | NodeTarget, Field(discriminator="kind")]
 
 
-class DatasetPoint(BaseModel):
+class DatasetCapture(BaseModel):
     """Where a recording captures: a link, a node interface, or a whole node."""
 
-    id: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,64}$")
+    id: ItemId = ""
     target: DatasetTarget
     # A tcpdump/BPF filter (one argument, never through a shell).
     filter: str = Field(default="", max_length=512)
-    # Bytes kept per packet; 0 = whole packets, 96–128 headers only.
-    snaplen: int = Field(default=0, ge=0, le=262144)
+    # Keep only the first 128 bytes of each packet (headers): smaller pcaps, same flows.
+    headers_only: bool = False
 
     @field_validator("filter")
     @classmethod
     def _printable(cls, v: str) -> str:
         return check_bpf(v)
 
-    @field_validator("snaplen")
-    @classmethod
-    def _snaplen(cls, v: int) -> int:
-        return check_snaplen(v)
 
+class DatasetBackground(BaseModel):
+    """Something that runs the whole recording: a command repeated every
+    ``every_s`` (``repeat``), a command kept running (``run``), or iperf3
+    ``traffic``. Its traffic gets ``label`` (empty: none)."""
 
-class DatasetTiming(BaseModel):
-    """When a block runs: after the previous stage, or with the previous block
-    (same stage), ``offset_s`` after the stage began; until its command is
-    done, ``for`` ``seconds``, or until the recording ends."""
-
-    start: Literal["after", "with"] = "after"
-    offset_s: float = Field(default=0.0, ge=0, le=3600)
-    run: Literal["done", "for", "until_end"] = "done"
-    seconds: float | None = Field(default=None, gt=0, le=86400)
-
-
-class DatasetPortMatch(BaseModel):
-    protocol: Literal["tcp", "udp", "any"] = "any"
-    port: int = Field(ge=0, le=65535)
-
-
-class DatasetDeclaredFlow(BaseModel):
-    """Traffic a block causes beyond its own nodes (e.g. historian → plc tcp/2404
-    for a command run on the historian over ssh)."""
-
-    from_node: str = Field(min_length=1, max_length=128)
-    to_node: str = Field(min_length=1, max_length=128)
-    protocol: Literal["tcp", "udp", "icmp", "any"] = "any"
-    port: int | None = Field(default=None, ge=0, le=65535)
-
-
-class DatasetAttribution(BaseModel):
-    """Which flows are the block's: started by its origin nodes (default: the
-    nodes its commands run on) while it runs, narrowed to targets/ports, plus
-    declared flows."""
-
-    origins: list[str] | None = Field(default=None, max_length=64)
-    scope: Literal["initiated", "any"] = "initiated"
-    targets: list[str] = Field(default_factory=list, max_length=64)
-    ports: list[DatasetPortMatch] = Field(default_factory=list, max_length=32)
-    flows: list[DatasetDeclaredFlow] = Field(default_factory=list, max_length=32)
+    id: ItemId = ""
+    kind: Literal["repeat", "run", "traffic"]
+    node: str = Field(default="", max_length=128)
+    command: str = Field(default="", max_length=4000)
+    every_s: float = Field(default=2.0, ge=0.1, le=3600)
+    flows: list[Iperf3Flow] = Field(default_factory=list, max_length=64)
+    label: Label = ""
 
 
 class DatasetStep(BaseModel):
-    node: str = Field(min_length=1, max_length=128)
-    script: str = Field(min_length=1, max_length=4000)
-    args: list[str] = Field(default_factory=list, max_length=64)
+    """One step of the script: a command on a node (until it finishes, or at
+    most ``seconds``), or a ``wait`` of ``seconds``. Its traffic gets ``label``:
+    what its node starts while it runs, what a host it reaches over ssh starts,
+    and what the nodes in ``also_from`` start."""
 
-
-class DatasetBlock(BaseModel):
-    """One activity of a recording, with the label its traffic gets."""
-
-    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,40}$")
-    name: str = Field(default="", max_length=120)
-    kind: Literal["command", "loop", "steps", "traffic", "wait"]
-    timing: DatasetTiming = Field(default_factory=DatasetTiming)
-    label: Literal["attack", "benign", "none"] = "none"
-    class_name: str = Field(default="", max_length=64)
-    attribution: DatasetAttribution = Field(default_factory=DatasetAttribution)
-    # command / loop
+    id: ItemId = ""
+    kind: Literal["command", "wait"]
     node: str = Field(default="", max_length=128)
     command: str = Field(default="", max_length=4000)
-    every_s: float = Field(default=1.0, ge=0.1, le=3600)  # a loop's pause
-    # steps (a scenario phase's, resolved by the caller)
-    steps: list[DatasetStep] = Field(default_factory=list, max_length=200)
-    phase_name: str = Field(default="", max_length=120)
-    # traffic
-    flows: list[Iperf3Flow] = Field(default_factory=list, max_length=64)
-    patterns: list[TrafficPattern] = Field(default_factory=list, max_length=16)
+    seconds: float | None = Field(default=None, gt=0, le=86400)
+    label: Label = ""
+    also_from: list[str] = Field(default_factory=list, max_length=32)
+
+
+class DatasetLabel(BaseModel):
+    name: Label = Field(min_length=1)
+    color: str = Field(default="", max_length=32)
 
 
 class DatasetRule(BaseModel):
-    """A label for traffic no block starts (an HMI polling its PLC, routing)."""
+    """Traffic between ``from_nodes`` and ``to_nodes`` (either way; null: any
+    node), optionally one protocol/port, is ``label`` (for what no step starts)."""
 
-    id: str = Field(default="", max_length=40)
-    label: Literal["attack", "benign"]
-    class_name: str = Field(default="", max_length=64)
-    from_nodes: list[str] | None = Field(default=None, max_length=64)  # None: any
+    id: str = Field(default="", max_length=64)
+    from_nodes: list[str] | None = Field(default=None, max_length=64)
     to_nodes: list[str] | None = Field(default=None, max_length=64)
     protocol: Literal["tcp", "udp", "icmp", "icmp6", "ospf", "igmp", "any"] | int = "any"
     port: int | None = Field(default=None, ge=0, le=65535)
-    either_direction: bool = True
+    label: Label = Field(min_length=1)
 
 
-class DatasetLabeling(BaseModel):
-    enabled: bool = True
-    rules: list[DatasetRule] = Field(default_factory=list, max_length=64)
-    # Activity matches allow this much before a block starts and after it ends.
-    guard_pre_s: float = Field(default=0.5, ge=0, le=60)
-    guard_post_s: float = Field(default=2.0, ge=0, le=60)
-
-
-class DatasetFlowOptions(BaseModel):
-    statistical: bool = True  # NFStream's post-mortem statistics
-    splt: int = Field(default=0, ge=0, le=32)  # first-packets features (0: off)
-    idle_timeout_s: int = Field(default=120, ge=1, le=3600)
-    active_timeout_s: int = Field(default=1800, ge=1, le=86400)
-
-
-class DatasetOutputs(BaseModel):
+class DatasetOptions(BaseModel):
+    warmup_s: float = Field(default=3.0, ge=0, le=120)
+    tail_s: float = Field(default=3.0, ge=0, le=120)
+    # Seconds to record; null: until the last step ends (required without steps).
+    duration_s: float | None = Field(default=None, ge=1)
+    window_s: float = Field(default=1.0, ge=0.1, le=3600)
     flows: bool = True
     windows: bool = True
     counts: bool = True
-    window_s: float = Field(default=1.0, ge=0.1, le=3600)
     formats: list[Literal["csv", "parquet"]] = Field(
         default_factory=lambda: ["csv", "parquet"], min_length=1
     )
-    flow_options: DatasetFlowOptions = Field(default_factory=DatasetFlowOptions)
+    idle_timeout_s: int = Field(default=120, ge=1, le=3600)
+    splt: int = Field(default=0, ge=0, le=32)  # first-packet features (0: off)
+
+
+class DatasetRecipe(BaseModel):
+    """A dataset recipe, as the editor stores it in ``topology.datasets``:
+    where to capture, what runs the whole time, the steps in order, the labels
+    (in priority order: higher wins), what anything else is called, and rules
+    for traffic no step starts."""
+
+    id: str = Field(default="", max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    notes: str = Field(default="", max_length=4000)
+    capture: list[DatasetCapture] = Field(default_factory=list, max_length=32)
+    background: list[DatasetBackground] = Field(default_factory=list, max_length=32)
+    steps: list[DatasetStep] = Field(default_factory=list, max_length=64)
+    labels: list[DatasetLabel] = Field(default_factory=list, max_length=64)
+    default_label: Label = Field(default="unlabeled", min_length=1)
+    rules: list[DatasetRule] = Field(default_factory=list, max_length=64)
+    # Build label columns at all.
+    labeled: bool = True
+    options: DatasetOptions = Field(default_factory=DatasetOptions)
 
 
 class DatasetRecordingRequest(BaseModel):
+    """Record a recipe: sent inline, or one stored in the topology (by id)."""
+
+    recipe: DatasetRecipe | None = None
     recipe_id: str = Field(default="", max_length=64)
-    name: str = Field(min_length=1, max_length=120)
-    notes: str = Field(default="", max_length=4000)
-    points: list[DatasetPoint] = Field(min_length=1, max_length=32)
-    blocks: list[DatasetBlock] = Field(default_factory=list, max_length=64)
-    warmup_s: float = Field(default=3.0, ge=0, le=120)
-    tail_s: float = Field(default=3.0, ge=0, le=120)
-    # Seconds of activity; null: until the last finite block ends.
-    duration_s: float | None = Field(default=None, ge=1)
-    labeling: DatasetLabeling = Field(default_factory=DatasetLabeling)
-    outputs: DatasetOutputs = Field(default_factory=DatasetOutputs)
     # Build the dataset as soon as the recording ends.
     auto_build: bool = True
 
+    @model_validator(mode="after")
+    def _one_recipe(self):
+        if (self.recipe is None) == (not self.recipe_id):
+            raise ValueError("give either recipe or recipe_id")
+        return self
+
 
 class DatasetBuildRequest(BaseModel):
-    """Rebuild a recording; what is left out comes from the recording's recipe."""
+    """Rebuild a recording; what is left out comes from its recipe."""
 
-    labeling: DatasetLabeling | None = None
-    outputs: DatasetOutputs | None = None
+    labeled: bool | None = None
+    labels: list[DatasetLabel] | None = Field(default=None, max_length=64)
+    default_label: Label | None = None
+    rules: list[DatasetRule] | None = Field(default=None, max_length=64)
+    options: DatasetOptions | None = None
 
 
 class DatasetFileOut(BaseModel):

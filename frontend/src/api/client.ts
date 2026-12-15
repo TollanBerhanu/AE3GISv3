@@ -78,6 +78,7 @@ export type AgentSendResult = S['AgentSendOut'];
 export type AgentApproval = S['AgentApprovalOut'];
 export type ApiToken = S['ApiTokenOut'];
 export type ApiTokenCreated = S['ApiTokenCreated'];
+export type DatasetRecipe = S['DatasetRecipe'];
 export type DatasetRecordingRequest = S['DatasetRecordingRequest'];
 export type DatasetBuildRequest = S['DatasetBuildRequest'];
 export type DatasetRecording = S['DatasetRecordingOut'];

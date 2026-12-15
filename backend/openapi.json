@@ -2042,73 +2042,9 @@
         "title": "ContextOut",
         "type": "object"
       },
-      "DatasetAttribution": {
-        "description": "Which flows are the block's: started by its origin nodes (default: the\nnodes its commands run on) while it runs, narrowed to targets/ports, plus\ndeclared flows.",
+      "DatasetBackground": {
+        "description": "Something that runs the whole recording: a command repeated every\n``every_s`` (``repeat``), a command kept running (``run``), or iperf3\n``traffic``. Its traffic gets ``label`` (empty: none).",
         "properties": {
-          "flows": {
-            "items": {
-              "$ref": "#/components/schemas/DatasetDeclaredFlow"
-            },
-            "maxItems": 32,
-            "title": "Flows",
-            "type": "array"
-          },
-          "origins": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 64,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Origins"
-          },
-          "ports": {
-            "items": {
-              "$ref": "#/components/schemas/DatasetPortMatch"
-            },
-            "maxItems": 32,
-            "title": "Ports",
-            "type": "array"
-          },
-          "scope": {
-            "default": "initiated",
-            "enum": [
-              "initiated",
-              "any"
-            ],
-            "title": "Scope",
-            "type": "string"
-          },
-          "targets": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 64,
-            "title": "Targets",
-            "type": "array"
-          }
-        },
-        "title": "DatasetAttribution",
-        "type": "object"
-      },
-      "DatasetBlock": {
-        "description": "One activity of a recording, with the label its traffic gets.",
-        "properties": {
-          "attribution": {
-            "$ref": "#/components/schemas/DatasetAttribution"
-          },
-          "class_name": {
-            "default": "",
-            "maxLength": 64,
-            "title": "Class Name",
-            "type": "string"
-          },
           "command": {
             "default": "",
             "maxLength": 4000,
@@ -2116,7 +2052,7 @@
             "type": "string"
           },
           "every_s": {
-            "default": 1.0,
+            "default": 2.0,
             "maximum": 3600.0,
             "minimum": 0.1,
             "title": "Every S",
@@ -2131,35 +2067,24 @@
             "type": "array"
           },
           "id": {
-            "pattern": "^[A-Za-z0-9_-]{1,40}$",
+            "default": "",
+            "pattern": "^[A-Za-z0-9_.-]{0,64}$",
             "title": "Id",
             "type": "string"
           },
           "kind": {
             "enum": [
-              "command",
-              "loop",
-              "steps",
-              "traffic",
-              "wait"
+              "repeat",
+              "run",
+              "traffic"
             ],
             "title": "Kind",
             "type": "string"
           },
           "label": {
-            "default": "none",
-            "enum": [
-              "attack",
-              "benign",
-              "none"
-            ],
-            "title": "Label",
-            "type": "string"
-          },
-          "name": {
             "default": "",
-            "maxLength": 120,
-            "title": "Name",
+            "maxLength": 64,
+            "title": "Label",
             "type": "string"
           },
           "node": {
@@ -2167,38 +2092,12 @@
             "maxLength": 128,
             "title": "Node",
             "type": "string"
-          },
-          "patterns": {
-            "items": {
-              "$ref": "#/components/schemas/TrafficPattern"
-            },
-            "maxItems": 16,
-            "title": "Patterns",
-            "type": "array"
-          },
-          "phase_name": {
-            "default": "",
-            "maxLength": 120,
-            "title": "Phase Name",
-            "type": "string"
-          },
-          "steps": {
-            "items": {
-              "$ref": "#/components/schemas/DatasetStep"
-            },
-            "maxItems": 200,
-            "title": "Steps",
-            "type": "array"
-          },
-          "timing": {
-            "$ref": "#/components/schemas/DatasetTiming"
           }
         },
         "required": [
-          "id",
           "kind"
         ],
-        "title": "DatasetBlock",
+        "title": "DatasetBackground",
         "type": "object"
       },
       "DatasetBuildOut": {
@@ -2280,77 +2179,122 @@
         "type": "object"
       },
       "DatasetBuildRequest": {
-        "description": "Rebuild a recording; what is left out comes from the recording's recipe.",
+        "description": "Rebuild a recording; what is left out comes from its recipe.",
         "properties": {
-          "labeling": {
+          "default_label": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/DatasetLabeling"
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Label"
+          },
+          "labeled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Labeled"
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DatasetLabel"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Labels"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetOptions"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "outputs": {
+          "rules": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/DatasetOutputs"
+                "items": {
+                  "$ref": "#/components/schemas/DatasetRule"
+                },
+                "maxItems": 64,
+                "type": "array"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Rules"
           }
         },
         "title": "DatasetBuildRequest",
         "type": "object"
       },
-      "DatasetDeclaredFlow": {
-        "description": "Traffic a block causes beyond its own nodes (e.g. historian \u2192 plc tcp/2404\nfor a command run on the historian over ssh).",
+      "DatasetCapture": {
+        "description": "Where a recording captures: a link, a node interface, or a whole node.",
         "properties": {
-          "from_node": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "From Node",
+          "filter": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Filter",
             "type": "string"
           },
-          "port": {
-            "anyOf": [
+          "headers_only": {
+            "default": false,
+            "title": "Headers Only",
+            "type": "boolean"
+          },
+          "id": {
+            "default": "",
+            "pattern": "^[A-Za-z0-9_.-]{0,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "target": {
+            "discriminator": {
+              "mapping": {
+                "interface": "#/components/schemas/InterfaceTarget",
+                "link": "#/components/schemas/LinkTarget",
+                "node": "#/components/schemas/NodeTarget"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
               {
-                "maximum": 65535.0,
-                "minimum": 0.0,
-                "type": "integer"
+                "$ref": "#/components/schemas/LinkTarget"
               },
               {
-                "type": "null"
+                "$ref": "#/components/schemas/InterfaceTarget"
+              },
+              {
+                "$ref": "#/components/schemas/NodeTarget"
               }
             ],
-            "title": "Port"
-          },
-          "protocol": {
-            "default": "any",
-            "enum": [
-              "tcp",
-              "udp",
-              "icmp",
-              "any"
-            ],
-            "title": "Protocol",
-            "type": "string"
-          },
-          "to_node": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "To Node",
-            "type": "string"
+            "title": "Target"
           }
         },
         "required": [
-          "from_node",
-          "to_node"
+          "target"
         ],
-        "title": "DatasetDeclaredFlow",
+        "title": "DatasetCapture",
         "type": "object"
       },
       "DatasetFileOut": {
@@ -2392,80 +2336,45 @@
         "title": "DatasetFileOut",
         "type": "object"
       },
-      "DatasetFlowOptions": {
+      "DatasetLabel": {
         "properties": {
-          "active_timeout_s": {
-            "default": 1800,
-            "maximum": 86400.0,
-            "minimum": 1.0,
-            "title": "Active Timeout S",
-            "type": "integer"
+          "color": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Color",
+            "type": "string"
           },
-          "idle_timeout_s": {
-            "default": 120,
-            "maximum": 3600.0,
-            "minimum": 1.0,
-            "title": "Idle Timeout S",
-            "type": "integer"
-          },
-          "splt": {
-            "default": 0,
-            "maximum": 32.0,
-            "minimum": 0.0,
-            "title": "Splt",
-            "type": "integer"
-          },
-          "statistical": {
-            "default": true,
-            "title": "Statistical",
-            "type": "boolean"
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
           }
         },
-        "title": "DatasetFlowOptions",
+        "required": [
+          "name"
+        ],
+        "title": "DatasetLabel",
         "type": "object"
       },
-      "DatasetLabeling": {
-        "properties": {
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "guard_post_s": {
-            "default": 2.0,
-            "maximum": 60.0,
-            "minimum": 0.0,
-            "title": "Guard Post S",
-            "type": "number"
-          },
-          "guard_pre_s": {
-            "default": 0.5,
-            "maximum": 60.0,
-            "minimum": 0.0,
-            "title": "Guard Pre S",
-            "type": "number"
-          },
-          "rules": {
-            "items": {
-              "$ref": "#/components/schemas/DatasetRule"
-            },
-            "maxItems": 64,
-            "title": "Rules",
-            "type": "array"
-          }
-        },
-        "title": "DatasetLabeling",
-        "type": "object"
-      },
-      "DatasetOutputs": {
+      "DatasetOptions": {
         "properties": {
           "counts": {
             "default": true,
             "title": "Counts",
             "type": "boolean"
           },
-          "flow_options": {
-            "$ref": "#/components/schemas/DatasetFlowOptions"
+          "duration_s": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
           },
           "flows": {
             "default": true,
@@ -2484,6 +2393,34 @@
             "title": "Formats",
             "type": "array"
           },
+          "idle_timeout_s": {
+            "default": 120,
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Idle Timeout S",
+            "type": "integer"
+          },
+          "splt": {
+            "default": 0,
+            "maximum": 32.0,
+            "minimum": 0.0,
+            "title": "Splt",
+            "type": "integer"
+          },
+          "tail_s": {
+            "default": 3.0,
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Tail S",
+            "type": "number"
+          },
+          "warmup_s": {
+            "default": 3.0,
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Warmup S",
+            "type": "number"
+          },
           "window_s": {
             "default": 1.0,
             "maximum": 3600.0,
@@ -2497,83 +2434,90 @@
             "type": "boolean"
           }
         },
-        "title": "DatasetOutputs",
+        "title": "DatasetOptions",
         "type": "object"
       },
-      "DatasetPoint": {
-        "description": "Where a recording captures: a link, a node interface, or a whole node.",
+      "DatasetRecipe": {
+        "description": "A dataset recipe, as the editor stores it in ``topology.datasets``:\nwhere to capture, what runs the whole time, the steps in order, the labels\n(in priority order: higher wins), what anything else is called, and rules\nfor traffic no step starts.",
         "properties": {
-          "filter": {
-            "default": "",
-            "maxLength": 512,
-            "title": "Filter",
+          "background": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetBackground"
+            },
+            "maxItems": 32,
+            "title": "Background",
+            "type": "array"
+          },
+          "capture": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetCapture"
+            },
+            "maxItems": 32,
+            "title": "Capture",
+            "type": "array"
+          },
+          "default_label": {
+            "default": "unlabeled",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Default Label",
             "type": "string"
           },
           "id": {
-            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "default": "",
+            "maxLength": 64,
             "title": "Id",
             "type": "string"
           },
-          "snaplen": {
-            "default": 0,
-            "maximum": 262144.0,
-            "minimum": 0.0,
-            "title": "Snaplen",
-            "type": "integer"
+          "labeled": {
+            "default": true,
+            "title": "Labeled",
+            "type": "boolean"
           },
-          "target": {
-            "discriminator": {
-              "mapping": {
-                "interface": "#/components/schemas/InterfaceTarget",
-                "link": "#/components/schemas/LinkTarget",
-                "node": "#/components/schemas/NodeTarget"
-              },
-              "propertyName": "kind"
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetLabel"
             },
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/LinkTarget"
-              },
-              {
-                "$ref": "#/components/schemas/InterfaceTarget"
-              },
-              {
-                "$ref": "#/components/schemas/NodeTarget"
-              }
-            ],
-            "title": "Target"
-          }
-        },
-        "required": [
-          "id",
-          "target"
-        ],
-        "title": "DatasetPoint",
-        "type": "object"
-      },
-      "DatasetPortMatch": {
-        "properties": {
-          "port": {
-            "maximum": 65535.0,
-            "minimum": 0.0,
-            "title": "Port",
-            "type": "integer"
+            "maxItems": 64,
+            "title": "Labels",
+            "type": "array"
           },
-          "protocol": {
-            "default": "any",
-            "enum": [
-              "tcp",
-              "udp",
-              "any"
-            ],
-            "title": "Protocol",
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
             "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Notes",
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/components/schemas/DatasetOptions"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetRule"
+            },
+            "maxItems": 64,
+            "title": "Rules",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetStep"
+            },
+            "maxItems": 64,
+            "title": "Steps",
+            "type": "array"
           }
         },
         "required": [
-          "port"
+          "name"
         ],
-        "title": "DatasetPortMatch",
+        "title": "DatasetRecipe",
         "type": "object"
       },
       "DatasetRecordingOut": {
@@ -2679,101 +2623,36 @@
         "type": "object"
       },
       "DatasetRecordingRequest": {
+        "description": "Record a recipe: sent inline, or one stored in the topology (by id).",
         "properties": {
           "auto_build": {
             "default": true,
             "title": "Auto Build",
             "type": "boolean"
           },
-          "blocks": {
-            "items": {
-              "$ref": "#/components/schemas/DatasetBlock"
-            },
-            "maxItems": 64,
-            "title": "Blocks",
-            "type": "array"
-          },
-          "duration_s": {
+          "recipe": {
             "anyOf": [
               {
-                "minimum": 1.0,
-                "type": "number"
+                "$ref": "#/components/schemas/DatasetRecipe"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Duration S"
-          },
-          "labeling": {
-            "$ref": "#/components/schemas/DatasetLabeling"
-          },
-          "name": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "notes": {
-            "default": "",
-            "maxLength": 4000,
-            "title": "Notes",
-            "type": "string"
-          },
-          "outputs": {
-            "$ref": "#/components/schemas/DatasetOutputs"
-          },
-          "points": {
-            "items": {
-              "$ref": "#/components/schemas/DatasetPoint"
-            },
-            "maxItems": 32,
-            "minItems": 1,
-            "title": "Points",
-            "type": "array"
+            ]
           },
           "recipe_id": {
             "default": "",
             "maxLength": 64,
             "title": "Recipe Id",
             "type": "string"
-          },
-          "tail_s": {
-            "default": 3.0,
-            "maximum": 120.0,
-            "minimum": 0.0,
-            "title": "Tail S",
-            "type": "number"
-          },
-          "warmup_s": {
-            "default": 3.0,
-            "maximum": 120.0,
-            "minimum": 0.0,
-            "title": "Warmup S",
-            "type": "number"
           }
         },
-        "required": [
-          "name",
-          "points"
-        ],
         "title": "DatasetRecordingRequest",
         "type": "object"
       },
       "DatasetRule": {
-        "description": "A label for traffic no block starts (an HMI polling its PLC, routing).",
+        "description": "Traffic between ``from_nodes`` and ``to_nodes`` (either way; null: any\nnode), optionally one protocol/port, is ``label`` (for what no step starts).",
         "properties": {
-          "class_name": {
-            "default": "",
-            "maxLength": 64,
-            "title": "Class Name",
-            "type": "string"
-          },
-          "either_direction": {
-            "default": true,
-            "title": "Either Direction",
-            "type": "boolean"
-          },
           "from_nodes": {
             "anyOf": [
               {
@@ -2791,15 +2670,13 @@
           },
           "id": {
             "default": "",
-            "maxLength": 40,
+            "maxLength": 64,
             "title": "Id",
             "type": "string"
           },
           "label": {
-            "enum": [
-              "attack",
-              "benign"
-            ],
+            "maxLength": 64,
+            "minLength": 1,
             "title": "Label",
             "type": "string"
           },
@@ -2860,53 +2737,46 @@
         "type": "object"
       },
       "DatasetStep": {
+        "description": "One step of the script: a command on a node (until it finishes, or at\nmost ``seconds``), or a ``wait`` of ``seconds``. Its traffic gets ``label``:\nwhat its node starts while it runs, what a host it reaches over ssh starts,\nand what the nodes in ``also_from`` start.",
         "properties": {
-          "args": {
+          "also_from": {
             "items": {
               "type": "string"
             },
-            "maxItems": 64,
-            "title": "Args",
+            "maxItems": 32,
+            "title": "Also From",
             "type": "array"
           },
-          "node": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Node",
-            "type": "string"
-          },
-          "script": {
+          "command": {
+            "default": "",
             "maxLength": 4000,
-            "minLength": 1,
-            "title": "Script",
+            "title": "Command",
             "type": "string"
-          }
-        },
-        "required": [
-          "node",
-          "script"
-        ],
-        "title": "DatasetStep",
-        "type": "object"
-      },
-      "DatasetTiming": {
-        "description": "When a block runs: after the previous stage, or with the previous block\n(same stage), ``offset_s`` after the stage began; until its command is\ndone, ``for`` ``seconds``, or until the recording ends.",
-        "properties": {
-          "offset_s": {
-            "default": 0.0,
-            "maximum": 3600.0,
-            "minimum": 0.0,
-            "title": "Offset S",
-            "type": "number"
           },
-          "run": {
-            "default": "done",
+          "id": {
+            "default": "",
+            "pattern": "^[A-Za-z0-9_.-]{0,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
             "enum": [
-              "done",
-              "for",
-              "until_end"
+              "command",
+              "wait"
             ],
-            "title": "Run",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Label",
+            "type": "string"
+          },
+          "node": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Node",
             "type": "string"
           },
           "seconds": {
@@ -2921,18 +2791,12 @@
               }
             ],
             "title": "Seconds"
-          },
-          "start": {
-            "default": "after",
-            "enum": [
-              "after",
-              "with"
-            ],
-            "title": "Start",
-            "type": "string"
           }
         },
-        "title": "DatasetTiming",
+        "required": [
+          "kind"
+        ],
+        "title": "DatasetStep",
         "type": "object"
       },
       "DeployedInterfacesOut": {

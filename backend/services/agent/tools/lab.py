@@ -177,8 +177,8 @@ class StopIn(BaseModel):
 
 @tool(
     "stop_run",
-    "Stop a capture, traffic run, monitor, scenario run or background run (it keeps what it "
-    "recorded), or cancel a build.",
+    "Stop a capture, traffic run, monitor, scenario run, background run or dataset recording "
+    "(it keeps what it recorded), or cancel a build.",
     StopIn,
     risk="write",
 )

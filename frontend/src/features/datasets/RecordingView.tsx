@@ -2,27 +2,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { CircleDot, Download, FileText, RefreshCw, Square, Trash2 } from 'lucide-react';
 import * as api from '@/api/client';
 import { useAppStore } from '@/store';
-import type { DatasetLabel, TopologyData } from '@/types/topology';
+import type { TopologyData } from '@/types/topology';
 import { cn } from '@/lib/cn';
 import { Badge, Button, Select, Spinner } from '@/ui';
 import { cancelBuild, deleteRecording, download, stopRecording } from './actions';
-import { estimateTimeline, formatDuration, type TimelineBar } from './model';
-import { BlockState, LabelBar, LabelPill, StatusBadge } from './parts';
+import { formatDuration, planBlocks, type RecordedBlock as RecBlock, type TimelineBar } from './model';
+import { BlockState, LabelBar, LabelChip, StatusBadge } from './parts';
 import { formatBytes } from './view';
 import { RebuildDialog } from './RebuildDialog';
 import { useBuildStream, useRecordingStream, type PointLive } from './streams';
 import { TimelinePreview } from './TimelinePreview';
 
-interface RecBlock {
-  id: string;
-  name: string;
-  kind: string;
-  label: DatasetLabel;
-  class_name?: string;
-  nodes?: string[];
-  timing?: { start: 'after' | 'with'; offset_s?: number; run: 'done' | 'for' | 'until_end'; seconds?: number | null };
-  steps?: unknown[];
-}
 interface ResultBlock { id: string; status?: string | null; skipped?: string | null; start_s?: number | null; end_s?: number | null }
 interface ResultPoint { id: string; machine: string; interface: string; filter?: string; packets: number; file_bytes: number; dropped_by_kernel?: number | null; file?: string | null }
 interface RecResult {
@@ -39,22 +29,22 @@ interface RecResult {
 }
 
 const PHASES: Record<string, string> = {
-  capture: 'Starting the captures',
-  warmup: 'Warming up',
+  capture: 'Starting captures',
+  warmup: 'Warm-up',
   recording: 'Recording',
-  tail: 'Ending the activity',
-  finish: 'Stopping the captures',
+  tail: 'Tail',
+  finish: 'Stopping captures',
 };
 
 const STOPPED: Record<string, string> = {
-  completed: 'every block ran',
-  duration: 'its set time ran out',
-  user: 'stopped',
-  destroy: 'the lab was destroyed',
-  shutdown: 'the server restarted',
-  'limit:time': 'it reached the time limit',
-  'limit:size': 'it reached the size limit',
-  capture_exit: 'a capture stopped',
+  completed: 'completed',
+  duration: 'duration reached',
+  user: 'stopped by user',
+  destroy: 'lab destroyed',
+  shutdown: 'server restarted',
+  'limit:time': 'time limit',
+  'limit:size': 'size limit',
+  capture_exit: 'capture stopped',
 };
 
 /** A dataset recording in the dock: live while it runs (timeline, packets per
@@ -64,8 +54,10 @@ export function RecordingView({ jobId }: { jobId: string }) {
   const stream = useRecordingStream(topologyId, jobId);
   const rec = stream.recording;
   const result = (rec?.result ?? null) as RecResult | null;
-  const recipe = rec?.recipe as { blocks?: RecBlock[] } | undefined;
+  const recipe = rec?.recipe as { blocks?: RecBlock[]; labeling?: { labels?: string[]; default_label?: string } } | undefined;
   const blocks = useMemo(() => recipe?.blocks ?? [], [recipe]);
+  const order = useMemo(() => recipe?.labeling?.labels ?? [...new Set(blocks.map((b) => b.label ?? '').filter(Boolean))], [recipe, blocks]);
+  const defaultLabel = recipe?.labeling?.default_label;
   const live = !!rec?.live && !stream.ended;
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {
@@ -102,7 +94,7 @@ export function RecordingView({ jobId }: { jobId: string }) {
         </span>
         <div className="ml-auto flex items-center gap-1">
           {live ? (
-            <Button size="xs" variant="danger-soft" onClick={() => void stopRecording(jobId)} title="End the activity now; what was captured is kept and built">
+            <Button size="xs" variant="danger-soft" onClick={() => void stopRecording(jobId)} title="Stop now; captured data is kept and built">
               <Square /> Stop
             </Button>
           ) : (
@@ -116,31 +108,20 @@ export function RecordingView({ jobId }: { jobId: string }) {
           {rec.status === 'failed' && rec.job.error ? (
             <div className="rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">{rec.job.error}</div>
           ) : null}
-          <TimelinePreview bars={bars} total={total} playhead={live ? elapsed : null} emptyText="No activity blocks: a baseline recording" />
-          <BlockList blocks={blocks} stream={stream} result={result} origin={origin} />
+          <TimelinePreview bars={bars} total={total} order={order} defaultLabel={defaultLabel} playhead={live ? elapsed : null} emptyText="No activity (baseline)" />
+          <BlockList blocks={blocks} order={order} defaultLabel={defaultLabel} stream={stream} result={result} origin={origin} />
         </div>
         <div className="min-w-0 space-y-3">
           <PointTable points={points} live={live} jobId={jobId} />
-          {!live ? <BuildPanel rec={rec} topologyId={topologyId} /> : (
+          {!live ? <BuildPanel rec={rec} topologyId={topologyId} order={order} defaultLabel={defaultLabel} /> : (
             <p className="rounded-md border border-dashed border-border px-3 py-2 text-2xs text-fg-muted">
-              When the recording ends, its dataset is built: flows, window and count features, labels.
+              The dataset is built when the recording ends.
             </p>
           )}
         </div>
       </div>
     </div>
   );
-}
-
-function asTimingBlocks(blocks: RecBlock[]) {
-  return blocks.map((b) => ({
-    id: b.id,
-    name: b.name,
-    kind: b.kind as 'command',
-    label: b.label,
-    steps: (b.steps ?? []) as never[],
-    timing: { start: b.timing?.start ?? 'after', offsetS: b.timing?.offset_s ?? 0, run: b.timing?.run ?? 'done', seconds: b.timing?.seconds ?? undefined },
-  }));
 }
 
 /** Planned bars before a block starts, what happened once it did. Times are
@@ -152,7 +133,7 @@ function timeline(
   origin: number | null,
   now: number | null,
 ): { bars: TimelineBar[]; total: number } {
-  const plan = estimateTimeline({ blocks: asTimingBlocks(blocks), durationS: null });
+  const plan = planBlocks(blocks);
   const activityStart = stream.activityStart ?? result?.activity_start ?? null;
   const offset = origin && activityStart ? activityStart - origin : 0;
   const done = new Map((result?.blocks ?? []).map((b) => [b.id, b]));
@@ -173,8 +154,10 @@ function timeline(
   return { bars, total: Math.max(plan.total + offset, elapsed, ...bars.map((b) => b.end)) };
 }
 
-function BlockList({ blocks, stream, result, origin }: {
+function BlockList({ blocks, order, defaultLabel, stream, result, origin }: {
   blocks: RecBlock[];
+  order: readonly string[];
+  defaultLabel?: string;
   stream: ReturnType<typeof useRecordingStream>;
   result: RecResult | null;
   origin: number | null;
@@ -199,8 +182,7 @@ function BlockList({ blocks, stream, result, origin }: {
           <li key={b.id} className="space-y-0.5 px-2.5 py-1.5">
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate text-xs font-medium text-fg">{b.name}</span>
-              {b.label !== 'none' ? <LabelPill label={b.label} /> : null}
-              {b.class_name ? <span className="max-w-24 truncate font-mono text-2xs text-fg-muted">{b.class_name}</span> : null}
+              {b.label ? <LabelChip label={b.label} order={order} defaultLabel={defaultLabel} className="max-w-32 shrink-0" /> : null}
               <BlockState status={status} />
             </div>
             <div className="flex gap-2 text-2xs tabular-nums text-fg-subtle">
@@ -250,7 +232,7 @@ function PointTable({ points, live, jobId }: { points: (PointLive & { meta?: Res
 
 type BuildResult = {
   counts?: Record<string, Record<string, number>>;
-  classes?: Record<string, Record<string, number>>;
+  labels?: string[];
   tiers?: Record<string, number>;
   rows?: Record<string, number>;
   warnings?: string[];
@@ -259,15 +241,20 @@ type BuildResult = {
 };
 
 const TIER_TEXT: Record<string, string> = {
-  exact: 'exact connection',
-  declared: 'declared flow',
-  node: 'started by the block’s node',
-  rule: 'a rule',
-  none: 'no match',
+  exact: 'exact',
+  declared: 'declared',
+  node: 'step device',
+  rule: 'rule',
+  none: 'default',
 };
 
 /** The recording's dataset: building, then what it holds and the download. */
-function BuildPanel({ rec, topologyId }: { rec: api.DatasetRecording; topologyId: string | null }) {
+function BuildPanel({ rec, topologyId, order: recorded, defaultLabel: recordedDefault }: {
+  rec: api.DatasetRecording;
+  topologyId: string | null;
+  order: readonly string[];
+  defaultLabel?: string;
+}) {
   // Builds started from here join the recording's list (newest first) without a refetch.
   const [started, setStarted] = useState<api.DatasetBuild[]>([]);
   const builds = useMemo(() => {
@@ -305,7 +292,7 @@ function BuildPanel({ rec, topologyId }: { rec: api.DatasetRecording; topologyId
     return (
       <div className="space-y-2 rounded-md border border-border bg-surface p-2.5">
         {header}
-        <p className="text-2xs text-fg-muted">{(rec.result as RecResult | null)?.packets ? 'Not built yet.' : 'Nothing was captured, so there is nothing to build.'}</p>
+        <p className="text-2xs text-fg-muted">{(rec.result as RecResult | null)?.packets ? 'Not built yet.' : 'No packets captured.'}</p>
       </div>
     );
   }
@@ -316,7 +303,7 @@ function BuildPanel({ rec, topologyId }: { rec: api.DatasetRecording; topologyId
         {header}
         <div className="flex items-center gap-2 text-2xs text-fg-muted">
           <Spinner className="size-3" />
-          <span className="min-w-0 flex-1 truncate">{message ?? steps.find((s) => s.status === 'running')?.message ?? 'Waiting to build'}</span>
+          <span className="min-w-0 flex-1 truncate">{message ?? steps.find((s) => s.status === 'running')?.message ?? 'Queued'}</span>
           {build ? <Button size="xs" variant="ghost" onClick={() => void cancelBuild(build.id)}>Cancel</Button> : null}
         </div>
         <ol className="flex gap-1 text-2xs">
@@ -341,37 +328,29 @@ function BuildPanel({ rec, topologyId }: { rec: api.DatasetRecording; topologyId
     );
   }
   const counts = result?.counts ?? {};
-  const classes = result?.classes?.flows ?? {};
+  // A rebuild may reorder the labels: the build says which it used.
+  const order = result?.labels?.length ? result.labels : recorded;
+  const defaultLabel = result?.labels?.length ? result.labels.at(-1) : recordedDefault;
   const tiers = result?.tiers ?? {};
   return (
     <div className="space-y-3 rounded-md border border-border bg-surface p-2.5">
       {header}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="primary" onClick={() => download(api.datasetDownloadHref(build.id))}><Download /> Download dataset</Button>
-        <Button size="sm" variant="secondary" onClick={() => download(api.datasetDownloadHref(build.id, false))} title="Without the pcaps: tables, labels, README">Tables only</Button>
+        <Button size="sm" variant="secondary" onClick={() => download(api.datasetDownloadHref(build.id, false))} title="Excludes pcaps">Tables only</Button>
       </div>
       {build.labeled ? (
         <div className="space-y-2">
           {Object.entries(counts).map(([table, c]) => (
             <div key={table} className="space-y-0.5">
               <div className="text-2xs font-medium capitalize text-fg">{table}</div>
-              <LabelBar counts={c} />
+              <LabelBar counts={c} order={order} defaultLabel={defaultLabel} />
             </div>
           ))}
-          {Object.keys(classes).length ? (
-            <div className="flex flex-wrap gap-1">
-              {Object.entries(classes).sort((a, b) => b[1] - a[1]).map(([cls, n]) => (
-                <Badge key={cls} tone="outline" mono>{cls} {n.toLocaleString()}</Badge>
-              ))}
-            </div>
-          ) : null}
           {Object.keys(tiers).length ? (
             <p className="text-2xs text-fg-muted">
-              Flows labelled by: {Object.entries(tiers).map(([t, n]) => `${TIER_TEXT[t] ?? t} ${n}`).join(' · ')}
+              Label source: {Object.entries(tiers).map(([t, n]) => `${TIER_TEXT[t] ?? t} ${n}`).join(' · ')}
             </p>
-          ) : null}
-          {(counts.flows?.ambiguous ?? 0) > 0 ? (
-            <p className="text-2xs text-warning">Some flows match blocks labelled attack and benign at once: declare their flows or narrow the blocks’ targets, then rebuild.</p>
           ) : null}
         </div>
       ) : <p className="text-2xs text-fg-muted">Built without labels.</p>}

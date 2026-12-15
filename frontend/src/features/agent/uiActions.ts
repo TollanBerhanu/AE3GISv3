@@ -2,7 +2,7 @@
 // select devices, open a dock view, re-arrange the canvas, and reload the open
 // topology when the agent changed it. Only the chat's owner's browser obeys.
 import { asAgent, useAppStore } from '@/store';
-import { captureTabId, monitorTabId, scenarioTabId, trafficTabId } from '@/store/slices/dockSlice';
+import { captureTabId, datasetTabId, monitorTabId, scenarioTabId, trafficTabId } from '@/store/slices/dockSlice';
 import { scopePath, type Scope } from '@/lib/topology';
 import type { LayoutMode } from '@/canvas/layout/algorithms';
 import { refreshFromServer, saveTopology } from '@/features/deployment/actions';
@@ -84,6 +84,16 @@ export function handleUiAction(action: UiAction, run: { jobId: string; chatId: s
           return;
         case 'scenario':
           st.openDockTab({ kind: 'scenario', id: scenarioTabId(jobId || null), jobId: jobId || null, title: 'Scenario' });
+          return;
+        case 'datasets': {
+          // A recipe the agent just drafted: it appears once the topology reloads.
+          const recipeId = typeof action.recipe_id === 'string' ? action.recipe_id : '';
+          if (recipeId) st.openRecipe(recipeId);
+          else st.setDatasetsOpen(true);
+          return;
+        }
+        case 'dataset_recording':
+          if (jobId) st.openDockTab({ kind: 'dataset', id: datasetTabId(jobId), jobId, title: 'Dataset recording' });
           return;
       }
       return;
