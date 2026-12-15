@@ -26,9 +26,10 @@ export function DatasetsHome({ recipes }: { recipes: DatasetRecipe[] }) {
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3">
       <section className="space-y-1.5">
         <div className="flex items-center">
-          <h3 className="text-xs font-semibold text-fg">Recipes</h3>
+          <h3 className="text-xs font-semibold text-fg">Datasets</h3>
           <Button size="xs" variant="ghost" className="ml-auto" onClick={() => createRecipe()}><Plus /> New</Button>
         </div>
+        <p className="text-2xs text-fg-muted">A dataset says what to capture, what happens and how it is labeled; each recording plays it on the lab.</p>
         {recipes.length ? (
           <ul className="divide-y divide-border rounded-md border border-border bg-surface">
             {recipes.map((stored) => {
@@ -49,7 +50,7 @@ export function DatasetsHome({ recipes }: { recipes: DatasetRecipe[] }) {
               );
             })}
           </ul>
-        ) : <p className="text-2xs text-fg-muted">No recipes</p>}
+        ) : <p className="text-2xs text-fg-muted">No datasets</p>}
       </section>
       <section className="space-y-1.5">
         <h3 className="text-xs font-semibold text-fg">Recordings</h3>

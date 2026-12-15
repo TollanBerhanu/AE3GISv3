@@ -3,7 +3,7 @@ import * as api from '@/api/client';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton, Button, Spinner } from '@/ui';
 import { deleteRecording, download, openRecording } from './actions';
 import { formatDuration } from './model';
-import { LabelBar, StatusBadge } from './parts';
+import { Card, LabelBar, StatusBadge } from './parts';
 import { buildLabels, formatBytes } from './view';
 import { useRecordings } from './useRecordings';
 
@@ -52,7 +52,8 @@ export function RecordingRow({ rec, onDeleted, title }: { rec: api.DatasetRecord
   );
 }
 
-/** The recordings made from one recipe (nothing until the first). */
+/** The recordings made from one recipe, as the last step of its card stack
+ *  (nothing until the first). */
 export function RecipeRecordings({ recipeId }: { recipeId: string }) {
   const { recordings, error, refresh } = useRecordings();
   if (error) return <p className="text-2xs text-danger">{error}</p>;
@@ -60,12 +61,11 @@ export function RecipeRecordings({ recipeId }: { recipeId: string }) {
   const mine = recordings.filter((r) => r.recipe_id === recipeId);
   if (!mine.length) return null;
   return (
-    <section aria-label="Recordings" className="space-y-1">
-      <h3 className="px-1 text-2xs font-medium uppercase tracking-wide text-fg-muted">Recordings</h3>
-      <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+    <Card title="Recordings" step={4} subtitle="Each time this dataset was recorded, newest first: open one to follow it, see its labels and download it.">
+      <ul className="-mx-1 divide-y divide-border rounded-md border border-border bg-surface">
         {mine.map((r) => <RecordingRow key={r.id} rec={r} onDeleted={refresh} />)}
         {mine.length >= 50 ? <li className="px-2.5 py-1.5"><Button size="xs" variant="link" onClick={refresh}>Refresh</Button></li> : null}
       </ul>
-    </section>
+    </Card>
   );
 }

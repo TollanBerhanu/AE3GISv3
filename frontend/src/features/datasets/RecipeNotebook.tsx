@@ -79,7 +79,7 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => { const id = st().duplicateDatasetRecipe(recipe.id); if (id) st().openRecipe(id); }}><Copy /> Duplicate</DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="danger" onSelect={remove}><Trash2 /> Delete recipe</DropdownMenuItem>
+              <DropdownMenuItem variant="danger" onSelect={remove}><Trash2 /> Delete dataset</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -101,13 +101,14 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
       </header>
 
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-2.5">
-        <GroupsCard recipe={recipe} views={views} ctx={ctx} links={links} edit={edit} problem={has('capture')} />
-        <ActivityCard recipe={recipe} ctx={ctx} scenarios={scenarios} edit={edit} problem={has('activity') || problems.some((p) => p.where === 'options' && p.text.startsWith('Nothing ends'))} />
+        {/* An empty card guides with its buttons; its border warns only once it has something wrong. */}
+        <GroupsCard recipe={recipe} views={views} ctx={ctx} links={links} edit={edit} problem={recipe.groups.length > 0 && has('capture')} />
+        <ActivityCard recipe={recipe} ctx={ctx} scenarios={scenarios} edit={edit} problem={recipe.activity.length > 0 && (has('activity') || problems.some((p) => p.where === 'options' && p.text.startsWith('Nothing ends')))} />
         <LabelsCard recipe={recipe} ctx={ctx} edit={edit} problem={has('labels')} />
         <RecipeRecordings recipeId={recipe.id} />
       </div>
 
-      <RecordBar recipe={recipe} ctx={ctx} views={views} edit={edit} />
+      <RecordBar recipe={recipe} ctx={ctx} views={views} edit={edit} onSave={onSave} />
     </div>
   );
 }

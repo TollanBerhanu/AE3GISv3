@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { TopologyData } from '@/types/topology';
 import {
-  activityBlocks, activityFromPhase, activityTotal, complete, defaultRecipe, emptyTargets, ensureLabel, formatDuration, groupMarks, infrastructureRules,
-  labelColor, labelOrder, labelUses, moveLabel, newActivity, planBlocks, recipeProblems, removeLabel, renameLabel, sshHosts, sshNodes,
-  type Recipe, type RecipeContext, type RecipeNode,
+  activityBlocks, activityFromPhase, activityTimings, activityTotal, complete, defaultRecipe, emptyTargets, ensureLabel, formatDuration, groupMarks,
+  infrastructureRules, itemTitle, labelColor, labelOrder, labelUses, moveLabel, newActivity, planBlocks, recipeProblems, removeLabel, renameLabel,
+  sshHosts, sshNodes, type Activity, type Recipe, type RecipeContext, type RecipeNode,
 } from '../model';
 import { devicesOf, linksOf, newGroup } from '../groups';
 
@@ -214,3 +214,44 @@ it('turns a scenario phase into commands, quoting arguments', () => {
   const items = activityFromPhase({ executions: [{ containerId: 'kali', script: 'nmap', args: ['-sS', 'a b'] }] });
   expect(items[0]).toMatchObject({ kind: 'command', on: { nodes: ['kali'] }, command: "nmap -sS 'a b'" });
 });
+
+describe('items in words', () => {
+  const at = (over: Partial<Activity>): Activity => ({ ...newActivity('command'), ...over });
+  const wait = (seconds: number): Activity => ({ ...newActivity('wait'), seconds });
+
+  it('says when each item runs, as the timeline stages them', () => {
+    const items = [
+      at({ command: 'curl', repeat_s: 2, stop: 'end' }),
+      at({ command: 'ping', start: 'with', repeat_s: 10, stop: 'end' }),
+      wait(30), // after two items that run until the end: from the start
+      at({ command: 'nmap' }),
+      at({ command: 'nping', stop: 'after', seconds: 30 }),
+      at({ command: 'tcpdump', start: 'with', stop: 'end' }),
+      at({ command: 'echo' }),
+    ];
+    expect(activityTimings(items)).toEqual([
+      'from the start · every 2s · until the recording ends',
+      'with #1 · every 10s · until the recording ends',
+      'from the start · for 30s',
+      'after #3 · until it exits',
+      'after #4 · stops after 30s',
+      'with #5 · until the recording ends',
+      'after #5 · until it exits',
+    ]);
+  });
+
+  it('names several items held back on', () => {
+    const items = [at({ command: 'a' }), at({ command: 'b', start: 'with' }), at({ command: 'c' })];
+    expect(activityTimings(items)[2]).toBe('after #1–#2 · until it exits');
+  });
+
+  it('titles an item by who runs which program', () => {
+    const describe = (t: { nodes: string[] }) => t.nodes.join(', ') || '?';
+    expect(itemTitle(at({ on: { nodes: ['attacker'], groups: [], subnets: [] }, command: 'sudo nmap -T4 {to}' }), describe)).toBe('attacker · nmap');
+    expect(itemTitle(at({ on: { nodes: ['ws-1'], groups: [], subnets: [] }, command: 'FOO=1 /usr/bin/curl -s x' }), describe)).toBe('ws-1 · curl');
+    expect(itemTitle(wait(90), describe)).toBe('Wait 1m 30s');
+    expect(itemTitle({ ...newActivity('traffic'), on: { nodes: ['a'], groups: [], subnets: [] }, to: { nodes: ['b'], groups: [], subnets: [] } }, describe)).toBe('a → b');
+    expect(itemTitle(at({ command: '' }), describe)).toBe('? · …');
+  });
+});
+

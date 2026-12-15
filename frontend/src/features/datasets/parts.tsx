@@ -67,9 +67,13 @@ export function LabelChip({ label, order, defaultLabel, className: cls }: {
   );
 }
 
-/** One of the recipe's three parts: a titled card (hovering the title explains it, given a tip). */
-export function Card({ title, tip, hint, action, children, problem }: {
+/** One part of a dataset: a titled card, numbered when it is a step of the
+ *  workflow, with a line saying what it is for (hovering the title says more,
+ *  given a tip). */
+export function Card({ title, step, subtitle, tip, hint, action, children, problem }: {
   title: string;
+  step?: number;
+  subtitle?: React.ReactNode;
   tip?: React.ReactNode;
   hint?: React.ReactNode;
   action?: React.ReactNode;
@@ -83,13 +87,41 @@ export function Card({ title, tip, hint, action, children, problem }: {
   );
   return (
     <section aria-label={title} className={cn('rounded-lg border bg-surface', problem ? 'border-warning/50' : 'border-border')}>
-      <header className="flex items-center gap-2 px-3 pb-1 pt-2.5">
-        {tip ? <Tooltip content={<span className="block max-w-64 whitespace-normal leading-snug">{tip}</span>} side="top" align="start">{heading}</Tooltip> : heading}
-        {hint ? <span className="min-w-0 truncate text-2xs text-fg-muted">{hint}</span> : null}
-        <span className="ml-auto flex shrink-0 items-center gap-1">{action}</span>
+      <header className="px-3 pb-1.5 pt-2.5">
+        <div className="flex items-center gap-2">
+          {step ? (
+            <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[10px] font-semibold tabular-nums text-accent" aria-hidden>
+              {step}
+            </span>
+          ) : null}
+          {tip ? <Tooltip content={<span className="block max-w-64 whitespace-normal leading-snug">{tip}</span>} side="top" align="start">{heading}</Tooltip> : heading}
+          {hint ? <span className="min-w-0 truncate text-2xs text-fg-muted">{hint}</span> : null}
+          <span className="ml-auto flex shrink-0 items-center gap-1">{action}</span>
+        </div>
+        {subtitle ? <p className={cn('mt-0.5 text-2xs leading-snug text-fg-muted', step && 'pl-6')}>{subtitle}</p> : null}
       </header>
       <div className="space-y-2 px-3 pb-3">{children}</div>
     </section>
+  );
+}
+
+/** A small heading over a few fields of an editor ("What", "When"). */
+export function FieldGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5" role="group" aria-label={title}>
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-fg-subtle">{title}</div>
+      {children}
+    </div>
+  );
+}
+
+/** What a card shows before it has anything: a line of guidance and its actions. */
+export function EmptyHint({ text, children }: { text: string; children?: React.ReactNode }) {
+  return (
+    <div className="space-y-2 rounded-md border border-dashed border-border px-3 py-2.5">
+      <p className="text-2xs text-fg-muted">{text}</p>
+      {children ? <div className="flex flex-wrap gap-1.5">{children}</div> : null}
+    </div>
   );
 }
 

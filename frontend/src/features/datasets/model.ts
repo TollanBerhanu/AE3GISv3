@@ -391,6 +391,44 @@ export function runOf(a: Activity): 'done' | 'for' | 'until_end' {
   return 'done';
 }
 
+/** When each item runs, in words: "from the start · every 2s · until the
+ *  recording ends", "after #3 · until it exits", "with #1 · stops after 30s".
+ *  An item "after the previous one" waits for the items before it that end by
+ *  themselves (as `planBlocks` stages them), so one placed after items that run
+ *  until the end starts with them. */
+export function activityTimings(items: readonly Activity[]): string[] {
+  let anchor = 'from the start';
+  let holders: number[] = [];
+  return items.map((a, i) => {
+    let start: string;
+    if (i > 0 && a.start === 'with') {
+      start = `with #${i}`;
+    } else {
+      if (i > 0 && holders.length) {
+        anchor = holders.length === 1 ? `after #${holders[0] + 1}` : `after #${holders[0] + 1}–#${holders[holders.length - 1] + 1}`;
+        holders = [];
+      }
+      start = anchor;
+    }
+    const run = runOf(a);
+    if (run !== 'until_end') holders.push(i);
+    if (a.kind === 'wait') return `${start} · for ${formatDuration(a.seconds ?? 0)}`;
+    const parts = [start];
+    if (a.kind === 'command' && a.repeat_s) parts.push(`every ${formatDuration(a.repeat_s)}`);
+    parts.push(run === 'for' ? `stops after ${formatDuration(a.seconds ?? 0)}` : run === 'until_end' ? 'until the recording ends' : 'until it exits');
+    return parts.join(' · ');
+  });
+}
+
+/** An item in a few words, for the timeline: "attacker · nmap", "Wait 30s",
+ *  "ws-1 → web". */
+export function itemTitle(a: Activity, describe: (t: Targets) => string): string {
+  if (a.kind === 'wait') return `Wait ${formatDuration(a.seconds ?? 0)}`;
+  if (a.kind === 'traffic') return `${describe(a.on)} → ${describe(a.to)}`;
+  const program = a.command.trim().split(/\s+/).find((w) => !['sudo', 'env', 'timeout', 'nohup'].includes(w) && !/^\d+$/.test(w) && !w.includes('=')) ?? '';
+  return `${describe(a.on)} · ${program.split('/').pop() || '…'}`;
+}
+
 /** The items as the blocks a recording plays (mirrors the backend's expand). */
 export function activityBlocks(r: Pick<Recipe, 'activity'>, name: (a: Activity, i: number) => string = (_a, i) => `${i + 1}`): RecordedBlock[] {
   return r.activity.map((a, i) => {

@@ -8,6 +8,7 @@ import type { TopologyData } from '@/types/topology';
 import { DatasetsSection } from '../DatasetsSection';
 import { createRecipe } from '../actions';
 import { newGroup } from '../groups';
+import { newActivity } from '../model';
 
 // No backend here: the panel's live lab view and its recordings list are seams.
 vi.mock('@/features/pulse/useLabPulse', () => ({ useLabPulse: () => {} }));
@@ -112,9 +113,11 @@ describe('DatasetsSection', () => {
     fireEvent.click(await screen.findByRole('option', { name: /Hosts/ }));
     expect(recipes()[0].activity[0].on.groups).toEqual(['hosts']);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    // Targets appear once the command uses {to}.
-    expect(within(happens).queryByRole('group', { name: 'Targets' })).toBeNull();
-    act(() => { S().editDatasetRecipe(id, (r) => { r.activity[0].command = 'ping -c1 {to}'; }); });
+    // Targets are always there; until the command uses {to}, a button puts it in.
+    act(() => { S().editDatasetRecipe(id, (r) => { r.activity[0].command = 'ping -c1'; }); });
+    fireEvent.click(within(happens).getByRole('button', { name: 'Insert {to}' }));
+    expect(recipes()[0].activity[0].command).toBe('ping -c1 {to}');
+    expect(within(happens).queryByRole('button', { name: 'Insert {to}' })).toBeNull();
     fireEvent.click(within(happens).getByRole('button', { name: 'Add: Targets' }));
     fireEvent.change(await screen.findByPlaceholderText(/Search groups, subnets, devices/), { target: { value: 'plc' } });
     fireEvent.click(await screen.findByRole('option', { name: /plc/ }));
@@ -210,5 +213,75 @@ describe('DatasetsSection', () => {
     renderSection();
     expect(screen.getByRole('button', { name: 'Record' })).toBeDisabled();
     expect(screen.getByText(/Traffic run running/)).toBeInTheDocument();
+  });
+
+  it('guides an empty dataset: every device in one click, an activity from the empty card', () => {
+    setup();
+    createRecipe();
+    renderSection();
+    const groups = screen.getByRole('region', { name: 'Capture groups' });
+    expect(within(groups).getByText(/Which devices to record/)).toBeInTheDocument();
+    fireEvent.click(within(groups).getByRole('button', { name: /Every device/ }));
+    const [g] = recipes()[0].groups;
+    expect(g.name).toBe('All devices');
+    expect(g.members.subnets).toHaveLength(1);
+    expect(S().activeGroupId).toBe(g.id);
+    expect(within(groups).getByRole('button', { name: /^All devices\s*.*1 point$/, expanded: true })).toBeInTheDocument();
+
+    const happens = screen.getByRole('region', { name: 'Activity' });
+    fireEvent.click(within(happens).getByRole('button', { name: /Wait/ }));
+    expect(recipes()[0].activity.map((a) => a.kind)).toEqual(['wait']);
+    expect(within(happens).getByText('from the start · for 30s')).toBeInTheDocument();
+  });
+
+  it('reads each item in words, and a bar of the timeline opens its item', () => {
+    const { hmi, plc } = setup();
+    const id = createRecipe();
+    S().editDatasetRecipe(id, (r) => {
+      r.activity.push(
+        { ...newActivity('command', hmi), id: 'a1', command: 'curl http://{to}/', repeat_s: 2, stop: 'end', to: { nodes: [plc], groups: [], subnets: [] } },
+        { ...newActivity('command', plc), id: 'a2', command: 'nmap 10.0.3.0/24' },
+      );
+    });
+    renderSection();
+    const happens = screen.getByRole('region', { name: 'Activity' });
+    expect(within(happens).getByText('from the start · every 2s · until the recording ends · {to} = plc')).toBeInTheDocument();
+    expect(within(happens).getByText('from the start · until it exits')).toBeInTheDocument();
+    expect(within(happens).queryByRole('group', { name: 'What' })).toBeNull();
+    fireEvent.click(within(happens).getByRole('button', { name: 'Open 2. plc · nmap' }));
+    expect(within(happens).getByRole('group', { name: 'What' })).toBeInTheDocument();
+    expect(within(happens).getByRole('textbox', { name: 'Command' })).toHaveValue('nmap 10.0.3.0/24');
+  });
+
+  it('shows the labels on the Labeling card, and edits them from there', async () => {
+    setup();
+    const id = createRecipe();
+    S().editDatasetRecipe(id, (r) => { r.labels.push({ name: 'dos', color: '' }, { name: 'benign', color: '' }); });
+    renderSection();
+    const card = screen.getByRole('region', { name: 'Labeling' });
+    expect(within(card).getByText('dos')).toBeInTheDocument();
+    expect(within(card).getByText('benign')).toBeInTheDocument();
+    expect(within(card).getByText(/No rules: that traffic gets/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: /Edit labels/ }));
+    expect(await screen.findByRole('textbox', { name: 'Label dos' })).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('switch', { name: 'Labeling on' }));
+    expect(recipes()[0].labeled).toBe(false);
+    expect(within(card).getByText(/built without a label column/)).toBeInTheDocument();
+  });
+
+  it('offers the fix for what stops a recording: Save, then Deploy', () => {
+    const { hmi } = setup();
+    const id = createRecipe();
+    S().editDatasetRecipe(id, (r) => { r.groups.push(newGroup('OT', { nodes: [hmi] })); r.options.duration_s = 30; });
+    const onSave = vi.fn();
+    const view = render(<TooltipProvider><DatasetsSection onSave={onSave} /></TooltipProvider>);
+    const footer = () => screen.getByRole('button', { name: 'Record' }).closest('footer')!;
+    fireEvent.click(within(footer()).getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenCalled();
+    act(() => { useAppStore.setState({ backendId: 'topo1', deployStatus: 'idle' }); });
+    view.rerender(<TooltipProvider><DatasetsSection onSave={onSave} /></TooltipProvider>);
+    expect(within(footer()).getByText('Lab not deployed')).toBeInTheDocument();
+    expect(within(footer()).getByRole('button', { name: 'Deploy' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Record' })).toBeDisabled();
   });
 });

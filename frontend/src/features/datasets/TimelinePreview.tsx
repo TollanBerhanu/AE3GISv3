@@ -5,7 +5,7 @@ import { formatDuration, labelColor, type TimelineBar } from './model';
  *  label. Before a block starts its bar is planned ("until done" ones are a
  *  guess and hatched; "until the end" ones fade out); during and after one
  *  they are what happened, with a playhead. */
-export function TimelinePreview({ bars, total, order, defaultLabel, playhead, className, emptyText = 'No activity', compact }: {
+export function TimelinePreview({ bars, total, order, defaultLabel, playhead, className, emptyText = 'No activity', compact, onSelect }: {
   bars: TimelineBar[];
   order: readonly string[];
   defaultLabel?: string;
@@ -15,6 +15,8 @@ export function TimelinePreview({ bars, total, order, defaultLabel, playhead, cl
   emptyText?: string;
   /** A narrow place: three ticks, not five. */
   compact?: boolean;
+  /** Given, each lane is a button that picks its block. */
+  onSelect?: (id: string) => void;
 }) {
   if (!bars.length) {
     return <div className={cn('rounded-md border border-dashed border-border px-3 py-3 text-center text-2xs text-fg-subtle', className)}>{emptyText}</div>;
@@ -27,12 +29,19 @@ export function TimelinePreview({ bars, total, order, defaultLabel, playhead, cl
       <div className="relative max-h-44 space-y-1 overflow-y-auto pr-0.5">
         {bars.map((b) => {
           const width = Math.max(b.end - b.start, 0);
+          const title = `${b.name}: ${formatDuration(b.start)} → ${b.open ? 'the end' : formatDuration(b.end)}${b.estimated ? ' (estimated)' : ''}`;
+          const Lane = onSelect ? 'button' : 'div';
           return (
-            <div key={b.id} className="flex items-center gap-2" title={`${b.name}: ${formatDuration(b.start)} → ${b.open ? 'the end' : formatDuration(b.end)}${b.estimated ? ' (estimated)' : ''}`}>
+            <Lane
+              key={b.id}
+              {...(onSelect ? { type: 'button' as const, onClick: () => onSelect(b.id), 'aria-label': `Open ${b.name}` } : {})}
+              className={cn('flex w-full items-center gap-2 text-left', onSelect && 'rounded-sm outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/40')}
+              title={title}
+            >
               <span className="w-24 shrink-0 truncate text-2xs text-fg-muted">{b.name}</span>
-              <div className="relative h-3 min-w-0 flex-1 rounded-sm bg-surface">
-                <div
-                  className={cn('absolute inset-y-0 rounded-sm', b.estimated && 'opacity-60')}
+              <span className="relative block h-3 min-w-0 flex-1 rounded-sm bg-surface">
+                <span
+                  className={cn('absolute inset-y-0 block rounded-sm', b.estimated && 'opacity-60')}
                   style={{
                     left: pct(b.start),
                     background: b.label ? labelColor(order, b.label, defaultLabel) : 'var(--border-strong)',
@@ -43,8 +52,8 @@ export function TimelinePreview({ bars, total, order, defaultLabel, playhead, cl
                     maskImage: b.open ? 'linear-gradient(to right, black 70%, transparent)' : undefined,
                   }}
                 />
-              </div>
-            </div>
+              </span>
+            </Lane>
           );
         })}
         {playhead != null ? (

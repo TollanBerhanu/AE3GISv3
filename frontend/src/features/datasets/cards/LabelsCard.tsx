@@ -7,7 +7,7 @@ import {
 } from '@/ui';
 import { ensureLabel, infrastructureRules, labelColor, labelOrder, labelUses, moveLabel, newRule, removeLabel, renameLabel, type Recipe, type RecipeContext, type Rule } from '../model';
 import { LabelPicker } from '../LabelPicker';
-import { Card, FieldLabel } from '../parts';
+import { Card, FieldLabel, LabelChip } from '../parts';
 import { TargetPicker } from '../TargetPicker';
 
 const PROTOCOLS: SelectOption<string>[] = [
@@ -20,11 +20,14 @@ const PROTOCOLS: SelectOption<string>[] = [
   { value: 'igmp', label: 'IGMP' },
 ];
 
+const SUBTITLE = 'What each flow of the dataset is called. An activity item labels the traffic it starts; rules and the default name the rest.';
+
 const TIPS = {
   card: 'Traffic an activity starts gets that activity’s label. Rules label the rest, the first matching rule winning; anything left gets the default label.',
   labels: 'Rename, reorder or remove labels. When several labels match the same traffic, the one higher in this list wins.',
   rule: 'Traffic between these devices, in either direction (empty: any device).',
   rest: 'The label of traffic no activity and no rule explains.',
+  rules: 'For traffic no activity item started, e.g. routing chatter or a service you did not script. The first rule that matches wins.',
 };
 
 /** How traffic gets labelled beyond the activities: rules, then the default label. */
@@ -39,21 +42,35 @@ export function LabelsCard({ recipe, ctx, edit, problem }: {
   return (
     <Card
       title="Labeling"
+      step={3}
+      subtitle={SUBTITLE}
       tip={TIPS.card}
-      hint={recipe.labeled ? undefined : 'Off'}
       problem={problem}
       action={
-        <>
-          {recipe.labeled ? <LabelsPopover recipe={recipe} order={order} edit={edit} /> : null}
+        <label className="flex cursor-default items-center gap-1.5 text-2xs text-fg-muted">
+          Label traffic
           <Switch checked={recipe.labeled} onCheckedChange={(labeled) => edit((r) => { r.labeled = labeled; })} aria-label="Labeling on" />
-        </>
+        </label>
       }
     >
       {recipe.labeled ? (
         <>
-          {recipe.rules.length ? (
-            <div className="space-y-1.5">
-              {recipe.rules.map((rule, i) => (
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <FieldLabel tip={TIPS.labels}>Labels</FieldLabel>
+            {order.length ? (
+              order.map((name) => <LabelChip key={name} label={name} order={order} defaultLabel={recipe.default_label} />)
+            ) : (
+              <span className="text-2xs text-fg-subtle">none yet (pick one on an activity item)</span>
+            )}
+            <LabelsPopover recipe={recipe} order={order} edit={edit} />
+          </div>
+          <div className="space-y-1.5 border-t border-border/70 pt-2">
+            <div className="flex items-center gap-2">
+              <FieldLabel tip={TIPS.rules}>Rules</FieldLabel>
+              <span className="text-2xs text-fg-subtle">for traffic no activity started</span>
+            </div>
+            {recipe.rules.length ? (
+              recipe.rules.map((rule, i) => (
                 <RuleRow
                   key={rule.id}
                   rule={rule}
@@ -63,20 +80,22 @@ export function LabelsCard({ recipe, ctx, edit, problem }: {
                   onChange={(change) => edit((r) => { change(r.rules[i]); ensureLabel(r, r.rules[i].label); })}
                   onRemove={() => edit((r) => { r.rules.splice(i, 1); })}
                 />
-              ))}
-            </div>
-          ) : null}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="xs" variant="ghost"><Plus /> Rule</Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem onSelect={() => edit((r) => { r.rules.push(newRule(order[0] ?? '')); })}><Plus /> Custom rule</DropdownMenuItem>
-              <DropdownMenuItem disabled={hasInfra} onSelect={() => edit((r) => { r.rules.push(...infrastructureRules()); ensureLabel(r, 'infrastructure'); })}>
-                <ServerCog /> Infrastructure (OSPF, IGMP, ICMPv6)
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              ))
+            ) : (
+              <p className="text-2xs text-fg-subtle">No rules: that traffic gets ‘{recipe.default_label}’.</p>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="xs" variant="ghost"><Plus /> Rule</Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onSelect={() => edit((r) => { r.rules.push(newRule(order[0] ?? '')); })}><Plus /> Custom rule</DropdownMenuItem>
+                <DropdownMenuItem disabled={hasInfra} onSelect={() => edit((r) => { r.rules.push(...infrastructureRules()); ensureLabel(r, 'infrastructure'); })}>
+                  <ServerCog /> Infrastructure (OSPF, IGMP, ICMPv6)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
           <div className="flex items-center gap-2 border-t border-border/70 pt-2">
             <FieldLabel tip={TIPS.rest}>Everything else</FieldLabel>
             <ArrowRight className="size-3 text-fg-subtle" aria-hidden />
@@ -91,7 +110,9 @@ export function LabelsCard({ recipe, ctx, edit, problem }: {
             </div>
           </div>
         </>
-      ) : null}
+      ) : (
+        <p className="text-2xs text-fg-subtle">Off: the dataset is built without a label column.</p>
+      )}
     </Card>
   );
 }
@@ -103,7 +124,7 @@ function LabelsPopover({ recipe, order, edit }: { recipe: Recipe; order: string[
     <Popover>
       <Tooltip content={<span className="block max-w-56 whitespace-normal">{TIPS.labels}</span>} side="top">
         <PopoverTrigger asChild>
-          <Button size="xs" variant="ghost"><Tags /> Labels{order.length ? ` (${order.length})` : ''}</Button>
+          <Button size="xs" variant="ghost" className="ml-auto"><Tags /> Edit labels</Button>
         </PopoverTrigger>
       </Tooltip>
       <PopoverContent className="w-72 space-y-1.5 p-2" align="end">

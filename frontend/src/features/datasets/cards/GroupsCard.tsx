@@ -9,7 +9,7 @@ import { cn } from '@/lib/cn';
 import { PURDUE_LEVELS } from '@/lib/purdue';
 import { displayNameFor, labelFor, typeOptions } from '@/catalog/catalog';
 import { CommitInput } from '@/shell/inspector/CommitInput';
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, MultiSelect } from '@/ui';
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, MultiSelect, Tooltip } from '@/ui';
 import { generateId } from '@/lib/ids';
 import type { DatasetPeer, DatasetProtocol } from '@/types/topology';
 import {
@@ -18,8 +18,11 @@ import {
 } from '../groups';
 import type { GroupView, Recipe, RecipeContext } from '../model';
 import type { LinkChoice } from '../useLinkChoices';
-import { Card, Disclosure, Field, Segmented } from '../parts';
+import { Card, Disclosure, EmptyHint, Field, Segmented } from '../parts';
 import { Chip, ChipPicker, type PickChip, type PickSection } from '../TargetPicker';
+
+const SUBTITLE = 'Which devices to record. Each group is captured into its own folder of the dataset.';
+const POINTS_TIP = 'A capture point is one network link whose packets are recorded.';
 
 const TIPS = {
   devices: 'The devices captured together. Search for subnets, sites, device types, Purdue levels, devices or links, or select them on the canvas and click Selection.',
@@ -50,17 +53,31 @@ export function GroupsCard({ recipe, views, ctx, links, edit, problem }: {
   const names = useMemo(() => namesOf(ctx.topology, recipe.groups), [ctx.topology, recipe.groups]);
   const points = views.reduce((n, v) => n + v.points.length, 0);
 
-  const add = () => {
-    const g = newGroup(`Group ${recipe.groups.length + 1}`);
-    if (selection.nodeIds.length || selection.edgeIds.length) addSelection(g.members, selection, ctx.topology, ctx.connections);
+  const selected = selection.nodeIds.length + selection.edgeIds.length;
+  const push = (g: Group) => {
     edit((r) => { r.groups.push(g); });
     st().setActiveGroup(g.id);
   };
+  const add = () => {
+    const g = newGroup(`Group ${recipe.groups.length + 1}`);
+    if (selected) addSelection(g.members, selection, ctx.topology, ctx.connections);
+    push(g);
+  };
+  // Every subnet of the topology: every device, captured on each of its links.
+  const addEverything = () => push(newGroup('All devices', { subnets: ctx.topology.sites.flatMap((s) => s.subnets.map((x) => x.id)) }));
 
   return (
     <Card
       title="Capture groups"
-      hint={recipe.groups.length ? `${points.toLocaleString()} capture point${points === 1 ? '' : 's'}` : undefined}
+      step={1}
+      subtitle={SUBTITLE}
+      hint={recipe.groups.length ? (
+        <Tooltip content={POINTS_TIP} side="top">
+          <span className="cursor-help underline decoration-dotted decoration-fg-subtle underline-offset-2" tabIndex={0}>
+            {points.toLocaleString()} capture point{points === 1 ? '' : 's'}
+          </span>
+        </Tooltip>
+      ) : undefined}
       problem={problem}
       action={<Button size="xs" variant="ghost" onClick={add}><Plus /> Group</Button>}
     >
@@ -84,7 +101,14 @@ export function GroupsCard({ recipe, views, ctx, links, edit, problem }: {
           ))}
         </ul>
       ) : (
-        <p className="text-2xs text-fg-subtle">No groups yet.</p>
+        <EmptyHint text="Pick the devices whose traffic you want to record. Start with the whole lab, or select devices or subnets on the canvas.">
+          <Button size="xs" variant="secondary" onClick={addEverything}><Network /> Every device</Button>
+          {selected ? (
+            <Button size="xs" variant="secondary" onClick={add}><MousePointerSquareDashed /> From selection ({selected})</Button>
+          ) : (
+            <Button size="xs" variant="ghost" onClick={add}><Plus /> New group</Button>
+          )}
+        </EmptyHint>
       )}
     </Card>
   );
@@ -123,7 +147,7 @@ function GroupItem({ view, color, open, onToggle, recipe, ctx, links, names, edi
           <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
           <span className="min-w-0 shrink truncate font-medium text-fg">{g.name}</span>
           <span className="min-w-0 flex-1 truncate text-2xs text-fg-muted">{summary}</span>
-          <span className="shrink-0 text-2xs tabular-nums text-fg-subtle" title="Capture points">{points.length}</span>
+          <span className="shrink-0 text-2xs tabular-nums text-fg-subtle" title={POINTS_TIP}>{points.length.toLocaleString()} point{points.length === 1 ? '' : 's'}</span>
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

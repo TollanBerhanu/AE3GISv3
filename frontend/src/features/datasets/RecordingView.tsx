@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CircleDot, Download, FileText, RefreshCw, Square, Trash2 } from 'lucide-react';
+import { CheckCircle2, CircleDot, Download, FileText, RefreshCw, Square, Trash2 } from 'lucide-react';
 import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import type { TopologyData } from '@/types/topology';
@@ -103,6 +103,24 @@ export function RecordingView({ jobId }: { jobId: string }) {
   if (!rec) {
     return <div className="flex flex-1 items-center justify-center"><Spinner /></div>;
   }
+  const notices = (
+    <>
+      {rec.warnings?.length ? (
+        <ul className="space-y-1 rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
+          {rec.warnings.map((w) => <li key={w}>{w}</li>)}
+        </ul>
+      ) : null}
+      {rec.status === 'failed' && rec.job.error ? (
+        <div className="rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">{rec.job.error}</div>
+      ) : null}
+    </>
+  );
+  const activityView = (
+    <>
+      <TimelinePreview bars={bars} total={total} order={order} defaultLabel={defaultLabel} playhead={live ? elapsed : null} emptyText="No activity (baseline)" />
+      <BlockList blocks={blocks} order={order} defaultLabel={defaultLabel} stream={stream} result={result} origin={origin} />
+    </>
+  );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -127,26 +145,32 @@ export function RecordingView({ jobId }: { jobId: string }) {
       </div>
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-3">
-          {rec.warnings?.length ? (
-            <ul className="space-y-1 rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
-              {rec.warnings.map((w) => <li key={w}>{w}</li>)}
-            </ul>
-          ) : null}
-          {rec.status === 'failed' && rec.job.error ? (
-            <div className="rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">{rec.job.error}</div>
-          ) : null}
-          <TimelinePreview bars={bars} total={total} order={order} defaultLabel={defaultLabel} playhead={live ? elapsed : null} emptyText="No activity (baseline)" />
-          <BlockList blocks={blocks} order={order} defaultLabel={defaultLabel} stream={stream} result={result} origin={origin} />
-        </div>
-        <div className="min-w-0 space-y-3">
-          <GroupTable groups={groups} live={live} diskFree={stream.diskFree} />
-          {!live ? <BuildPanel rec={rec} topologyId={topologyId} order={order} defaultLabel={defaultLabel} /> : (
-            <p className="rounded-md border border-dashed border-border px-3 py-2 text-2xs text-fg-muted">
-              The dataset is built when the recording ends.
-            </p>
-          )}
-        </div>
+        {live ? (
+          <>
+            <div className="min-w-0 space-y-3">
+              {notices}
+              {activityView}
+            </div>
+            <div className="min-w-0 space-y-3">
+              <GroupTable groups={groups} live={live} diskFree={stream.diskFree} />
+              <p className="rounded-md border border-dashed border-border px-3 py-2 text-2xs text-fg-muted">
+                The dataset is built when the recording ends.
+              </p>
+            </div>
+          </>
+        ) : (
+          // Finished: the dataset (and its downloads) first, what happened beside it.
+          <>
+            <div className="min-w-0 space-y-3">
+              {notices}
+              <BuildPanel rec={rec} topologyId={topologyId} order={order} defaultLabel={defaultLabel} />
+            </div>
+            <div className="min-w-0 space-y-3">
+              <GroupTable groups={groups} live={live} diskFree={stream.diskFree} />
+              {activityView}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -384,6 +408,16 @@ function BuildPanel({ rec, topologyId, order: recorded, defaultLabel: recordedDe
   return (
     <div className="space-y-3 rounded-md border border-border bg-surface p-2.5">
       {header}
+      <div className="space-y-1">
+        <p className="flex items-center gap-1.5 text-xs font-medium text-fg">
+          <CheckCircle2 className="size-3.5 text-success" aria-hidden />
+          Dataset ready
+          <span className="font-normal text-fg-muted">
+            · {(result?.rows?.flows ?? 0).toLocaleString()} flows{result?.groups?.length ? ` in ${result.groups.length} group${result.groups.length === 1 ? '' : 's'}` : ''}
+          </span>
+        </p>
+        {build.labeled && counts.flows ? <LabelBar counts={counts.flows} order={order} defaultLabel={defaultLabel} /> : null}
+      </div>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="primary" onClick={() => download(api.datasetDownloadHref(build.id))}><Download /> Download all</Button>
         <Button size="sm" variant="secondary" onClick={() => download(api.datasetDownloadHref(build.id, false, { tablesOnly: true }))} title="Tables, README and labels; no pcaps, no recording files">Tables only</Button>
