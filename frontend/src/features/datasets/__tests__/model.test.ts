@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TopologyData } from '@/types/topology';
 import {
-  activityBlocks, activityFromPhase, blockTitle, activityTimings, activityTotal, complete, defaultRecipe, emptyTargets, ensureLabel, formatDuration, groupMarks,
+  activityBlocks, activityFromPhase, blockTitle, usesTarget, activityTimings, activityTotal, complete, defaultRecipe, emptyTargets, ensureLabel, formatDuration, groupMarks,
   infrastructureRules, itemTitle, labelColor, labelOrder, labelUses, moveLabel, newActivity, planBlocks, recipeProblems, removeLabel, renameLabel,
   sshHosts, sshNodes, type Activity, type Recipe, type RecipeContext, type RecipeNode,
 } from '../model';
@@ -56,7 +56,7 @@ describe('a recipe', () => {
     const r = ready();
     r.activity[2].on.nodes = ['gone'];
     r.activity.push(newActivity('traffic'));
-    r.activity.push({ ...newActivity('command', 'hmi'), command: 'curl {to}' });
+    r.activity.push({ ...newActivity('command', 'hmi'), command: 'curl {to}' }); // {to}: the older name of {target}
     r.activity.push({ ...newActivity('command', 'hmi'), command: 'x', stop: 'after', seconds: null });
     r.rules.push({ ...infrastructureRules()[0], label: '' });
     r.rules.push({ ...infrastructureRules()[0], a: { ...emptyTargets(), groups: ['ghost'] } });
@@ -64,7 +64,7 @@ describe('a recipe', () => {
     expect(recipeProblems(r, ctx).map((p) => p.text)).toEqual([
       'Activity 3: Device removed',
       'Activity 4: No senders',
-      'Activity 5: {to} needs targets',
+      'Activity 5: {target} needs targets',
       'Activity 6: No duration',
       'Rule without a label',
       'Rule: group removed',
@@ -247,7 +247,7 @@ describe('items in words', () => {
 
   it('titles an item by who runs which program', () => {
     const describe = (t: { nodes: string[] }) => t.nodes.join(', ') || '?';
-    expect(itemTitle(at({ on: { nodes: ['attacker'], groups: [], subnets: [] }, command: 'sudo nmap -T4 {to}' }), describe)).toBe('attacker · nmap');
+    expect(itemTitle(at({ on: { nodes: ['attacker'], groups: [], subnets: [] }, command: 'sudo nmap -T4 {target}' }), describe)).toBe('attacker · nmap');
     expect(itemTitle(at({ on: { nodes: ['ws-1'], groups: [], subnets: [] }, command: 'FOO=1 /usr/bin/curl -s x' }), describe)).toBe('ws-1 · curl');
     expect(itemTitle(wait(90), describe)).toBe('Wait 1m 30s');
     expect(itemTitle({ ...newActivity('traffic'), on: { nodes: ['a'], groups: [], subnets: [] }, to: { nodes: ['b'], groups: [], subnets: [] } }, describe)).toBe('a → b');
@@ -257,10 +257,18 @@ describe('items in words', () => {
 
 describe('recorded blocks in the panel\'s words', () => {
   it('names a block by where and what, else keeps the backend\'s name', () => {
-    expect(blockTitle({ id: 'a1', name: 'Every 1 s on Clients: curl …', kind: 'group', who: 'Clients', shown: 'curl -s http://{to}/' }, 0)).toBe('1. Clients · curl');
+    expect(blockTitle({ id: 'a1', name: 'Every 1 s on Clients: curl …', kind: 'group', who: 'Clients', shown: 'curl -s http://{target}/' }, 0)).toBe('1. Clients · curl');
     expect(blockTitle({ id: 'a2', name: 'Traffic A → B', kind: 'traffic', who: 'A → B', shown: 'TCP 1M' }, 1)).toBe('2. A → B');
     expect(blockTitle({ id: 'a3', name: 'Wait 20 s', kind: 'wait', timing: { run: 'for', seconds: 20 } }, 2)).toBe('3. Wait 20s');
     expect(blockTitle({ id: 'a4', name: 'Every 5 s on hmi: poll', kind: 'loop' }, 3)).toBe('4. Every 5 s on hmi: poll');
+  });
+});
+
+describe('the target placeholder', () => {
+  it('is {target}, and {to} still counts', () => {
+    expect(usesTarget('curl http://{target}/')).toBe(true);
+    expect(usesTarget('nmap {to}')).toBe(true);
+    expect(usesTarget('ping -c1 10.0.0.1')).toBe(false);
   });
 });
 

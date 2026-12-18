@@ -308,8 +308,8 @@ def test_a_repeat_on_a_group_runs_on_every_deployed_member():
     assert block["name"] == "Every 30 s on Office: curl -s http://{to}/"
     one = group_command(block, 0)
     assert one == group_command(block, 0)  # seeded: the same every time
-    assert one.startswith("set -- ") and 'while :; do for to in "$@"; do' in one
-    assert "( curl -s http://${to}/ ); sleep 30; done; done" in one
+    assert one.startswith("set -- ") and 'while :; do for target in "$@"; do' in one
+    assert "( curl -s http://${target}/ ); sleep 30; done; done" in one
     assert set(one.split(";")[0].split()[2:]) == {"10.2.0.10", "10.2.0.20"}
     offsets = {group_command(block, i).split("; ")[1] for i in range(2)}
     assert all(o.startswith("sleep ") and 0 <= float(o.split()[1]) < 30 for o in offsets)

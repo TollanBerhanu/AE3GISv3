@@ -263,7 +263,7 @@
               ],
               "subnets": []
             },
-            "command": "curl -s -o /dev/null http://{to}/",
+            "command": "curl -s -o /dev/null http://{target}/",
             "repeat_s": 1.0,
             "start": "after",
             "stop": "end",
@@ -295,7 +295,7 @@
               "groups": [],
               "subnets": []
             },
-            "command": "ping -c 2 {to}",
+            "command": "ping -c 2 {target}",
             "repeat_s": 5.0,
             "start": "with",
             "stop": "end",
@@ -353,7 +353,7 @@
                 "servers"
               ]
             },
-            "command": "nmap -T4 -F {to}",
+            "command": "nmap -T4 -F {target}",
             "repeat_s": null,
             "start": "after",
             "stop": "exit",
@@ -384,7 +384,7 @@
               "groups": [],
               "subnets": []
             },
-            "command": "nping --tcp -p 80 --flags syn --rate 500 -c 100000 {to}",
+            "command": "nping --tcp -g 40404 -p 80 --flags syn --rate 500 -c 100000 {target}",
             "repeat_s": null,
             "start": "after",
             "stop": "after",

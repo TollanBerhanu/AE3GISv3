@@ -1556,7 +1556,7 @@ class DatasetTargets(BaseModel):
 class DatasetActivity(BaseModel):
     """One item of the recording's timeline.
 
-    - ``command``: runs on every device of ``on``; ``{to}`` in it is the
+    - ``command``: runs on every device of ``on``; ``{target}`` in it is the
       address of a device of ``to``: without ``repeat_s`` the command runs
       once per target, in order; with it, again ``repeat_s`` seconds after
       each run, each device cycling through the targets in its own order.
@@ -1591,7 +1591,7 @@ class DatasetBackground(BaseModel):
     whole recording: a command repeated every
     ``every_s`` (``repeat``), a command kept running (``run``), or iperf3
     ``traffic``. Its traffic gets ``label`` (empty: none). On a ``group`` it
-    runs on every member: ``{to}`` in the command is an address of the
+    runs on every member: ``{target}`` in the command is an address of the
     ``to_group``'s members; traffic goes from the members to the
     ``to_group``'s at ``bitrate``."""
 

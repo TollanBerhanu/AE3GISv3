@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger, IconButton, Switch,
 } from '@/ui';
 import {
-  activityBlocks, activityFromPhase, activityProblem, activityTimings, ensureLabel, formatDuration, itemTitle, labelOrder, newActivity, planBlocks,
+  activityBlocks, activityFromPhase, activityProblem, activityTimings, ensureLabel, formatDuration, itemTitle, labelOrder, newActivity, planBlocks, usesTarget,
   type Activity, type Options, type Recipe, type RecipeContext, type Targets,
 } from '../model';
 import { describeTargets, hasTargets, namesOf, type Group } from '../groups';
@@ -25,8 +25,8 @@ const SUBTITLE = 'What the lab does while recording, in order. The traffic an it
 const TIPS = {
   card: 'What happens while recording, in order. Each item starts after the previous one ends, or together with it. Click a bar of the timeline to open its item.',
   runOn: 'The devices the command runs on: devices, every member of a capture group, or every host of a subnet.',
-  command: 'Runs in each device’s shell. {to} is replaced by a target’s address.',
-  targets: 'The addresses {to} takes. Run once, the command runs once per target, in order; repeating, each device cycles through them in its own order.',
+  command: 'Runs in each device’s shell. {target} is replaced by a target’s address.',
+  targets: 'The addresses {target} takes. Run once, the command runs once per target, in order; repeating, each device cycles through them in its own order.',
   repeat: 'Runs the command again this many seconds after it exits. A command that never exits (such as ping) is never repeated.',
   start: 'After previous: once the previous item ends (items that run until the end never hold the next one back). With previous: at the same time as it.',
   stop: 'When it exits: when the command finishes on every device. After: stopped after a set time. At the end: kept running until the recording ends.',
@@ -191,7 +191,7 @@ function Summary({ item: a, timing, describe }: { item: Activity; timing: string
       </>
     );
   }
-  const targets = a.kind === 'command' && hasTargets(a.to) ? ` · {to} = ${describe(a.to)}` : '';
+  const targets = a.kind === 'command' && hasTargets(a.to) ? ` · {target} = ${describe(a.to)}` : '';
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span className="flex min-w-0 items-center gap-1.5">{head}</span>
@@ -326,7 +326,7 @@ function ItemEditor({ item: a, first, groups, ctx, labelPicker, edit }: {
     );
   }
 
-  const usesTo = a.command.includes('{to}');
+  const usesPlaceholder = usesTarget(a.command);
   return (
     <>
       <FieldGroup title="What">
@@ -338,18 +338,18 @@ function ItemEditor({ item: a, first, groups, ctx, labelPicker, edit }: {
             className="px-1.5 py-1 font-mono text-xs"
             value={a.command}
             onCommit={(command) => edit((x) => { x.command = command; })}
-            placeholder="e.g. curl -s http://{to}/"
+            placeholder="e.g. curl -s http://{target}/"
             aria-label="Command"
             spellCheck={false}
           />
         </Field>
         <Field label="Targets" tip={TIPS.targets}>
           <TargetPicker value={a.to} onChange={(t) => edit((x) => { x.to = t; })} groups={groups} ctx={ctx} ariaLabel="Targets" emptyText="None" />
-          {!usesTo ? (
+          {!usesPlaceholder ? (
             <p className="flex flex-wrap items-center gap-1 text-2xs text-fg-subtle">
-              <span>Put <code className="font-mono text-fg-muted">{'{to}'}</code> in the command to run it against each target.</span>
-              <Button size="xs" variant="ghost" className="h-5 px-1" onClick={() => edit((x) => { x.command = x.command.trim() ? `${x.command.trimEnd()} {to}` : '{to}'; })}>
-                Insert {'{to}'}
+              <span>Put <code className="font-mono text-fg-muted">{'{target}'}</code> in the command to run it against each target.</span>
+              <Button size="xs" variant="ghost" className="h-5 px-1" onClick={() => edit((x) => { x.command = x.command.trim() ? `${x.command.trimEnd()} {target}` : '{target}'; })}>
+                Insert {'{target}'}
               </Button>
             </p>
           ) : null}

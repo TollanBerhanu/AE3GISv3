@@ -353,7 +353,7 @@ export function activityProblem(a: Activity, ctx: RecipeContext, groups: readonl
     if (a.bitrate && !RATE.test(a.bitrate.trim())) return 'Invalid rate (e.g. 1M, 500K)';
   } else {
     if (!a.command.trim()) return 'No command';
-    if (a.command.includes('{to}') && !hasTargets(a.to)) return '{to} needs targets';
+    if (usesTarget(a.command) && !hasTargets(a.to)) return '{target} needs targets';
   }
   if (a.stop === 'after' && !(a.seconds && a.seconds > 0)) return 'No duration';
   return null;
@@ -389,6 +389,11 @@ export function runOf(a: Activity): 'done' | 'for' | 'until_end' {
   if (a.kind === 'wait' || a.stop === 'after') return 'for';
   if (a.stop === 'end' || a.kind === 'traffic' || a.repeat_s) return 'until_end';
   return 'done';
+}
+
+/** Whether a command uses a target's address: `{target}`, or `{to}`, its older name. */
+export function usesTarget(command: string): boolean {
+  return command.includes('{target}') || command.includes('{to}');
 }
 
 /** When each item runs, in words: "from the start · every 2s · until the

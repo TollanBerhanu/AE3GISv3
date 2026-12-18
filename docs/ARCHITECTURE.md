@@ -752,8 +752,8 @@ and stops when it exits (`done`), *after* its `seconds` (`for`) or at the
 run) and iperf3 never exit by themselves. When nothing ends by itself the
 recipe needs `options.duration_s` (`no_end`). A command on one device is a
 `command` block (a `loop` when it repeats); on several devices, or with
-`{to}`, a `group` block: one command per device (`group_command`). `{to}` is
-an address of the item's `to` targets: run once, the command runs once per
+`{target}`, a `group` block: one command per device (`group_command`).
+`{target}` (or `{to}`, its older name) is an address of the item's `to` targets: run once, the command runs once per
 target, in order; repeating, each device cycles through its own seeded order
 of up to 32, starts spread over the first interval. A traffic item is an
 iperf3 pattern from its devices to its targets. A command that drives
@@ -1387,9 +1387,9 @@ Devices, groups and subnets are picked the same way everywhere
   item). A row reads in two lines: where, `$ command` and the label, then when
   in words (`model.activityTimings`: "after #3 · every 2s · until the
   recording ends", following the stages, so an item after ones that run until
-  the end reads "from the start") and the `{to}` targets. Opened, its fields
+  the end reads "from the start") and the `{target}` targets. Opened, its fields
   come in three groups (`FieldGroup`): What (Run on, Command, Targets, always
-  shown, with "Insert {to}" while the command lacks it), When (Repeat every
+  shown, with "Insert {target}" while the command lacks it), When (Repeat every
   N s, Start: After / With previous, Stop: When it exits / After N s / At the
   end; "When it exits" is off while it repeats) and Labeling (Label, and
   under More options "Also label"). Traffic has From, To, protocol and rate.

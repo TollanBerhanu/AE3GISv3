@@ -64,9 +64,9 @@ recording early; what was captured is kept and built.
   command (`repeat_s`: again that many seconds after each run) and iperf3
   traffic never exit by themselves: give them `stop: after` or `end`. When
   nothing ends by itself, set `options.duration_s`.
-- **Commands** run on every device of `on`. `{to}` in a command is the address
+- **Commands** run on every device of `on`. `{target}` in a command is the address
   of a device of `to`: without `repeat_s` the command runs once per target, in
-  order (`nmap {to}` scans each); with it, each device cycles through the
+  order (`nmap {target}` scans each; `{to}`, its older name, still works); with it, each device cycles through the
   targets in its own order, starts spread over the first interval. A command
   on several devices that stops when it exits ends once all of them finished.
 - **Traffic** sends iperf3 from the devices of `on` to those of `to`
@@ -102,11 +102,11 @@ recording early; what was captured is kept and built.
            {id: web, name: "Web only", members: {types: [web-server]},
             filter: {mode: only, protocols: [http, https]}}],
   activity: [{kind: command, on: {groups: [office]}, to: {groups: [web]},
-              command: "curl -s http://{to}/ >/dev/null", repeat_s: 30, stop: end,
+              command: "curl -s http://{target}/ >/dev/null", repeat_s: 30, stop: end,
               label: browsing},
              {kind: wait, seconds: 600},
              {kind: command, on: {nodes: [attacker]}, to: {subnets: [servers]},
-              command: "nmap -sS {to}", label: recon},
+              command: "nmap -sS {target}", label: recon},
              {kind: wait, seconds: 600}],
   labels: [{name: recon}, {name: browsing}],
   default_label: normal }

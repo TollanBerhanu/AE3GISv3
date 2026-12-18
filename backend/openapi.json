@@ -2044,7 +2044,7 @@
         "type": "object"
       },
       "DatasetActivity": {
-        "description": "One item of the recording's timeline.\n\n- ``command``: runs on every device of ``on``; ``{to}`` in it is the\n  address of a device of ``to``: without ``repeat_s`` the command runs\n  once per target, in order; with it, again ``repeat_s`` seconds after\n  each run, each device cycling through the targets in its own order.\n- ``traffic``: iperf3 from the devices of ``on`` to those of ``to``\n  (round-robin), ``protocol`` at ``bitrate`` per flow.\n- ``wait``: ``seconds`` of nothing.\n\nIt starts ``after`` the previous item ends (the items still running till\nthe end never hold it back) or ``with`` it, and stops when it ``exit``s\n(a repeating command never does), ``after`` ``seconds``, or at the\n``end`` of the recording. Its traffic gets ``label``: what its devices\nstart while it runs, what a host it reaches over ssh starts, what the\ndevices of ``also`` start.",
+        "description": "One item of the recording's timeline.\n\n- ``command``: runs on every device of ``on``; ``{target}`` in it is the\n  address of a device of ``to``: without ``repeat_s`` the command runs\n  once per target, in order; with it, again ``repeat_s`` seconds after\n  each run, each device cycling through the targets in its own order.\n- ``traffic``: iperf3 from the devices of ``on`` to those of ``to``\n  (round-robin), ``protocol`` at ``bitrate`` per flow.\n- ``wait``: ``seconds`` of nothing.\n\nIt starts ``after`` the previous item ends (the items still running till\nthe end never hold it back) or ``with`` it, and stops when it ``exit``s\n(a repeating command never does), ``after`` ``seconds``, or at the\n``end`` of the recording. Its traffic gets ``label``: what its devices\nstart while it runs, what a host it reaches over ssh starts, what the\ndevices of ``also`` start.",
         "properties": {
           "also": {
             "$ref": "#/components/schemas/DatasetTargets"
@@ -2150,7 +2150,7 @@
         "type": "object"
       },
       "DatasetBackground": {
-        "description": "Before the timeline (read as ``activity``). Something that runs the\nwhole recording: a command repeated every\n``every_s`` (``repeat``), a command kept running (``run``), or iperf3\n``traffic``. Its traffic gets ``label`` (empty: none). On a ``group`` it\nruns on every member: ``{to}`` in the command is an address of the\n``to_group``'s members; traffic goes from the members to the\n``to_group``'s at ``bitrate``.",
+        "description": "Before the timeline (read as ``activity``). Something that runs the\nwhole recording: a command repeated every\n``every_s`` (``repeat``), a command kept running (``run``), or iperf3\n``traffic``. Its traffic gets ``label`` (empty: none). On a ``group`` it\nruns on every member: ``{target}`` in the command is an address of the\n``to_group``'s members; traffic goes from the members to the\n``to_group``'s at ``bitrate``.",
         "properties": {
           "bitrate": {
             "default": "1M",
