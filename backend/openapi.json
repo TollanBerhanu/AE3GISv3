@@ -416,6 +416,44 @@
         "title": "AgentDecisionIn",
         "type": "object"
       },
+      "AgentExplainIn": {
+        "description": "A tutorial's command to explain, sent inline: it may not be saved yet.",
+        "properties": {
+          "before": {
+            "items": {
+              "maxLength": 8000,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Before",
+            "type": "array"
+          },
+          "command": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "title": "AgentExplainIn",
+        "type": "object"
+      },
+      "AgentExplainOut": {
+        "properties": {
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "explanation"
+        ],
+        "title": "AgentExplainOut",
+        "type": "object"
+      },
       "AgentMessageOut": {
         "properties": {
           "content": {
@@ -8342,6 +8380,66 @@
           }
         },
         "summary": "Send Message",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/explain": {
+      "post": {
+        "description": "What a tutorial's command and its options do, for whoever has the agent or\nthe tutor. Nothing is stored: an instructor saves the text with the step.",
+        "operationId": "explain_api_v1_agent_explain_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentExplainIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentExplainOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain",
         "tags": [
           "agent"
         ]
