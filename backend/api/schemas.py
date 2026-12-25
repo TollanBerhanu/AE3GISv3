@@ -9,7 +9,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 
 class Diagnostic(BaseModel):
@@ -1399,6 +1406,21 @@ class AgentSendOut(BaseModel):
     # True: the message went to the run already in progress (it reads it next turn).
     queued: bool
     message: AgentMessageOut
+
+
+class AgentExplainIn(BaseModel):
+    """A tutorial's command to explain, sent inline: it may not be saved yet."""
+
+    command: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+    # The commands before it on the same device, oldest first.
+    before: list[Annotated[str, Field(max_length=8000)]] = Field(
+        default_factory=list, max_length=20
+    )
+
+
+class AgentExplainOut(BaseModel):
+    # Markdown: a sentence, then a line per option.
+    explanation: str
 
 
 class AgentDecisionIn(BaseModel):

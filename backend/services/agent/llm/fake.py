@@ -68,9 +68,15 @@ class FakeProvider:
     def _demo(self, history: list[Message], tools: set[str]) -> Turn:
         """A few canned flows on the open topology, enough to drive every part of
         the sidebar: "add …" (read, then edit), "deploy", "destroy" (asks for
-        approval), anything else (read and summarise)."""
+        approval), anything else (read and summarise). A command to explain
+        (``services.agent.explain``) gets a line per word."""
         start = max((i for i, m in enumerate(history) if m.role == "user"), default=0)
         text = str(history[start].content.get("text") or "") if history else ""
+        command = re.search(r"<command>\n(.*)\n</command>", text, re.S)
+        if command and not tools:
+            program, *rest = command.group(1).split()
+            lines = [f"Runs `{program}` (a demo explanation: no model is connected).", ""]
+            return reply("\n".join(lines + [f"- `{w}`: part of the command" for w in rest]))
         words = text.split("</context>")[-1].lower()
         open_id = re.search(r"open topology: .*?\[([A-Za-z0-9_-]+)\]", text)
         tid = open_id.group(1) if open_id else None
