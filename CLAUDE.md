@@ -95,7 +95,11 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   `engine_state` is saved before the engine runs so failures clean up and leave
   `status=error`; `destroy?save=true` first commits every node to
   `ae3gis.local/snapshot/…` (`domain/saved_state.py`, `Topology.saved_state`) and
-  the next deploy resumes nodes from those images, see ARCHITECTURE §5.5a), `jobs` (`JobRunner`: in-process asyncio tasks, one per job
+  the next deploy resumes nodes from those images, see ARCHITECTURE §5.5a),
+  `checkpoints` (named saves of a running lab as files in `data/checkpoints/`; going
+  back = the checkpoint becomes the `saved_state` and its devices and links the
+  design's, then an ordinary deploy; an image goes when no record names it,
+  ARCHITECTURE §5.5b), `jobs` (`JobRunner`: in-process asyncio tasks, one per job
   **subject** — `topology:<id>`, `image:<ref>`, `source:<name>`,
   `registry:<id>`, `capture:<topo>:<node>:<iface>`, `traffic:<topo>`, `monitor:<topo>`,
   `scenario:<topo>`, `background:<topo>`, `dataset:<topo>`, `dataset-build:<rec>`,
@@ -202,7 +206,7 @@ list_sidecars/remove_sidecars/node_runtime_info/environment for captures, and
 start_helper/node_pids/list_containers for monitors, traffic and benchmarks,
 exec_detached/data_mount for dataset recordings (a command in many nodes with
 nothing attached; the backend's data volume, mounted writable into a helper),
-snapshot_nodes/remove_images for saved lab state).
+snapshot_nodes/snapshot_refs/remove_images for saved lab state and checkpoints).
 Routers never
 import an engine; services get it from `app.state`. Re-homing a deferred
 feature (exec/script runner, packet capture, telemetry) = extend this
@@ -428,7 +432,8 @@ tables record every long operation.
   the right; variant `ImagePicker`, status line, `RequiredImagesBanner` over
   the canvas, build/sync/cancel actions);
   `features/jobs/JobLog` follows any job's log; the TopBar status badge opens
-  `JobDetailsPopover` (steps + deploy/build logs).
+  `JobDetailsPopover` (steps + deploy/build logs). Checkpoints: `CheckpointsButton`
+  beside Destroy + `deployment/checkpoints.ts`.
   Capture: `features/capture` (StartCaptureDialog from edge/device menus and the
   inspector, CaptureView = live windowed packet table over the capture
   WebSocket, pcap download, "Open in Wireshark" curl commands). Traffic:
@@ -530,7 +535,9 @@ tables record every long operation.
   `{id}/reset` (copy ← its source's latest), `PUT {id}/published`. Summaries carry
   `owner`, `published`, `source_id`, `update_available`.
 - `topologies/{id}/deploy|destroy[?save=true]` → 202 with a job;
-  `DELETE topologies/{id}/saved-state`; `jobs/{id}`,
+  `DELETE topologies/{id}/saved-state`;
+  `topologies/{id}/checkpoints` (GET, POST `{name}` → 202 + a job), `…/{cid}/restore[?save=true]`
+  (202 + a job), `DELETE …/{cid}`; `jobs/{id}`,
   `jobs/{id}/log?offset=`, `jobs/{id}/cancel`, `jobs/{id}/stop`,
   `jobs/{id}/artifacts[/{name}]`; `topologies/{id}/jobs`, `topologies/{id}/interfaces`;
   WebSocket `topologies/ws/{id}/exec/{container}`.
