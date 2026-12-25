@@ -13,7 +13,7 @@ from services.agent import explain as explain_service
 from services.agent.llm.anthropic import AnthropicProvider
 from services.agent.llm.base import Message, Turn
 from services.agent.llm.fake import FakeProvider, reply
-from services.agent.prompts import EXPLAIN
+from services.agent.prompts import EXPLAIN, TUTOR
 from tests.conftest import ADMIN_PASSWORD, Classroom, make_settings
 
 URL = "/api/v1/agent/explain"
@@ -77,6 +77,44 @@ def test_a_student_needs_the_tutor(tmp_path: Path, fake_engine: FakeEngine):
         r = c.put("/api/v1/class", json={"tutor_enabled": True}, headers=room.admin)
         assert r.status_code == 200, r.text
         assert c.post(URL, json={"command": "id"}, headers=alice).status_code == 200
+
+
+def test_a_question_about_a_step_is_a_tutor_chat(tmp_path: Path, fake_engine: FakeEngine):
+    """Asked under the step, but saved and readable by the instructor like any other."""
+    app = create_app(
+        make_settings(tmp_path, admin_password=ADMIN_PASSWORD, agent_provider="fake"), fake_engine
+    )
+    with TestClient(app) as c:
+        room = Classroom(c, app)
+        alice = room.student("alice", teacher="tess")
+        tess = room.teacher("tess")
+        c.put("/api/v1/class", json={"tutor_enabled": True}, headers=tess)
+        FakeProvider.script.append(reply("It never finishes the handshake."))
+        chat = c.post(
+            "/api/v1/agent/chats", json={"title": "nmap -sS 10.0.2.5"}, headers=alice
+        ).json()
+        step = {"command": "nmap -sS 10.0.2.5", "before": ["ssh root@10.0.1.5"]}
+        r = c.post(
+            f"/api/v1/agent/chats/{chat['id']}/messages",
+            json={
+                "text": "Why SYN only?",
+                "context": {"step": {**step, "explanation": TEXT}},
+            },
+            headers=alice,
+        )
+        assert r.status_code == 202, r.text
+        c.portal.call(app.state.runner.wait_idle)
+        seen = FakeProvider.calls[0]
+        asked = seen["history"][0].content["text"]
+        assert seen["system"] == TUTOR
+        assert asked.index("ssh root@10.0.1.5") < asked.index("<command>\nnmap -sS 10.0.2.5")
+        assert TEXT in asked and asked.endswith("Why SYN only?")
+        read = c.get(f"/api/v1/agent/chats/{chat['id']}", headers=tess).json()
+        assert read["title"] == "nmap -sS 10.0.2.5" and read["can_send"] is False
+        assert [m["content"]["text"] for m in read["messages"]] == [
+            "Why SYN only?",
+            "It never finishes the handshake.",
+        ]
 
 
 def _refused() -> Turn:

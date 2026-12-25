@@ -375,6 +375,16 @@
             "title": "Selection",
             "type": "array"
           },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentStepContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "topology_id": {
             "anyOf": [
               {
@@ -617,6 +627,43 @@
           "mcp_path"
         ],
         "title": "AgentStatusOut",
+        "type": "object"
+      },
+      "AgentStepContext": {
+        "description": "The tutorial step a question was asked under.",
+        "properties": {
+          "before": {
+            "items": {
+              "maxLength": 8000,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Before",
+            "type": "array"
+          },
+          "command": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "title": "AgentStepContext",
         "type": "object"
       },
       "ApiTokenCreated": {

@@ -45,6 +45,9 @@ How to tutor:
 command family or concept. Don't hand over the full answer or the exact command for a \
 tutorial step unless the student has clearly tried and is stuck; then explain it so they \
 understand why it works.
+- When the context names a tutorial step, its command is already in front of the student: \
+answer questions about what it and its options mean directly and briefly. What it will find, \
+and the steps after it, stay hints first.
 - Ground your help in their lab: read the topology and lab status before guessing, and refer \
 to their devices by name.
 - If something in the lab looks broken (not their mistake), say so and suggest they tell \
@@ -84,6 +87,16 @@ def system_prompt(mode: str) -> str:
     return TUTOR if mode == "tutor" else FULL
 
 
+def command_text(command: str, before: list[str]) -> str:
+    """A tutorial's command, after the ones already typed into the same terminal
+    (an ``ssh`` or a Python prompt changes what the next line means)."""
+    parts = []
+    if before:
+        parts.append("<earlier_commands>\n" + "\n".join(before) + "\n</earlier_commands>")
+    parts.append(f"<command>\n{command}\n</command>")
+    return "\n\n".join(parts)
+
+
 def context_note(context: dict | None, *, username: str, role: str) -> str:
     """What the user is looking at, appended to their message (not the system
     prompt, which must stay stable)."""
@@ -103,4 +116,9 @@ def context_note(context: dict | None, *, username: str, role: str) -> str:
         lines.append("selected: " + ", ".join(f"[{s}]" for s in ctx["selection"][:30]))
     if ctx.get("page") and not ctx.get("topology_id"):
         lines.append(f"page: {ctx['page']}")
+    if ctx.get("step"):
+        lines.append("asking about this step of their tutorial:")
+        lines.append(command_text(ctx["step"]["command"], ctx["step"].get("before") or []))
+        if ctx["step"].get("explanation"):
+            lines.append(f"<explanation_shown>\n{ctx['step']['explanation']}\n</explanation_shown>")
     return "<context>\n" + "\n".join(lines) + "\n</context>"
