@@ -370,11 +370,16 @@ class DeploymentEngine(Protocol):
     ) -> dict[str, str]:
         """Commit each of the lab's node containers to ``repository:<machine>-<suffix>``.
 
-        Runs ``domain.saved_state.PREPARE_SCRIPT`` in each running node first.
+        Each node is paused only while its own commit runs, and carries on as
+        before (``domain.saved_state``'s PREPARE_SCRIPT and FINISH_SCRIPT run around it).
         The image keeps its base image's config (CMD, entrypoint, labels). Returns
         node id -> image ref; nodes without a container are left out. On failure
         removes what it committed and raises.
         """
+        ...
+
+    async def snapshot_refs(self, repository: str) -> list[str]:
+        """Every local image ref in a snapshot repository."""
         ...
 
     async def remove_images(self, refs: list[str]) -> None:
