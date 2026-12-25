@@ -11,7 +11,7 @@
 // Fields the deployment engine reads (backend/domain/plan.py): site/subnet/
 // container `id`, container `name`/`type`/`ip`/`image`/`interfaces`/`mirrorTo`,
 // subnet `cidr`/`gateway`, connection `from`/`to`/`fromContainer`/`toContainer`/
-// `fromInterface`/`toInterface`, and topology `name`. Everything else is editor-only.
+// `fromInterface`/`toInterface`/`conditions`, and topology `name`. Everything else is editor-only.
 import type { components } from '@/api/schema';
 
 export type ContainerType = string;
@@ -73,6 +73,14 @@ export interface Container {
   [key: string]: unknown;
 }
 
+/** Network conditions of a link, each way (`lib/linkConditions.ts`). */
+export interface LinkConditions {
+  delayMs?: number;
+  jitterMs?: number;
+  lossPct?: number;
+  rateMbit?: number;
+}
+
 export interface Connection {
   /** Stable editor id. Always present after normalizeTopology(); optional in
    *  the type only so hand-written/imported JSON without ids still loads. */
@@ -84,6 +92,8 @@ export interface Connection {
   toInterface?: string;
   fromContainer?: string;
   toContainer?: string;
+  /** Delay, jitter, loss and bandwidth; unset = an ordinary link. */
+  conditions?: LinkConditions;
   [key: string]: unknown;
 }
 

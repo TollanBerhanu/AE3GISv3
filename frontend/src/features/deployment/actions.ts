@@ -4,6 +4,7 @@ import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { toast } from '@/ui';
 import { startPolling, stopPolling } from './statusPolling';
+import { linkSyncInFlight } from './linkSync';
 
 async function withBusy<T>(fn: () => Promise<T>): Promise<T> {
   useAppStore.getState().setBusy(true);
@@ -36,6 +37,7 @@ function isOthersForStudent(rec: api.TopologyRecord): boolean {
 
 /** Save the current topology; returns its backend id (assigned on first save) or null on failure. */
 export async function saveTopology(name?: string): Promise<string | null> {
+  await linkSyncInFlight();
   return withBusy(async () => {
     const s = useAppStore.getState();
     const displayName = name || s.topology.name || s.backendName || 'Untitled topology';
@@ -81,7 +83,8 @@ let refreshing: string | null = null;
  *  has unsaved changes, which are never overwritten: then say so instead. */
 export async function refreshFromServer(id: string, { notifyIfDirty = true } = {}): Promise<boolean> {
   const st = useAppStore.getState();
-  if (st.backendId !== id || refreshing === id) return false;
+  // Our own link change arriving is no change from elsewhere.
+  if (st.backendId !== id || refreshing === id || linkSyncInFlight()) return false;
   if (st.dirty) {
     if (notifyIfDirty) notifyChangedElsewhere(id);
     return false;

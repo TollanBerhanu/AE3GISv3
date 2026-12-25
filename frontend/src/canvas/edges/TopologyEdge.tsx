@@ -74,7 +74,7 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
           <div
             className={cn(
               'nodrag nopan pointer-events-auto absolute rounded-md border px-1.5 py-0.5 text-2xs font-medium shadow-sm',
-              selected ? 'border-accent bg-accent-soft text-accent' : 'border-border bg-surface text-fg-muted',
+              selected ? 'border-accent bg-surface text-accent' : 'border-border bg-surface text-fg-muted',
             )}
             style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
           >
