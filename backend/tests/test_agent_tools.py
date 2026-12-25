@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from domain.agent_views import tutorial_text
 from services.accounts import Identity
 from services.agent.tools import load_all, tools_for
 from tests.agent_helpers import call_tool, identity_of
@@ -133,3 +134,11 @@ def test_tools_respect_topology_access(classroom):
         ops=[{"op": "update", "id": "hA", "set": {"name": "fixed"}}],
     )
     assert not r.is_error, r.text
+
+
+def test_the_agent_reads_a_steps_explanation():
+    cell = {"id": "c1", "kind": "command", "containerId": "h", "command": "id"}
+    tut = {"id": "t", "title": "T", "cells": [cell]}
+    assert "explanation" not in tutorial_text(tut)
+    cell["explanation"] = "Shows who you are."
+    assert "explanation: Shows who you are." in tutorial_text(tut)

@@ -162,6 +162,8 @@ def tutorial_text(tutorial: Json, names: dict[str, str] | None = None) -> str:
             lines.append(
                 f"  [{i}] command on {names.get(cid, cid)} [{cell.get('id')}]: {cell.get('command')}"
             )
+            if cell.get("explanation"):
+                lines.append(f"      explanation: {clip(str(cell['explanation']), 1200)}")
         else:
             lines.append(
                 f"  [{i}] note [{cell.get('id')}]: {clip(str(cell.get('source') or ''), 1200)}"
