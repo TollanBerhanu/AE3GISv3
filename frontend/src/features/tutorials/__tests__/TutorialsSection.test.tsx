@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/ui';
 import { CATALOG } from '@/test/catalogFixture';
 import * as api from '@/api/client';
 import { useAgentStore } from '@/features/agent/agentStore';
+import { followRun } from '@/features/agent/stream';
 import { TutorialsSection } from '../TutorialsSection';
 
 // The terminal is a seam: assert what would be typed into it. `shell` says what
@@ -25,6 +26,9 @@ vi.mock('@/features/terminal/sessions', () => ({
   }),
   getSession: (tabId: string) => ({ interrupt: () => { shell.interrupts.push(tabId); return true; } }),
 }));
+
+// Following a run opens a WebSocket: there is no backend here.
+vi.mock('@/features/agent/stream', () => ({ followRun: vi.fn(), resync: vi.fn(), unfollow: vi.fn() }));
 
 // The panel turns the live lab view on; no backend to connect to here.
 vi.mock('@/features/pulse/useLabPulse', () => ({ useLabPulse: () => {} }));
@@ -171,87 +175,185 @@ describe('TutorialsSection for a student', () => {
 
 describe('explaining a command', () => {
   const TEXT = 'Scans the subnet.\n\n- `-sn`: only finds hosts, no ports';
+  const HINT = 'What this command does';
+  const ASK = 'Ask about this command';
+  const GENERATE = 'Generate explanation';
   const explain = vi.spyOn(api, 'explainCommand');
+  const createChat = vi.spyOn(api, 'createAgentChat');
+  const send = vi.spyOn(api, 'sendAgentMessage');
   const mode = (m: 'full' | 'tutor' | null) =>
     useAgentStore.setState({ status: { enabled: !!m, provider: 'fake', model: null, mode: m, reason: null, mcp_path: '' } });
   const student = () => useAppStore.setState({ user: { id: 's1', username: 'alice', role: 'student', must_change_password: false, env_managed: false } });
   const first = (id: string) => S().topology.tutorials!.find((t) => t.id === id)!.cells[1];
+  const none = (name: string) => expect(screen.queryByRole('button', { name })).toBeNull();
 
-  beforeEach(() => { explain.mockReset().mockResolvedValue(TEXT); });
-  afterEach(() => { useAppStore.setState({ user: null }); useAgentStore.setState({ status: null }); });
+  const chat = (id: string, title: string): api.AgentChat => ({
+    id, title, mode: 'tutor', topology_id: null, topology_name: null, auto_approve: false, owner: null,
+    created_at: '2026-12-25T10:00:00Z', updated_at: '2026-12-25T10:00:00Z', active_job_id: null,
+  });
+  const message = (seq: number, role: 'user' | 'assistant', text: string): api.AgentMessage =>
+    ({ id: seq, seq, role, content: { text }, job_id: 'job1', created_at: '2026-12-25T10:00:00Z' });
+  const ask = (question: string) => {
+    const box = screen.getByRole('textbox', { name: 'Question about this command' });
+    fireEvent.change(box, { target: { value: question } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+  };
 
-  it('shows a saved explanation under its step, with no model needed', () => {
+  beforeEach(() => {
+    explain.mockReset().mockResolvedValue(TEXT);
+    createChat.mockReset().mockImplementation(async (body) => chat('chat1', body?.title ?? ''));
+    let seq = 0;
+    send.mockReset().mockImplementation(async (_id, text) => ({ job_id: 'job1', queued: false, message: message((seq += 2) - 1, 'user', text) }));
+  });
+  afterEach(() => {
+    useAppStore.setState({ user: null, agentOpen: false, agentChatId: null });
+    useAgentStore.setState({ status: null, byId: {}, chats: null });
+  });
+
+  it('puts a saved explanation behind a hint icon, with no model needed', () => {
     const { id, c1 } = setup();
     S().updateTutorialCell(id, c1, { explanation: TEXT });
     student();
     S().openTutorial(id);
     renderSection();
-    const button = screen.getByRole('button', { name: 'Explain' }); // the other steps have none
+    const hint = screen.getByRole('button', { name: HINT }); // the other steps have none
     expect(screen.queryByText(/Scans the subnet/)).toBeNull();
-    fireEvent.click(button);
-    expect(button).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(hint);
+    expect(hint).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Scans the subnet.')).toBeInTheDocument();
     expect(screen.getByText('-sn')).toBeInTheDocument();
-    fireEvent.click(button);
+    expect(screen.queryByRole('textbox')).toBeNull(); // no tutor to ask
+    fireEvent.click(hint);
     expect(screen.queryByText('Scans the subnet.')).toBeNull();
     expect(explain).not.toHaveBeenCalled();
   });
 
-  it('offers nothing when a step has none and the student has no tutor', () => {
+  it('shows no icon when a step has none and the student has no tutor', () => {
     const { id } = setup();
     student();
     S().openTutorial(id);
     renderSection();
-    expect(screen.queryByRole('button', { name: 'Explain' })).toBeNull();
+    none(HINT);
+    none(ASK);
   });
 
-  it('asks the tutor once for a step without one, and keeps it out of the design', async () => {
+  it('lets a student with the tutor have one written, kept out of the design', async () => {
     const { id, c2 } = setup();
     student();
     mode('tutor');
     S().openTutorial(id);
     renderSection();
-    const button = screen.getAllByRole('button', { name: 'Explain' })[1];
-    fireEvent.click(button);
+    fireEvent.click(screen.getAllByRole('button', { name: ASK })[1]);
+    expect(explain).not.toHaveBeenCalled(); // opening it asks for nothing yet
+    fireEvent.click(screen.getByRole('button', { name: 'Explain this command' }));
     expect(screen.getByText('Explaining…')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Scans the subnet.')).toBeInTheDocument());
+    none('Explain this command');
     expect(explain).toHaveBeenCalledWith('ssh root@10.0.5.20', ['nmap -sn 10.0.5.0/24']);
     expect(S().tutorExplanations[c2].text).toBe(TEXT);
     expect(S().dirty).toBe(false);
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // It is a hint now, like a saved one.
+    const hint = screen.getByRole('button', { name: HINT });
+    fireEvent.click(hint);
+    fireEvent.click(hint);
     expect(screen.getByText('Scans the subnet.')).toBeInTheDocument();
     expect(explain).toHaveBeenCalledTimes(1);
   });
 
-  it('closes again when the tutor cannot answer', async () => {
+  it('offers it again when the tutor cannot answer', async () => {
     const { id } = setup();
     explain.mockRejectedValue(new Error('rate-limited'));
     student();
     mode('tutor');
     S().openTutorial(id);
     renderSection();
-    const button = screen.getAllByRole('button', { name: 'Explain' })[0];
-    fireEvent.click(button);
-    await waitFor(() => expect(button).toHaveAttribute('aria-expanded', 'false'));
+    fireEvent.click(screen.getAllByRole('button', { name: ASK })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Explain this command' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Explain this command' })).toBeInTheDocument());
     expect(screen.queryByText('Explaining…')).toBeNull();
   });
 
-  it('lets the author generate, edit and remove one', async () => {
+  it('answers questions under the step, in one saved chat, and says who can read it', async () => {
+    const { id, c2 } = setup();
+    S().updateTutorialCell(id, c2, { explanation: TEXT });
+    S().markClean();
+    student();
+    mode('tutor');
+    S().openTutorial(id);
+    renderSection();
+    deploy();
+    fireEvent.click(screen.getByRole('button', { name: HINT }));
+    expect(screen.getByText(/Your instructor can read/)).toBeInTheDocument();
+    ask('What is root?');
+    await waitFor(() => expect(followRun).toHaveBeenCalledWith('chat1', 'job1'));
+    expect(createChat).toHaveBeenCalledWith({ topology_id: 'topo1', title: 'ssh root@10.0.5.20' });
+    expect(send.mock.calls[0][2]).toMatchObject({
+      step: { command: 'ssh root@10.0.5.20', before: ['nmap -sn 10.0.5.0/24'], explanation: TEXT },
+    });
+    expect(screen.getByText('What is root?')).toBeInTheDocument();
+    act(() => useAgentStore.getState().addMessage('chat1', message(2, 'assistant', 'The administrator account.')));
+    expect(screen.getByText('The administrator account.')).toBeInTheDocument();
+    // The panel stays shut, and editing is not paused.
+    expect(S().agentOpen).toBe(false);
+    expect(S().agentLock).toBeNull();
+    ask('And 10.0.5.20?');
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send.mock.calls[1][0]).toBe('chat1');
+    expect(createChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts a new chat when the step’s was deleted, and gives an unsent question back', async () => {
+    const { id, c1 } = setup();
+    student();
+    mode('tutor');
+    S().openTutorial(id);
+    S().setStepChat(c1, 'deleted');
+    createChat.mockRejectedValueOnce(new Error('offline'));
+    renderSection();
+    fireEvent.click(screen.getAllByRole('button', { name: ASK })[0]);
+    ask('Why?');
+    const box = screen.getByRole('textbox', { name: 'Question about this command' });
+    await waitFor(() => expect(box).toHaveValue('Why?'));
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(send).toHaveBeenCalledWith('chat1', 'Why?', expect.anything()));
+    await waitFor(() => expect(box).toHaveValue(''));
+  });
+
+  it('keeps Shift+Enter in the question from running the step', () => {
+    const { id } = setup();
+    student();
+    mode('tutor');
+    S().openTutorial(id);
+    renderSection();
+    deploy();
+    fireEvent.click(screen.getAllByRole('button', { name: ASK })[0]);
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Question about this command' }), { key: 'Enter', shiftKey: true });
+    expect(send).not.toHaveBeenCalled();
+    expect(typed).toEqual([]);
+  });
+
+  it('lets the author generate, edit and remove one from the same icon', async () => {
     const { id } = setup();
     mode('full');
     S().openTutorial(id, { edit: true });
     renderSection();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate explanation' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: GENERATE })[0]);
     const box = await screen.findByRole('textbox', { name: 'Explanation' });
     expect(first(id)).toMatchObject({ explanation: TEXT });
     expect(S().dirty).toBe(true);
     fireEvent.change(box, { target: { value: 'Finds live hosts.' } });
     fireEvent.blur(box);
     expect(first(id)).toMatchObject({ explanation: 'Finds live hosts.' });
+    const hint = screen.getByRole('button', { name: HINT });
+    fireEvent.click(hint);
+    expect(screen.queryByRole('textbox', { name: 'Explanation' })).toBeNull();
+    fireEvent.click(hint);
     fireEvent.click(screen.getByRole('button', { name: 'Remove explanation' }));
     expect(first(id)).not.toHaveProperty('explanation');
     expect(screen.queryByRole('textbox', { name: 'Explanation' })).toBeNull();
+    none(HINT);
+    expect(explain).toHaveBeenCalledTimes(1);
   });
 
   it('drops an answer about a command that changed meanwhile', async () => {
@@ -261,18 +363,21 @@ describe('explaining a command', () => {
     mode('full');
     S().openTutorial(id, { edit: true });
     renderSection();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Generate explanation' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: GENERATE })[0]);
     act(() => S().updateTutorialCell(id, c1, { command: 'whoami' }));
     await act(async () => answer(TEXT));
     expect(first(id)).toMatchObject({ command: 'whoami' });
     expect(first(id)).not.toHaveProperty('explanation');
   });
 
-  it('gives the author no Generate without the agent', () => {
+  it('gives the author no icon without the agent, or outside edit mode', () => {
     const { id } = setup();
     S().openTutorial(id, { edit: true });
     renderSection();
-    expect(screen.queryByRole('button', { name: 'Generate explanation' })).toBeNull();
+    none(GENERATE);
+    act(() => { mode('full'); S().setTutorialEditing(id, false); });
+    none(ASK);
+    none(GENERATE);
   });
 });
 
