@@ -26,6 +26,17 @@ export function nextCell(tutorial: Tutorial, runs: TutorialRuns | undefined): Tu
   return cells[latest + 1] ?? null;
 }
 
+/** The commands typed into a cell's terminal before it (the last 20), oldest
+ *  first: an ssh or a REPL among them changes what the cell's command means. */
+export function commandsBefore(tutorial: Tutorial, cell: TutorialCommandCell): string[] {
+  const cells = commandCells(tutorial);
+  return cells
+    .slice(0, cells.findIndex((c) => c.id === cell.id))
+    .filter((c) => c.containerId === cell.containerId && c.command.trim())
+    .map((c) => c.command)
+    .slice(-20);
+}
+
 /** Whether a tutorial differs from the last save. Edits copy only what they
  *  touch (immer), so an unchanged tutorial is the very object that was saved. */
 export function isTutorialUnsaved(tutorialId: string, topology: TopologyData, saved: TopologyData | null): boolean {

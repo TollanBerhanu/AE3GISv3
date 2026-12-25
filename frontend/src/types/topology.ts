@@ -154,6 +154,9 @@ export interface TutorialCommandCell {
   kind: 'command';
   containerId: string;
   command: string;
+  /** What the command and its options do (Markdown), reviewed by the author.
+   *  It belongs to this command: changing the command removes it. */
+  explanation?: string;
   [key: string]: unknown;
 }
 
