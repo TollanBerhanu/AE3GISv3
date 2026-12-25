@@ -206,6 +206,8 @@ export interface ViewSlice {
   /** Ids drawn expanded in place (group nodes). Per session, not persisted. */
   expanded: Record<string, true>;
   selection: Selection;
+  /** The connection whose conditions the inspector should put the cursor in, once. */
+  conditionsFocus: string | null;
   /** Current canvas zoom (for the status bar). */
   zoom: number;
   purdueOpen: boolean;
@@ -226,6 +228,9 @@ export interface ViewSlice {
   /** How library sections are ordered (persisted). */
   librarySort: LibrarySort;
 
+  setConditionsFocus: (connectionId: string | null) => void;
+  /** Select a link and open the inspector at its conditions. */
+  openLinkConditions: (connectionId: string) => void;
   setZoom: (zoom: number) => void;
   setPurdueOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;

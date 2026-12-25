@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useAppStore } from '@/store';
 import { LinkConditionsSection } from '../LinkConditionsSection';
@@ -42,5 +42,17 @@ describe('LinkConditionsSection', () => {
     await commit('Jitter (ms)', '10');
     await commit('Delay (ms)', '4');
     expect(stored()).toEqual({ delayMs: 4, jitterMs: 4 });
+  });
+
+  it('unfolds and takes the cursor when the link menu asks for custom values', async () => {
+    useAppStore.getState().setInspectorOpen(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Conditions' }));
+    expect(screen.queryByLabelText('Delay (ms)')).toBeNull();
+    act(() => useAppStore.getState().openLinkConditions('c1'));
+    expect(screen.getByLabelText('Delay (ms)')).toHaveFocus();
+    expect(useAppStore.getState()).toMatchObject({ inspectorOpen: true, selection: { edgeIds: ['c1'] }, conditionsFocus: null });
+    // Only once: folding it again stays folded.
+    await userEvent.click(screen.getByRole('button', { name: 'Conditions' }));
+    expect(screen.queryByLabelText('Delay (ms)')).toBeNull();
   });
 });

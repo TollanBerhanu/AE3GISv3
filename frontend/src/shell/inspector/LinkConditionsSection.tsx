@@ -1,5 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { useAppStore } from '@/store';
-import { cleanConditions, CONDITION_PRESETS, presetOf } from '@/lib/linkConditions';
+import { choiceOf, cleanConditions, CONDITION_CHOICES } from '@/lib/linkConditions';
 import type { Connection, LinkConditions } from '@/types/topology';
 import { Select } from '@/ui';
 import { CommitInput } from './CommitInput';
@@ -19,7 +20,17 @@ export function LinkConditionsSection({ connection }: { connection: Connection }
   const error = useAppStore((s) => s.linkErrors[id]);
   const c = cleanConditions(connection.conditions);
   const set = (next: LinkConditions | undefined) => useAppStore.getState().updateConnection(id, { conditions: cleanConditions(next) });
-  const selected = c ? (presetOf(c)?.id ?? 'custom') : 'lan';
+  const selected = choiceOf(c);
+
+  // "Custom…" in the link's menu leads here: unfold, and put the cursor in the first field.
+  const requested = useAppStore((s) => s.conditionsFocus === id);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!requested) return;
+    first.current?.focus();
+    first.current?.select();
+    useAppStore.getState().setConditionsFocus(null);
+  }, [requested]);
 
   const commit = (key: keyof LinkConditions, text: string) => {
     const next = { ...c, [key]: Number(text) };
@@ -36,14 +47,13 @@ export function LinkConditionsSection({ connection }: { connection: Connection }
   };
 
   return (
-    <Section title="Conditions">
+    <Section title="Conditions" reveal={requested}>
       <Select
         aria-label="Preset"
         value={selected}
-        onValueChange={(v) => set(CONDITION_PRESETS.find((p) => p.id === v)?.conditions)}
+        onValueChange={(v) => set(CONDITION_CHOICES.find((x) => x.id === v)?.conditions)}
         options={[
-          { value: 'lan', label: 'LAN (no limits)' },
-          ...CONDITION_PRESETS.map((p) => ({ value: p.id, label: p.name })),
+          ...CONDITION_CHOICES.map((x) => ({ value: x.id as string, label: x.name })),
           // Any other values; reached by typing them below.
           ...(selected === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []),
         ]}
@@ -52,6 +62,7 @@ export function LinkConditionsSection({ connection }: { connection: Connection }
         {FIELDS.map((f) => (
           <Row key={f.key} label={f.label}>
             <CommitInput
+              ref={f.key === 'delayMs' ? first : undefined}
               aria-label={f.label}
               inputMode="decimal"
               value={c?.[f.key] ? String(c[f.key]) : ''}
