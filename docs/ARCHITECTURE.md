@@ -1104,6 +1104,11 @@ browser sidebar ──REST + WS /api/v1/agent──▶ services/agent/runner.py 
   means something else. The prompt explains what is written and gives away no
   result, so it does not undercut the tutor's hints-first rule: the student
   already has the command. Nothing is stored; the caller keeps the text (§6.6).
+- **A question about a command** is not that: it is a tutor chat like any other
+  (saved, listed, read by the instructor), only shown under the step (§6.6). The
+  message's context carries the `step`: its command, the ones before it and the
+  explanation on screen. The tutor answers what the command means directly, and
+  keeps to hints on what it finds and what comes next.
 - **Tool output is data.** Lab nodes are often hostile by design; the prompts say
   so, and the approval gate plus per-user permissions are what actually bound an
   injected instruction.
@@ -1150,7 +1155,7 @@ One Zustand store (`store/index.ts`) built from slices:
 | `document` | Backend id, `version`, deploy status, live `containerStatus`, `activeJob`, `diagnostics` |
 | `view` | Selection, `expanded`, theme, icon style, tool, panel layout, zoom, open dialogs/sheets |
 | `dock` | Dock tabs: terminals, captures, traffic runs, monitors (`openTerminal` wraps it) |
-| `tutorial` | Tutorials UI: section open, open tabs, Edit toggles, steps run and explanations asked for this session (not saved, not undoable) |
+| `tutorial` | Tutorials UI: section open, open tabs, Edit toggles, steps run, explanations asked for and chats opened under a step this session (not saved, not undoable) |
 | `activity` | Captures, traffic runs and monitors in progress (from `/runtime`) |
 | `catalog` | The fetched node catalog |
 | `images` | The `GET /images` report |
@@ -1271,14 +1276,23 @@ on an image that prints no markers, is only *sent*: nothing is claimed about how
 it went. BusyBox ash has no start marker, so a multi-line cell there counts as
 done at its first prompt.
 
-**Explain.** A command cell can carry an `explanation` (Markdown: a sentence, then
-a line per option), opened under the command by its **Explain** button. The author
-generates it in edit mode and edits it there; it saves with the topology like any
-other text. It belongs to its command: changing the command removes it in the same
-undo step (`updateTutorialCell`, and `update` in `domain/topology_edit.py` for the
-agent), so a student never reads about an older command. A step without one shows
-no button, except to a student with the tutor, whose click asks for one; that text
-is theirs for the session (`tutorExplanations`) and never enters the topology.
+**Explain.** A command cell can carry an `explanation` (Markdown: a sentence, then a
+line per option), opened under the command by one icon beside Run; nothing takes
+room until it is clicked. The icon is a hint (a light bulb) where there is an
+explanation, the AI's mark where there is none but the caller can get one, and
+absent otherwise. The author generates it in edit mode and edits it there; it saves
+with the topology like any other text. It belongs to its command: changing the
+command removes it in the same undo step (`updateTutorialCell`, and `update` in
+`domain/topology_edit.py` for the agent), so a student never reads about an older
+command. A student with the tutor can have one written where there is none; that
+text is theirs for the session (`tutorExplanations`) and never enters the topology.
+
+**Questions under a step** (`AskTutor`), for a student with the tutor, go to the
+tutor's ordinary chats (§5.11) rather than to a second, unseen tutor: the first one
+opens a chat named after the command, the answers show in place, and the same chat
+is in the tutor's panel, where the instructor reads it too (the box says so). Which
+chat belongs to which step lasts for the session (`stepChats`). The tutor only
+reads, so a question asked here doesn't pause editing as one from the panel does.
 
 **The lab, live.** While the Tutorials panel is open on a deployed lab the
 canvas follows the lab (§5.7 "Live lab view", `features/pulse`): a link is a

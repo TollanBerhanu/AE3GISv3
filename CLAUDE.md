@@ -452,9 +452,12 @@ tables record every long operation.
   save needed; More → Tutorials… / ⌘K. The shells print OSC 133 prompt markers
   (`engine/terminal.py`), so a cell shows running (Stop = Ctrl-C) / ✓ / `exit N`,
   or just "sent" when the shell can't tell (typed into an ssh, no markers).
-  A cell's `explanation` (Markdown) opens under it with Explain: generated and edited
-  in edit mode, removed with the command it explains; without one only a student
-  with the tutor gets the button (their text stays in the `tutorial` slice).
+  A cell's `explanation` (Markdown) opens under it from one icon beside Run: a hint
+  where there is one, the AI's mark where the caller can get one (an author in edit
+  mode, who also edits it there; a student with the tutor, whose text stays in the
+  `tutorial` slice), else none. It is removed with the command it explains. A student
+  with the tutor can also ask questions there (`AskTutor`): an ordinary tutor chat
+  shown in place (`stepChats`), the step sent as `context.step`.
   While the panel is open the canvas shows the lab live (`features/pulse`):
   links dashed and moving only with traffic, busy devices ringed in their
   tutorial colour (`tutorials/colors.ts`: one `--chart-N` per node, shared with
