@@ -6,9 +6,11 @@ import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { terminalTabId } from '@/store/slices/dockSlice';
 import { locate } from '@/lib/topology';
+import { sendMessage } from '@/features/agent/actions';
+import { useAgentStore } from '@/features/agent/agentStore';
 import type { TopologyData } from '@/types/topology';
 import { toast } from '@/ui';
-import { commandsBefore, nextCell } from './model';
+import { commandsBefore, explanationOf, nextCell } from './model';
 
 /** Show the Tutorials section of the right column. */
 export function openTutorialsPanel(): void {
@@ -106,6 +108,23 @@ export async function explainTutorialCell(tutorialId: string, cellId: string, ke
     toast.error("Couldn't explain this command", { description: api.errorMessage(err) });
     return false;
   }
+}
+
+/** Ask the tutor about a step's command. The first question opens a chat named
+ *  after the command, later ones go on in it. Resolves false if none was sent. */
+export async function askAboutTutorialCell(tutorialId: string, cellId: string, question: string): Promise<boolean> {
+  const asked = commandCell(tutorialId, cellId);
+  if (!asked) return false;
+  const { command } = asked.cell;
+  const { stepChats, setStepChat, tutorExplanations } = useAppStore.getState();
+  const known = stepChats[cellId];
+  // Deleted from the tutor's panel since: start over.
+  const chatId = known && useAgentStore.getState().byId[known] ? known : null;
+  const sent = await sendMessage(chatId, question, {
+    step: { command, before: commandsBefore(asked.tutorial, asked.cell), explanation: explanationOf(asked.cell, tutorExplanations) },
+    onChat: (id) => setStepChat(cellId, id),
+  });
+  return sent !== null;
 }
 
 /** Run the step after the one run last (the first, if none has). */

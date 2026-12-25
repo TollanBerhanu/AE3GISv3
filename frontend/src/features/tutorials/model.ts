@@ -37,6 +37,13 @@ export function commandsBefore(tutorial: Tutorial, cell: TutorialCommandCell): s
     .slice(-20);
 }
 
+/** What a step's command does: the saved text, else the one the tutor gave this
+ *  student (while the command is still the one it explained). */
+export function explanationOf(cell: TutorialCommandCell, asked: Record<string, { command: string; text: string }>): string | undefined {
+  const theirs = asked[cell.id];
+  return cell.explanation ?? (theirs?.command === cell.command ? theirs.text : undefined);
+}
+
 /** Whether a tutorial differs from the last save. Edits copy only what they
  *  touch (immer), so an unchanged tutorial is the very object that was saved. */
 export function isTutorialUnsaved(tutorialId: string, topology: TopologyData, saved: TopologyData | null): boolean {
