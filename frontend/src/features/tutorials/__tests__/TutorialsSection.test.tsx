@@ -4,6 +4,8 @@ import { clearHistory, useAppStore } from '@/store';
 import { applyCatalog } from '@/catalog/catalog';
 import { TooltipProvider } from '@/ui';
 import { CATALOG } from '@/test/catalogFixture';
+import * as api from '@/api/client';
+import { useAgentStore } from '@/features/agent/agentStore';
 import { TutorialsSection } from '../TutorialsSection';
 
 // The terminal is a seam: assert what would be typed into it. `shell` says what
@@ -164,6 +166,113 @@ describe('TutorialsSection for a student', () => {
     expect(screen.queryByRole('button', { name: /Done/ })).toBeNull();
     expect(screen.queryByDisplayValue('SSH pivot')).toBeNull();
     expect(screen.getByRole('button', { name: /Next step/ })).toBeEnabled();
+  });
+});
+
+describe('explaining a command', () => {
+  const TEXT = 'Scans the subnet.\n\n- `-sn`: only finds hosts, no ports';
+  const explain = vi.spyOn(api, 'explainCommand');
+  const mode = (m: 'full' | 'tutor' | null) =>
+    useAgentStore.setState({ status: { enabled: !!m, provider: 'fake', model: null, mode: m, reason: null, mcp_path: '' } });
+  const student = () => useAppStore.setState({ user: { id: 's1', username: 'alice', role: 'student', must_change_password: false, env_managed: false } });
+  const first = (id: string) => S().topology.tutorials!.find((t) => t.id === id)!.cells[1];
+
+  beforeEach(() => { explain.mockReset().mockResolvedValue(TEXT); });
+  afterEach(() => { useAppStore.setState({ user: null }); useAgentStore.setState({ status: null }); });
+
+  it('shows a saved explanation under its step, with no model needed', () => {
+    const { id, c1 } = setup();
+    S().updateTutorialCell(id, c1, { explanation: TEXT });
+    student();
+    S().openTutorial(id);
+    renderSection();
+    const button = screen.getByRole('button', { name: 'Explain' }); // the other steps have none
+    expect(screen.queryByText(/Scans the subnet/)).toBeNull();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Scans the subnet.')).toBeInTheDocument();
+    expect(screen.getByText('-sn')).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(screen.queryByText('Scans the subnet.')).toBeNull();
+    expect(explain).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing when a step has none and the student has no tutor', () => {
+    const { id } = setup();
+    student();
+    S().openTutorial(id);
+    renderSection();
+    expect(screen.queryByRole('button', { name: 'Explain' })).toBeNull();
+  });
+
+  it('asks the tutor once for a step without one, and keeps it out of the design', async () => {
+    const { id, c2 } = setup();
+    student();
+    mode('tutor');
+    S().openTutorial(id);
+    renderSection();
+    const button = screen.getAllByRole('button', { name: 'Explain' })[1];
+    fireEvent.click(button);
+    expect(screen.getByText('Explaining…')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Scans the subnet.')).toBeInTheDocument());
+    expect(explain).toHaveBeenCalledWith('ssh root@10.0.5.20', ['nmap -sn 10.0.5.0/24']);
+    expect(S().tutorExplanations[c2].text).toBe(TEXT);
+    expect(S().dirty).toBe(false);
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(screen.getByText('Scans the subnet.')).toBeInTheDocument();
+    expect(explain).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes again when the tutor cannot answer', async () => {
+    const { id } = setup();
+    explain.mockRejectedValue(new Error('rate-limited'));
+    student();
+    mode('tutor');
+    S().openTutorial(id);
+    renderSection();
+    const button = screen.getAllByRole('button', { name: 'Explain' })[0];
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute('aria-expanded', 'false'));
+    expect(screen.queryByText('Explaining…')).toBeNull();
+  });
+
+  it('lets the author generate, edit and remove one', async () => {
+    const { id } = setup();
+    mode('full');
+    S().openTutorial(id, { edit: true });
+    renderSection();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Generate explanation' })[0]);
+    const box = await screen.findByRole('textbox', { name: 'Explanation' });
+    expect(first(id)).toMatchObject({ explanation: TEXT });
+    expect(S().dirty).toBe(true);
+    fireEvent.change(box, { target: { value: 'Finds live hosts.' } });
+    fireEvent.blur(box);
+    expect(first(id)).toMatchObject({ explanation: 'Finds live hosts.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove explanation' }));
+    expect(first(id)).not.toHaveProperty('explanation');
+    expect(screen.queryByRole('textbox', { name: 'Explanation' })).toBeNull();
+  });
+
+  it('drops an answer about a command that changed meanwhile', async () => {
+    const { id, c1 } = setup();
+    let answer: (text: string) => void = () => {};
+    explain.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    mode('full');
+    S().openTutorial(id, { edit: true });
+    renderSection();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Generate explanation' })[0]);
+    act(() => S().updateTutorialCell(id, c1, { command: 'whoami' }));
+    await act(async () => answer(TEXT));
+    expect(first(id)).toMatchObject({ command: 'whoami' });
+    expect(first(id)).not.toHaveProperty('explanation');
+  });
+
+  it('gives the author no Generate without the agent', () => {
+    const { id } = setup();
+    S().openTutorial(id, { edit: true });
+    renderSection();
+    expect(screen.queryByRole('button', { name: 'Generate explanation' })).toBeNull();
   });
 });
 

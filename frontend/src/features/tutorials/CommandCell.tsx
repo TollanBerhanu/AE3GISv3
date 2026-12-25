@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Check, Play, Square, TriangleAlert, X } from 'lucide-react';
 import { useAppStore, type CellStatus } from '@/store';
 import type { TutorialCommandCell } from '@/types/topology';
 import { cn } from '@/lib/cn';
-import { Badge, IconButton, Select, Spinner, type SelectOption } from '@/ui';
+import { AgentMark } from '@/features/agent/AgentMark';
+import { Badge, Button, IconButton, Select, Spinner, type SelectOption } from '@/ui';
 import { CommitTextarea } from './CommitTextarea';
-import { runTutorialCell, stopTutorialCell } from './actions';
+import { Explanation, ExplanationEditor } from './Explanation';
+import { explainTutorialCell, runTutorialCell, stopTutorialCell } from './actions';
 
 export interface NodeRef { id: string; name: string; type: string; ip?: string }
 
@@ -23,6 +25,9 @@ export interface CommandCellProps {
   color?: string;
   /** Why it can't run right now (not deployed), shown on the Run button. */
   blocked: string | null;
+  /** The agent the caller has, if any: staff generate explanations in edit mode,
+   *  a student with the tutor asks for one a step doesn't have. */
+  agentMode?: 'full' | 'tutor' | null;
   /** Edit-mode cell tools (move, delete), rendered in the header. */
   tools?: React.ReactNode;
   /** Shift+Enter: after running, hand focus to the next step. */
@@ -32,12 +37,35 @@ export interface CommandCellProps {
 const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** A command typed into a node's terminal: node, command, Run and whether it ran. */
-export function CommandCell({ tutorialId, cell, node, nodeOptions, editing, isNext, ranAt, status, color, blocked, tools, onRan }: CommandCellProps) {
+export function CommandCell({ tutorialId, cell, node, nodeOptions, editing, isNext, ranAt, status, color, blocked, agentMode, tools, onRan }: CommandCellProps) {
   const [pending, setPending] = useState(false);
   const running = status?.state === 'running';
   const missing = !!cell.containerId && !node;
   const empty = !cell.command.trim();
   const reason = blocked ?? (!node ? 'Pick a node for this step' : empty ? 'Write a command first' : null);
+
+  // The saved explanation, else the one this student got from the tutor.
+  const asked = useAppStore((s) => s.tutorExplanations[cell.id]);
+  const explanation = cell.explanation ?? (asked?.command === cell.command ? asked.text : undefined);
+  const explainable = !editing && !empty && (!!explanation || agentMode === 'tutor');
+  const [explainOpen, setExplainOpen] = useState(false);
+  const [explaining, setExplaining] = useState(false);
+  const explanationId = useId();
+
+  const explain = async (keep: 'step' | 'session') => {
+    if (explaining) return false;
+    setExplaining(true);
+    try {
+      return await explainTutorialCell(tutorialId, cell.id, keep);
+    } finally {
+      setExplaining(false);
+    }
+  };
+
+  const toggleExplain = async () => {
+    setExplainOpen(!explainOpen);
+    if (!explainOpen && !explanation && !explaining && !(await explain('session'))) setExplainOpen(false);
+  };
 
   const run = async () => {
     if (reason || pending || running) return;
@@ -90,6 +118,18 @@ export function CommandCell({ tutorialId, cell, node, nodeOptions, editing, isNe
           {missing && editing ? <Badge tone="warning">node removed</Badge> : null}
           {ranAt !== undefined ? <RunStatus ranAt={ranAt} status={status} /> : isNext ? <Badge tone="accent">next</Badge> : null}
           {tools}
+          {explainable ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              className="px-1.5"
+              aria-expanded={explainOpen}
+              aria-controls={explanationId}
+              onClick={() => void toggleExplain()}
+            >
+              Explain
+            </Button>
+          ) : null}
           {running ? (
             <IconButton
               label={`Stop on ${node?.name ?? 'node'}`}
@@ -125,12 +165,24 @@ export function CommandCell({ tutorialId, cell, node, nodeOptions, editing, isNe
             aria-label="Command"
             spellCheck={false}
           />
+          {!cell.explanation && agentMode && !empty ? (
+            <Button size="xs" variant="ghost" loading={explaining} onClick={() => void explain('step')}>
+              {explaining ? null : <AgentMark />} {explaining ? 'Generating…' : 'Generate explanation'}
+            </Button>
+          ) : null}
         </div>
       ) : (
         <pre className={cn('overflow-x-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-xs leading-relaxed', empty ? 'italic text-fg-subtle' : 'text-fg')}>
           {empty ? 'No command yet' : cell.command}
         </pre>
       )}
+      {editing && cell.explanation ? (
+        <ExplanationEditor
+          value={cell.explanation}
+          onCommit={(text) => useAppStore.getState().updateTutorialCell(tutorialId, cell.id, { explanation: text })}
+        />
+      ) : null}
+      {explainable && explainOpen ? <Explanation id={explanationId} text={explanation} /> : null}
     </div>
   );
 }

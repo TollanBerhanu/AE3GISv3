@@ -3,6 +3,7 @@ import { BookOpen, Check, ChevronDown, ChevronUp, Copy, Ellipsis, Pencil, Plus, 
 import { undo, useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import type { Tutorial, TutorialCell } from '@/types/topology';
+import { useAgentStore } from '@/features/agent/agentStore';
 import { nodesOf } from '@/features/monitor/selection';
 import { CommitInput } from '@/shell/inspector/CommitInput';
 import { cn } from '@/lib/cn';
@@ -32,6 +33,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
     unsaved: isTutorialUnsaved(tutorial.id, s.topology, s.savedTopology),
     topology: s.topology,
   }));
+  const agentMode = useAgentStore((s) => s.status?.mode ?? null);
   const editing = author && editToggle;
   const nodes = useMemo(() => new Map<string, NodeRef>(nodesOf(topology).map((n) => [n.id, n])), [topology]);
   const nodeOptions = useMemo(
@@ -203,6 +205,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
                     status={statuses?.[cell.id]}
                     color={colors.get(cell.containerId)}
                     blocked={blocked}
+                    agentMode={agentMode}
                     tools={editing ? <span className="flex opacity-0 transition-opacity group-hover/cell:opacity-100 group-focus-within/cell:opacity-100">{tools(cell, i)}</span> : undefined}
                     onRan={() => focusAfter(cell.id)}
                   />

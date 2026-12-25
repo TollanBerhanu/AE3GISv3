@@ -2,12 +2,13 @@
 // the top bar and ⌘K. Running a command types it into the node's normal
 // terminal (its dock tab), so later steps run inside whatever earlier ones
 // started — an ssh, a python REPL, a root shell.
+import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { terminalTabId } from '@/store/slices/dockSlice';
 import { locate } from '@/lib/topology';
 import type { TopologyData } from '@/types/topology';
 import { toast } from '@/ui';
-import { nextCell } from './model';
+import { commandsBefore, nextCell } from './model';
 
 /** Show the Tutorials section of the right column. */
 export function openTutorialsPanel(): void {
@@ -79,6 +80,32 @@ export async function stopTutorialCell(tutorialId: string, cellId: string): Prom
   const sent = getSession(terminalTabId(cell.containerId))?.interrupt() ?? false;
   if (sent) stopping.add(`${tutorialId}:${cellId}`);
   return sent;
+}
+
+function commandCell(tutorialId: string, cellId: string) {
+  const tutorial = (useAppStore.getState().topology as TopologyData).tutorials?.find((t) => t.id === tutorialId);
+  const cell = tutorial?.cells.find((c) => c.id === cellId);
+  return tutorial && cell?.kind === 'command' ? { tutorial, cell } : null;
+}
+
+/** Ask the model what a step's command does. An author's goes into the step, to
+ *  review and save; a student's is kept beside it for this session. Resolves
+ *  true once there is a text for the command as it now stands. */
+export async function explainTutorialCell(tutorialId: string, cellId: string, keep: 'step' | 'session'): Promise<boolean> {
+  const asked = commandCell(tutorialId, cellId);
+  if (!asked) return false;
+  const { command } = asked.cell;
+  try {
+    const text = await api.explainCommand(command, commandsBefore(asked.tutorial, asked.cell));
+    // The command changed while the model wrote: this explains the old one.
+    if (commandCell(tutorialId, cellId)?.cell.command !== command) return false;
+    if (keep === 'step') useAppStore.getState().updateTutorialCell(tutorialId, cellId, { explanation: text });
+    else useAppStore.getState().setTutorExplanation(cellId, { command, text });
+    return true;
+  } catch (err) {
+    toast.error("Couldn't explain this command", { description: api.errorMessage(err) });
+    return false;
+  }
 }
 
 /** Run the step after the one run last (the first, if none has). */
