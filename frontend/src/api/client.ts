@@ -2,7 +2,7 @@
 // OpenAPI document (npm run api:types -> ./schema.d.ts), so the backend is the
 // typed source of truth for the API; only `TopologyData` is frontend-owned.
 import type { components } from './schema';
-import type { TopologyData } from '../types/topology';
+import type { LinkConditions, TopologyData } from '../types/topology';
 import { getToken, notifyUnauthorized } from './session';
 
 type S = components['schemas'];
@@ -314,6 +314,11 @@ export function destroyTopology(id: string, opts: { save?: boolean } = {}): Prom
 /** Forget a topology's saved lab state: the next deploy starts fresh. */
 export function discardSavedState(id: string): Promise<void> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/saved-state`, { method: 'DELETE' });
+}
+/** Save the conditions of some links (null: none), and nothing else of the
+ *  design; a running lab gets them at once. */
+export function setLinkConditions(id: string, connections: Record<string, LinkConditions | null>): Promise<S['LinkConditionsOut']> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/link-conditions`, json({ connections }, 'PUT'));
 }
 export function getRuntime(id: string): Promise<Runtime> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/runtime`);

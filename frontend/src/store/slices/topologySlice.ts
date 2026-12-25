@@ -1,6 +1,7 @@
 import type { AttackPhase, Connection, Container, DatasetRecipe, Position, ScriptExecution, Site, Subnet, TopologyData, SavedFlow, Tutorial, TutorialCell } from '@/types/topology';
 import { createEmptyTopology } from '@/types/topology';
 import { generateId } from '@/lib/ids';
+import { withConditions } from '@/lib/linkConditions';
 import { getNextAvailableIp } from '@/utils/validation';
 import { displayNameFor } from '@/catalog/catalog';
 import {
@@ -204,6 +205,14 @@ export const createTopologySlice: SliceCreator<TopologySlice> = (set, get) => ({
     }, false, 'setTopologyMeta'),
 
   markClean: () => set({ savedTopology: get().topology, dirty: false }, false, 'markClean'),
+
+  markConditionsSaved: (changes) => {
+    const { topology, savedTopology } = get();
+    if (!savedTopology) return;
+    const saved = withConditions(savedTopology, changes);
+    const clean = JSON.stringify(saved) === JSON.stringify(topology);
+    set({ savedTopology: clean ? topology : saved, dirty: !clean }, false, 'markConditionsSaved');
+  },
 
   applyRemoteTopology: (data) =>
     set((s) => {
