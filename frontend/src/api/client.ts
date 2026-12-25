@@ -17,6 +17,7 @@ export type Job = S['JobOut'];
 export type NodeState = S['NodeState'];
 export type Runtime = S['RuntimeOut'];
 export type SavedState = S['SavedStateOut'];
+export type Checkpoint = S['CheckpointOut'];
 export type TopologyEvent = S['EventOut'];
 export type PlanOut = S['PlanOut'];
 export type LabsReport = S['LabsReport'];
@@ -335,6 +336,23 @@ export function cancelJob(jobId: string): Promise<Job> {
 /** Stop an open-ended job (capture, traffic run): it keeps what it recorded. */
 export function stopJob(jobId: string): Promise<Job> {
   return request(`${V1}/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
+}
+/** A topology's named checkpoints, newest first. */
+export function listCheckpoints(id: string): Promise<Checkpoint[]> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/checkpoints`);
+}
+/** Save the running lab under a name; it keeps running. */
+export function saveCheckpoint(id: string, name: string): Promise<Job> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/checkpoints`, json({ name }));
+}
+/** Go back to a checkpoint: the lab is redeployed from it. `save` first keeps the
+ *  current state as a checkpoint of its own. */
+export function restoreCheckpoint(id: string, checkpointId: string, opts: { save?: boolean } = {}): Promise<Job> {
+  const q = opts.save ? '?save=true' : '';
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/checkpoints/${encodeURIComponent(checkpointId)}/restore${q}`, { method: 'POST' });
+}
+export function deleteCheckpoint(id: string, checkpointId: string): Promise<void> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/checkpoints/${encodeURIComponent(checkpointId)}`, { method: 'DELETE' });
 }
 export function listArtifacts(jobId: string): Promise<Artifact[]> {
   return request(`${V1}/jobs/${encodeURIComponent(jobId)}/artifacts`);
