@@ -28,7 +28,7 @@ from typing import Any
 
 from domain.images import LABEL_FINGERPRINT
 from domain.plan import LabPlan
-from domain.saved_state import PREPARE_SCRIPT
+from domain.saved_state import FINISH_SCRIPT, PREPARE_SCRIPT
 from engine.base import (
     BuildSpec,
     BuildSupport,
@@ -453,7 +453,12 @@ class KatharaEngine:
                 keep = {k: conf[k] for k in _COMMIT_CONF_KEYS if conf.get(k) is not None}
                 keep["Labels"] = {**(conf.get("Labels") or {}), _LABEL_SNAPSHOT: lab_hash}
                 tag = f"{mname}-{tag_suffix}"
-                c.commit(repository=repository, tag=tag, conf=keep, pause=True)
+                try:
+                    c.commit(repository=repository, tag=tag, conf=keep, pause=True)
+                finally:
+                    if c.status == "running":
+                        with contextlib.suppress(Exception):
+                            c.exec_run(["sh", "-c", FINISH_SCRIPT])
                 on_progress(f"Saved {mname}")
                 return nid, f"{repository}:{tag}"
 
@@ -472,6 +477,15 @@ class KatharaEngine:
             return done
 
         return await asyncio.to_thread(_snapshot)
+
+    async def snapshot_refs(self, repository: str) -> list[str]:
+        def _list() -> list[str]:
+            images = self._docker().images.list(name=repository)
+            return sorted(
+                {t for img in images for t in img.tags or [] if t.startswith(f"{repository}:")}
+            )
+
+        return await asyncio.to_thread(_list)
 
     def _remove_images_sync(self, refs: list[str]) -> None:
         client = self._docker()

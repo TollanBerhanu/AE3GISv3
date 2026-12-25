@@ -56,7 +56,7 @@ def test_empty_or_malformed_saved_state_is_ignored():
 
 def test_repository_and_tag_are_valid_docker_names():
     assert saved_state.repository("ABCDEF0123456789") == "ae3gis.local/snapshot/abcdef012345"
-    assert saved_state.tag_suffix(datetime(2026, 1, 2, 3, 4, 5)) == "20260102t030405"
+    assert saved_state.tag_suffix(datetime(2026, 1, 2, 3, 4, 5)) == "20260102t030405000000"
 
 
 # ── API ──
