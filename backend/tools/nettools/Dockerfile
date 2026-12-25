@@ -6,7 +6,8 @@
 # - ae3gis-collect (monitor): reads host and container counters from /proc and
 #   the host cgroup tree (host PID + cgroup namespaces, cgroupfs read-only)
 # - ae3gis-netns (traffic driver): runs iperf3/ping inside node network
-#   namespaces through nsenter (host PID namespace + CAP_SYS_ADMIN + CAP_SYS_PTRACE)
+#   namespaces through nsenter (host PID namespace + CAP_SYS_ADMIN + CAP_SYS_PTRACE);
+#   tc for link conditions (+ CAP_NET_ADMIN)
 # Built by AE3GIS like any other node image (see catalog "tools"); the build
 # fails if iperf3 lacks --json-stream, which the traffic runner parses.
 FROM alpine:3.22

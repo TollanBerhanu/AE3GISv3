@@ -57,12 +57,18 @@ bytes, files]`` (bytes and files from its directory). SIGINT/SIGTERM: every
 tcpdump gets SIGINT (it flushes and prints its totals), stragglers are killed
 after ``grace_s``, then a last ``stats`` and ``done``.
 
+``commands``: run each short command once in its node's network namespace, at
+most ``parallel`` at a time (``tc`` for link conditions)::
+
+    {"mode": "commands", "parallel": 32,
+     "commands": [{"id": "c1", "pid": 1234, "argv": ["tc", "qdisc", ...]}]}
+
 Events (one JSON object per line): ``started`` {p, t, attempt}, ``out`` / ``err``
 {p, line}, ``exit`` {p, code, t}, ``retry`` {p, attempt}, ``listening`` {p},
 ``servers_ready`` {n, failed}, ``clients_started`` {n, failed, never_started,
 t}, ``probe`` {node, target, ok, t, attempts}, ``ready`` {p, t}, ``stats``
-{t, points: {id: [packets, dropped, bytes, files]}}, ``error`` {code, message},
-``done`` {...}.
+{t, points: {id: [packets, dropped, bytes, files]}}, ``result`` {p, code,
+output}, ``error`` {code, message}, ``done`` {...}.
 """
 
 from __future__ import annotations
@@ -558,6 +564,49 @@ async def capture(spec: dict, stop: asyncio.Event, spawn: Spawner | None = None)
     return 0
 
 
+# ── commands ─────────────────────────────────────────────────────────────
+
+
+async def commands(spec: dict, stop: asyncio.Event, spawn: Spawner | None = None) -> int:
+    todo = spec.get("commands", [])
+    if todo and spawn is None:
+        spawn, problem = await pick_spawner(int(todo[0]["pid"]))
+        if spawn is None:
+            emit(
+                {
+                    "k": "error",
+                    "code": "setns",
+                    "message": f"Cannot enter node network namespaces ({problem})",
+                }
+            )
+            return 3
+    spawn = spawn or spawn_nsenter
+    sem = asyncio.Semaphore(int(spec.get("parallel", 32)))
+
+    async def one(cmd: dict) -> bool:
+        async with sem:
+            if stop.is_set():
+                return False
+            try:
+                p = await spawn(
+                    int(cmd["pid"]),
+                    cmd["argv"],
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                )
+                out, _ = await p.communicate()
+                code, output = p.returncode, out.decode("utf-8", "replace").strip()
+            except Exception as exc:  # the node is gone
+                code, output = -2, f"cannot start: {exc}"
+        emit({"k": "result", "p": cmd["id"], "code": code, "output": output})
+        return code == 0
+
+    ok = await asyncio.gather(*(one(c) for c in todo))
+    emit({"k": "done", "ok": sum(ok), "failed": len(ok) - sum(ok)})
+    return 0
+
+
 async def amain(args) -> int:
     with open(args.spec) as fh:
         spec = json.load(fh)
@@ -569,6 +618,8 @@ async def amain(args) -> int:
         return await probe(spec, stop)
     if spec.get("mode") == "capture":
         return await capture(spec, stop)
+    if spec.get("mode") == "commands":
+        return await commands(spec, stop)
     return await run(spec, stop)
 
 
