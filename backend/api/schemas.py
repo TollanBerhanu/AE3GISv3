@@ -1340,6 +1340,18 @@ class AgentStatusOut(BaseModel):
     mcp_path: str
 
 
+class AgentStepContext(BaseModel):
+    """The tutorial step a question was asked under."""
+
+    command: str = Field(min_length=1, max_length=8000)
+    # The commands before it on the same device, oldest first.
+    before: list[Annotated[str, Field(max_length=8000)]] = Field(
+        default_factory=list, max_length=20
+    )
+    # The explanation shown with it, if any (Markdown).
+    explanation: str | None = Field(default=None, max_length=20_000)
+
+
 class AgentContext(BaseModel):
     """What the user is looking at when they send a message."""
 
@@ -1348,6 +1360,7 @@ class AgentContext(BaseModel):
     scope: dict[str, str] | None = None
     selection: list[str] = Field(default_factory=list, max_length=200)
     page: str | None = Field(default=None, max_length=40)
+    step: AgentStepContext | None = None
 
 
 class AgentChatIn(BaseModel):
