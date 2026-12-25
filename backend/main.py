@@ -23,6 +23,7 @@ from api import (
     benchmarks,
     captures,
     catalog,
+    checkpoints,
     classroom,
     datasets,
     deployment,
@@ -56,6 +57,7 @@ from services import traffic as traffic_service
 from services.agent import mcp as agent_mcp
 from services.agent import runner as agent_runner
 from services.artifacts import ArtifactStore
+from services.checkpoints import Checkpoints
 from services.datasets import build as dataset_build
 from services.datasets import recording as dataset_recording
 from services.deployment import register_handlers
@@ -125,6 +127,10 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     dataset_build.register(runner)
     agent_runner.register(runner)
     pulse = pulse_service.register(runner)
+    runner.checkpoints = Checkpoints(
+        settings.checkpoints_dir, runner, limit=settings.max_checkpoints
+    )
+    runner.checkpoints.register()
     image_manager = ImageManager(settings, runner, Sources(settings, node_catalog.sources()))
     image_manager.register()
     runner.images = image_manager
@@ -216,6 +222,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
         users.router,
         topologies.router,
         deployment.router,
+        checkpoints.router,
         jobs.router,
         captures.router,
         traffic.router,
