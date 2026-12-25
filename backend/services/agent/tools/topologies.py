@@ -11,7 +11,6 @@ import catalog
 from api import presets as presets_api
 from api.errors import Invalid
 from api.schemas import GenerateRequest
-from domain import saved_state
 from domain.agent_views import compact_json, topology_outline
 from domain.generator import GeneratorError, GeneratorParams, check_catalog, generate
 from domain.topology_edit import apply_ops
@@ -453,9 +452,10 @@ async def delete_topology(ctx: ToolContext, args: TopologyArg) -> ToolResult:
     with ctx.db() as db:
         topo = own_topology(db, ctx, args.topology_id)
         name, tid = topo.name, topo.id
-        refs = saved_state.refs(topo.saved_state)
+        refs = ctx.runner.checkpoints.images(topo)
         retired = topologies.delete(db, topo)
     lessons.schedule(ctx.runner, ctx.engine, retired)
+    ctx.runner.checkpoints.forget(tid)
     await ctx.engine.remove_images(refs)
     return ToolResult(
         f"Deleted {name} [{tid}].", ui=[{"type": "topology_deleted", "topology_id": tid}]

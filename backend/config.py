@@ -63,6 +63,10 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
 
+    # Named checkpoints one topology may keep (0: no limit). Each is a set of
+    # images that differ from the running lab's by what changed in the nodes.
+    max_checkpoints: int = 10
+
     # Job logs (build output etc.) are files under data_dir/job-logs.
     job_log_max_bytes: int = 8_000_000
     job_log_retention_days: float = 14
@@ -247,6 +251,10 @@ class Settings(BaseSettings):
     @property
     def artifacts_dir(self) -> Path:
         return self.data_dir / "artifacts"
+
+    @property
+    def checkpoints_dir(self) -> Path:
+        return self.data_dir / "checkpoints"
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
