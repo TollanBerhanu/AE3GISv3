@@ -2082,6 +2082,7 @@ export interface components {
             } | null;
             /** Selection */
             selection?: string[];
+            step?: components["schemas"]["AgentStepContext"] | null;
             /** Topology Id */
             topology_id?: string | null;
             /** Topology Name */
@@ -2158,6 +2159,18 @@ export interface components {
             provider?: string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * AgentStepContext
+         * @description The tutorial step a question was asked under.
+         */
+        AgentStepContext: {
+            /** Before */
+            before?: string[];
+            /** Command */
+            command: string;
+            /** Explanation */
+            explanation?: string | null;
         };
         /** ApiTokenCreated */
         ApiTokenCreated: {

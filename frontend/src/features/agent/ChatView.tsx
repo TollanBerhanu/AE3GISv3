@@ -14,8 +14,6 @@ export function ChatView({ chatId }: { chatId: string }) {
   const state = useAgentStore((s) => s.byId[chatId]);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
-  const results = useMemo(() => resultsByTurn(state?.messages ?? []), [state?.messages]);
-  const rows = useMemo(() => buildRows(state?.messages ?? [], results), [state?.messages, results]);
 
   const tail = `${state?.messages.length ?? 0}:${state?.run?.text.length ?? 0}:${Object.keys(state?.tools ?? {}).length}:${state?.sending ?? ''}`;
   useEffect(() => {
@@ -40,18 +38,27 @@ export function ChatView({ chatId }: { chatId: string }) {
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
       }}
     >
-      <div className="flex flex-col gap-3">
-        {rows.map((row) => (
-          <RowView key={row.key} row={row} state={state} results={results} chatId={chatId} />
-        ))}
-        {state.sending ? <UserBubble text={state.sending} pending /> : null}
-        <LiveTail state={state} />
-        {state.error ? (
-          <div className="flex items-start gap-2 rounded-md bg-danger-soft px-2.5 py-2 text-xs text-danger">
-            <CircleAlert className="mt-px size-3.5 shrink-0" /> {state.error}
-          </div>
-        ) : null}
-      </div>
+      <ChatMessages chatId={chatId} state={state} />
+    </div>
+  );
+}
+
+/** The messages themselves, also shown under a tutorial step. */
+export function ChatMessages({ chatId, state }: { chatId: string; state: ChatState }) {
+  const results = useMemo(() => resultsByTurn(state.messages), [state.messages]);
+  const rows = useMemo(() => buildRows(state.messages, results), [state.messages, results]);
+  return (
+    <div className="flex flex-col gap-3">
+      {rows.map((row) => (
+        <RowView key={row.key} row={row} state={state} results={results} chatId={chatId} />
+      ))}
+      {state.sending ? <UserBubble text={state.sending} pending /> : null}
+      <LiveTail state={state} />
+      {state.error ? (
+        <div className="flex items-start gap-2 rounded-md bg-danger-soft px-2.5 py-2 text-xs text-danger">
+          <CircleAlert className="mt-px size-3.5 shrink-0" /> {state.error}
+        </div>
+      ) : null}
     </div>
   );
 }

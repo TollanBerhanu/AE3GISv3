@@ -74,6 +74,7 @@ export type AgentChat = S['AgentChatOut'];
 export type AgentChatDetail = S['AgentChatDetail'];
 export type AgentMessage = S['AgentMessageOut'];
 export type AgentContext = S['AgentContext'];
+export type AgentStepContext = S['AgentStepContext'];
 export type AgentSendResult = S['AgentSendOut'];
 export type AgentApproval = S['AgentApprovalOut'];
 export type ApiToken = S['ApiTokenOut'];

@@ -9,6 +9,7 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
   tutorialProgress: {},
   cellStatus: {},
   tutorExplanations: {},
+  stepChats: {},
   busyTerminals: {},
 
   // Tutorials and Datasets share the right column: opening one closes the other.
@@ -60,6 +61,11 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
       s.tutorExplanations[cellId] = explanation;
     }, false, 'setTutorExplanation'),
 
+  setStepChat: (cellId, chatId) =>
+    set((s) => {
+      s.stepChats[cellId] = chatId;
+    }, false, 'setStepChat'),
+
   setTerminalBusy: (containerId, busy) =>
     set((s) => {
       if (busy) s.busyTerminals[containerId] = true;
@@ -74,5 +80,5 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
 
   // `busyTerminals` follows the terminal sessions, which outlive this reset.
   resetTutorialSession: () =>
-    set({ openTutorialIds: [], activeTutorialId: null, editingTutorials: {}, tutorialProgress: {}, cellStatus: {}, tutorExplanations: {} }, false, 'resetTutorialSession'),
+    set({ openTutorialIds: [], activeTutorialId: null, editingTutorials: {}, tutorialProgress: {}, cellStatus: {}, tutorExplanations: {}, stepChats: {} }, false, 'resetTutorialSession'),
 });

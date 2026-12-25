@@ -305,6 +305,9 @@ export interface TutorialSlice {
   /** Explanations a student asked the tutor for (cell id → the command and its
    *  text): theirs, for this session. An author's are saved with the cell. */
   tutorExplanations: Record<string, { command: string; text: string }>;
+  /** The tutor chat opened by a question under a step (cell id → chat id), shown
+   *  there for this session. The chat itself is saved like any other. */
+  stepChats: Record<string, string>;
   /** Nodes whose terminal is running a command right now (by container id). */
   busyTerminals: Record<string, true>;
   setTutorialsOpen: (open: boolean) => void;
@@ -316,6 +319,7 @@ export interface TutorialSlice {
   markCellRun: (tutorialId: string, cellId: string, at?: number) => void;
   setCellStatus: (tutorialId: string, cellId: string, status: CellStatus) => void;
   setTutorExplanation: (cellId: string, explanation: { command: string; text: string }) => void;
+  setStepChat: (cellId: string, chatId: string) => void;
   setTerminalBusy: (containerId: string, busy: boolean) => void;
   resetTutorialProgress: (tutorialId: string) => void;
   /** Close every tab and forget progress (another topology was opened). */
