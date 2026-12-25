@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, Square } from 'lucide-react';
 import { useAppStore } from '@/store';
 import { AgentMark } from '@/features/agent/AgentMark';
@@ -27,11 +27,34 @@ export function AskTutor({ tutorialId, cellId, onExplain }: { tutorialId: string
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
   }, [text]);
 
+  // Asking pushes the answer below the panel's edge: follow it as it is written,
+  // until its question reaches the top (a long answer is read from there), or
+  // until the student scrolls.
+  const messages = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const following = useRef(false);
+  const tail = `${chat?.messages.length ?? 0}:${chat?.run?.text.length ?? 0}:${Object.keys(chat?.tools ?? {}).length}:${chat?.sending ?? ''}:${running}`;
+  useEffect(() => {
+    if (!following.current) return;
+    box.current?.scrollIntoView?.({ block: 'nearest' });
+    [...(messages.current?.querySelectorAll('[data-user-message]') ?? [])].at(-1)?.scrollIntoView?.({ block: 'nearest' });
+  }, [tail]);
+  useEffect(() => {
+    const stop = () => { following.current = false; };
+    window.addEventListener('wheel', stop, { passive: true });
+    window.addEventListener('touchmove', stop, { passive: true });
+    return () => {
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('touchmove', stop);
+    };
+  }, []);
+
   const ask = async () => {
     const question = text.trim();
     if (!question || busy) return;
     setText('');
     setStarting(true);
+    following.current = true;
     try {
       if (!(await askAboutTutorialCell(tutorialId, cellId, question))) setText(question);
     } finally {
@@ -44,8 +67,13 @@ export function AskTutor({ tutorialId, cellId, onExplain }: { tutorialId: string
       {onExplain ? (
         <Button size="xs" variant="secondary" onClick={onExplain}><AgentMark /> Explain this command</Button>
       ) : null}
-      {chatId && chat ? <ChatMessages chatId={chatId} state={chat} /> : null}
-      <div className="flex items-end gap-1 rounded-md border border-border bg-surface p-0.5 focus-within:border-accent">
+      {chatId && chat ? (
+        // The explanation's size, not the wider chat panel's.
+        <div ref={messages} className="[&_.ae-agent-reply]:text-xs [&_[data-user-message]>div]:text-xs">
+          <ChatMessages chatId={chatId} state={chat} />
+        </div>
+      ) : null}
+      <div ref={box} className="flex items-end gap-1 rounded-md border border-border bg-surface p-0.5 focus-within:border-accent">
         <textarea
           ref={ref}
           rows={1}

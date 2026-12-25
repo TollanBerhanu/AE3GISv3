@@ -302,6 +302,25 @@ describe('explaining a command', () => {
     expect(createChat).toHaveBeenCalledTimes(1);
   });
 
+  it('follows an answer below the panel’s edge until the student scrolls', async () => {
+    const { id } = setup();
+    student();
+    mode('tutor');
+    S().openTutorial(id);
+    renderSection();
+    fireEvent.click(screen.getAllByRole('button', { name: ASK })[0]);
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+    ask('What is a subnet?');
+    await waitFor(() => expect(followRun).toHaveBeenCalled());
+    // The question last, so a long answer is read from its question down.
+    expect((scroll.mock.contexts.at(-1) as HTMLElement).textContent).toBe('What is a subnet?');
+    scroll.mockClear();
+    fireEvent.wheel(window);
+    act(() => useAgentStore.getState().addMessage('chat1', message(2, 'assistant', 'A range of addresses.')));
+    expect(scroll).not.toHaveBeenCalled();
+    scroll.mockRestore();
+  });
+
   it('starts a new chat when the step’s was deleted, and gives an unsent question back', async () => {
     const { id, c1 } = setup();
     student();

@@ -123,7 +123,7 @@ function StepGroup({ steps, state, results, chatId }: { steps: Step[]; state: Ch
 
 function UserBubble({ text, pending }: { text: string; pending?: boolean }) {
   return (
-    <div className={cn('ml-8 flex flex-col items-end', pending && 'opacity-60')}>
+    <div data-user-message className={cn('ml-8 flex flex-col items-end', pending && 'opacity-60')}>
       <div className="max-w-full whitespace-pre-wrap break-words rounded-lg rounded-br-sm bg-accent-soft px-3 py-2 text-[13px] text-fg">{text}</div>
     </div>
   );
