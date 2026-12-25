@@ -38,6 +38,19 @@ export function presetOf(c: LinkConditions | undefined): ConditionPreset | undef
   return CONDITION_PRESETS.find((p) => sameConditions(p.conditions, c));
 }
 
+/** What a link is set to, as the menus list it: nothing ("lan"), a preset, or other values. */
+export type ConditionChoice = 'lan' | ConditionPreset['id'] | 'custom';
+
+/** The choices to pick from; "custom" is reached by typing values. */
+export const CONDITION_CHOICES: readonly { id: Exclude<ConditionChoice, 'custom'>; name: string; conditions?: LinkConditions }[] = [
+  { id: 'lan', name: 'LAN (no limits)' },
+  ...CONDITION_PRESETS,
+];
+
+export function choiceOf(c: LinkConditions | undefined): ConditionChoice {
+  return cleanConditions(c) ? (presetOf(c)?.id ?? 'custom') : 'lan';
+}
+
 /** What the link's label says: "WAN 40 ms", "25 ms · 1% loss · 5 Mbit/s"; undefined without conditions. */
 export function conditionsLabel(c: LinkConditions | undefined): string | undefined {
   const preset = presetOf(c);

@@ -8,7 +8,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Plus } from 'lucide-react';
 import type { Position } from '@/types/topology';
-import { locate, type Scope } from '@/lib/topology';
+import { locate, locateConnection, type Scope } from '@/lib/topology';
+import { choiceOf, CONDITION_CHOICES } from '@/lib/linkConditions';
 import { applySelectChanges } from './interactions/selection';
 import { useAppStore, undo, redo } from '@/store';
 import { useAppShallow } from '@/store/selectors';
@@ -418,6 +419,12 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
         canOpenTerminal={deployStatus === 'deployed'}
         canCapture={deployStatus === 'deployed'}
         captureOf={(kind, id) => (kind === 'edge' ? activity.captureConnections.get(id) : activity.captureNodes.get(id))}
+        conditionsOf={(id) => { const hit = locateConnection(topology, id); return hit ? choiceOf(hit.connection.conditions) : undefined; }}
+        onConditions={(id, choice) => {
+          const st = useAppStore.getState();
+          if (choice === 'custom') st.openLinkConditions(id);
+          else st.updateConnection(id, { conditions: CONDITION_CHOICES.find((c) => c.id === choice)?.conditions });
+        }}
         onCaptureLink={(connectionId) => useAppStore.getState().openCaptureDialog({ kind: 'link', connectionId })}
         onCaptureNode={(nodeId) => useAppStore.getState().openCaptureDialog({ kind: 'interface', nodeId })}
         onOpenCapture={(jobId) => openCaptureTab(jobId)}
