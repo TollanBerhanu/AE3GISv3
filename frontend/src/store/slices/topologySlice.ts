@@ -620,7 +620,13 @@ export const createTopologySlice: SliceCreator<TopologySlice> = (set, get) => ({
         if (updates.source !== undefined) cell.source = updates.source;
       } else {
         if (updates.containerId !== undefined) cell.containerId = updates.containerId;
-        if (updates.command !== undefined) cell.command = updates.command;
+        if (updates.command !== undefined && updates.command !== cell.command) {
+          cell.command = updates.command;
+          // The explanation was of the old command (undo brings both back).
+          delete cell.explanation;
+        }
+        if (updates.explanation) cell.explanation = updates.explanation;
+        else if (updates.explanation === '') delete cell.explanation;
       }
       s.dirty = true;
     }, false, 'updateTutorialCell'),
