@@ -65,7 +65,7 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   argv incl. paced bursts `-b rate/N -l len` + json-stream parser, `patterns` → flows, incremental flow summaries),
   `telemetry.py` (counters → rates), `monitor.py` (collector sweeps → host
   rates, container groups, aggregates), `selectors.py` (node sets by id /
-  type / subnet / role), `generator.py` (parametric benchmark topologies,
+  type / subnet / role), `link_conditions.py` (a connection's `conditions` → `tc` lines), `generator.py` (parametric benchmark topologies,
   optionally a seeded mix of types/images by weight, or random pools: each
   node draws a type with equal odds, then an image),
   `benchmark.py` (step metrics, stop criteria, adaptive next scale and
@@ -108,6 +108,8 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   whose standard images join the catalog, see below), `capture` (sidecar job), `monitor` (collector
   helper → `MonitorSession`: CSVs + live sweeps; benchmarks embed one),
   `traffic` (+ `traffic_generators`; flows/patterns through the netns driver),
+  `link_conditions` (a running lab's links follow the saved `conditions`: the deploy's
+  `links` step and a job after any save that changes them; see ARCHITECTURE §5.7c),
   `netns_driver` (the driver helper: iperf3 runs, readiness pings),
   `scenario` (classroom step-through: run a step or a stored phase in order via
   `engine.exec_stream`, streaming each command's output; stoppable, one per topology;
@@ -224,7 +226,7 @@ would slow every poll and load the daemon being measured.
   (never `app=kathara`). Helpers: the monitor's collector (`ae3gis-collect`:
   host PID + cgroup namespaces, cgroupfs read-only; reads /proc and cgroups,
   never the Docker API) and the traffic driver (`ae3gis-netns`: host PID +
-  `CAP_SYS_ADMIN` + `CAP_SYS_PTRACE`; runs start processes through `nsenter`
+  `CAP_SYS_ADMIN` + `CAP_SYS_PTRACE`, and `CAP_NET_ADMIN` for link conditions' `tc`; runs start processes through `nsenter`
   (posix_spawn, ~2000/s), probes with `setns` in a fork; not privileged;
   `AE3GIS_DRIVER_SECURITY_OPT` for AppArmor/SELinux hosts; in `capture` mode a
   tcpdump per dataset capture point writes rotating pcap chunks onto the data
@@ -422,6 +424,10 @@ tables record every long operation.
   the tab ends one. `features/topology/AddEntityProvider` owns every "add…" dialog so
   toolbar, palette, menus and drops share one flow. Deployment actions are plain
   functions in `features/deployment/actions.ts`; status polling is a singleton.
+  Link conditions (`lib/linkConditions.ts`: presets, labels; the inspector's
+  Conditions section): stored on `Connection.conditions`; on a deployed lab
+  `features/deployment/linkSync.ts` sends each change (undo too) at once, leaving
+  other edits unsaved. The canvas shows them in the link's label only.
   Images: `features/images` (ImagesSheet: sources on the left from
   `sources.ts` (all, each Docker Hub registry, each build source, public), the
   selected one's header (`RegistryHeader`, build source + host) and images on
@@ -533,7 +539,8 @@ tables record every long operation.
   `DELETE topologies/{id}/saved-state`; `jobs/{id}`,
   `jobs/{id}/log?offset=`, `jobs/{id}/cancel`, `jobs/{id}/stop`,
   `jobs/{id}/artifacts[/{name}]`; `topologies/{id}/jobs`, `topologies/{id}/interfaces`;
-  WebSocket `topologies/ws/{id}/exec/{container}`.
+  `PUT topologies/{id}/link-conditions` (saves just those, applied live; failures in
+  `/runtime`'s `link_errors`); WebSocket `topologies/ws/{id}/exec/{container}`.
 - `topologies/{id}/captures`, `captures/{id}`, `captures/{id}/pcap?follow=`
   (whole-record pcap, live for `curl … | wireshark -k -i -`), `captures/{id}/packets`;
   `topologies/{id}/traffic/runs` (flows and/or patterns), `traffic/runs/{id}[/samples|/export]`;
