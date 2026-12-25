@@ -858,7 +858,8 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
 
 A connection can carry `conditions` in the topology JSON (`delayMs`,
 `jitterMs`, `lossPct`, `rateMbit`, each optional), so links behave like a WAN,
-a satellite hop or a bad radio. `domain/link_conditions.py` checks them (bad
+a satellite hop or a bad radio. In the editor they are set in the link's
+inspector or its right-click menu. `domain/link_conditions.py` checks them (bad
 values are a warning and count as none) and writes the `tc … netem` line;
 `services/link_conditions.py` puts it on both ends of the link. Values apply
 each way: a 40 ms delay adds about 80 ms to a ping.
