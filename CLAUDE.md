@@ -187,8 +187,9 @@ every call gets a result row. `llm/` providers behind a neutral transcript:
 eager tool input, refusal fallbacks; turns replayed from `provider_raw`
 unchanged), `openai_compat` (Ollama/vLLM/LM Studio; trims old tool output),
 `fake` (scripted for tests; plays add/deploy/destroy demos for UI work).
-`prompts.py` keeps the system prompt byte-stable; context goes in the user's
-message. `access.py`: mode `full` for staff, `tutor` for a student whose class has
+`explain.py` (`POST /agent/explain`) explains one tutorial command in a single
+call, no tools, no chat, nothing stored. `prompts.py` keeps the system prompt
+byte-stable; context goes in the user's message. `access.py`: mode `full` for staff, `tutor` for a student whose class has
 `tutor_enabled`; a chat is read by its owner, their instructor and admins, driven
 by its owner. Settings `AE3GIS_AGENT_*` (`provider` off by default, `model`,
 `tutor_model`, `base_url`, `api_key`, `effort`, step/time caps). Tests drive it with
@@ -451,6 +452,9 @@ tables record every long operation.
   save needed; More → Tutorials… / ⌘K. The shells print OSC 133 prompt markers
   (`engine/terminal.py`), so a cell shows running (Stop = Ctrl-C) / ✓ / `exit N`,
   or just "sent" when the shell can't tell (typed into an ssh, no markers).
+  A cell's `explanation` (Markdown) opens under it with Explain: generated and edited
+  in edit mode, removed with the command it explains; without one only a student
+  with the tutor gets the button (their text stays in the `tutorial` slice).
   While the panel is open the canvas shows the lab live (`features/pulse`):
   links dashed and moving only with traffic, busy devices ringed in their
   tutorial colour (`tutorials/colors.ts`: one `--chart-N` per node, shared with
@@ -569,6 +573,7 @@ tables record every long operation.
 - `agent` — `status`, `chats` (`?topology_id=`, staff `?owner=<student>`),
   `chats/{id}` (GET/PATCH title, auto_approve/DELETE), `chats/{id}/messages`
   (202 + a run, or `queued` into the running one), `chats/{id}/approvals/{call}`;
+  `explain` (a tutorial command → Markdown);
   WebSocket `agent/ws/{chat}/{job}` (own nginx/vite proxy rules); stop via
   `jobs/{id}/stop`. `auth/tokens` (staff API tokens). `/api/v1/mcp` (MCP, outside
   the OpenAPI document).

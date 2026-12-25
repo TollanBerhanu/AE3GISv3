@@ -328,6 +328,7 @@ rather than matching message text.
 | `GET\|POST /topologies/{id}/webui/{node}/{path}` | Relay a node's own web UI to the browser (§5.9) |
 | `GET /agent/status`, `GET/POST /agent/chats`, `GET/PATCH/DELETE /agent/chats/{id}` | The agent: what the caller gets, their chats (§5.11) |
 | `POST /agent/chats/{id}/messages`, `…/approvals/{call}` | 202 + a run (or steer the running one); answer a risky tool call |
+| `POST /agent/explain` | What a tutorial's command and its options do, as Markdown (§5.11, §6.6) |
 | `WS /agent/ws/{chat}/{job}` | A run's live stream |
 | `GET/POST /auth/tokens`, `DELETE /auth/tokens/{id}` | API tokens for external agents (staff) |
 | `POST /mcp` (outside the OpenAPI document) | The agent's tools over MCP, as the bearer's user (§5.11) |
@@ -1096,6 +1097,13 @@ browser sidebar ──REST + WS /api/v1/agent──▶ services/agent/runner.py 
 - **Modes**: `full` for staff (and accounts off); `tutor` for a student whose
   class has `tutor_enabled` (off by default): read-only tools, a hints-first
   prompt, smaller step cap, and the panel says their instructor can read it.
+- **Explaining a command** (`explain.py`, `POST /agent/explain`) is one model call
+  with its own prompt, no tools and no chat, for whoever has the agent or the
+  tutor. The command comes inline (it may not be saved yet), with the ones typed
+  into the same terminal before it: after an `ssh` or a `python3` the same line
+  means something else. The prompt explains what is written and gives away no
+  result, so it does not undercut the tutor's hints-first rule: the student
+  already has the command. Nothing is stored; the caller keeps the text (§6.6).
 - **Tool output is data.** Lab nodes are often hostile by design; the prompts say
   so, and the approval gate plus per-user permissions are what actually bound an
   injected instruction.
@@ -1142,7 +1150,7 @@ One Zustand store (`store/index.ts`) built from slices:
 | `document` | Backend id, `version`, deploy status, live `containerStatus`, `activeJob`, `diagnostics` |
 | `view` | Selection, `expanded`, theme, icon style, tool, panel layout, zoom, open dialogs/sheets |
 | `dock` | Dock tabs: terminals, captures, traffic runs, monitors (`openTerminal` wraps it) |
-| `tutorial` | Tutorials UI: section open, open tabs, Edit toggles, steps run this session (not saved, not undoable) |
+| `tutorial` | Tutorials UI: section open, open tabs, Edit toggles, steps run and explanations asked for this session (not saved, not undoable) |
 | `activity` | Captures, traffic runs and monitors in progress (from `/runtime`) |
 | `catalog` | The fetched node catalog |
 | `images` | The `GET /images` report |
@@ -1262,6 +1270,15 @@ typed into something that already holds the shell (the `ls` after an `ssh`), or
 on an image that prints no markers, is only *sent*: nothing is claimed about how
 it went. BusyBox ash has no start marker, so a multi-line cell there counts as
 done at its first prompt.
+
+**Explain.** A command cell can carry an `explanation` (Markdown: a sentence, then
+a line per option), opened under the command by its **Explain** button. The author
+generates it in edit mode and edits it there; it saves with the topology like any
+other text. It belongs to its command: changing the command removes it in the same
+undo step (`updateTutorialCell`, and `update` in `domain/topology_edit.py` for the
+agent), so a student never reads about an older command. A step without one shows
+no button, except to a student with the tutor, whose click asks for one; that text
+is theirs for the session (`tutorExplanations`) and never enters the topology.
 
 **The lab, live.** While the Tutorials panel is open on a deployed lab the
 canvas follows the lab (§5.7 "Live lab view", `features/pulse`): a link is a
