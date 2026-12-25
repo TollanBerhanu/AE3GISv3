@@ -425,7 +425,7 @@ tables record every long operation.
   toolbar, palette, menus and drops share one flow. Deployment actions are plain
   functions in `features/deployment/actions.ts`; status polling is a singleton.
   Link conditions (`lib/linkConditions.ts`: presets, labels; the inspector's
-  Conditions section): stored on `Connection.conditions`; on a deployed lab
+  Conditions section, and the link's context menu, whose "Custom…" opens it): stored on `Connection.conditions`; on a deployed lab
   `features/deployment/linkSync.ts` sends each change (undo too) at once, leaving
   other edits unsaved. The canvas shows them in the link's label only.
   Images: `features/images` (ImagesSheet: sources on the left from
