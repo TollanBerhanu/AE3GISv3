@@ -15,7 +15,7 @@ from domain import saved_state, validation
 from domain.plan import LabPlan
 from domain.topology import images_in
 from engine.base import DeploymentEngine, EngineState, NodeLog
-from services import activity, events, jobs, topologies
+from services import activity, events, jobs, link_conditions, topologies
 from services.jobs import JobRunner
 
 VERIFY_TIMEOUT_S = 15.0
@@ -162,7 +162,7 @@ async def run_deploy(runner: JobRunner, job_id: str) -> None:
                 engine=engine.name,
                 lab_name=plan.name,
                 nodes={n.id: n.machine_name for n in plan.nodes},
-                links=plan.links(),
+                links=link_conditions.without_conditions(plan.links()),
                 deployed_version=deployed_version,
                 base_images=base_images,
             )
@@ -170,7 +170,7 @@ async def run_deploy(runner: JobRunner, job_id: str) -> None:
             state = await engine.deploy(
                 plan, lambda m, jid=job_id: runner.progress(jid, "deploy", m)
             )
-            state.links = plan.links()
+            state.links = provisional.links
             state.deployed_version = deployed_version
             state.base_images = base_images
             _set_topology(runner, topology_id, engine_state=state.to_dict(), status="deployed")
@@ -202,6 +202,10 @@ async def run_deploy(runner: JobRunner, job_id: str) -> None:
                     )
                     break
                 await asyncio.sleep(VERIFY_POLL_S)
+
+        if any(link.get("conditions") for link in plan.links()):
+            async with runner.step(job_id, "links"):
+                await link_conditions.sync(runner, job_id, topology_id)
     except (Exception, asyncio.CancelledError) as exc:
         # Leave nothing half-deployed behind; the user sees status=error and can retry.
         with runner.session_factory() as db:
@@ -406,6 +410,7 @@ async def runtime_view(db: Session, engine: DeploymentEngine, topo: Topology) ->
         "active_job": jobs.job_to_dict(job) if job else None,
         "activity": activity.active_for_topology(db, topo.id),
         "nodes": nodes,
+        "link_errors": link_conditions.errors(state),
         "saved": saved_state.summary(topo.saved_state),
         "deployed_at": (
             jobs.last_deploy_finished(db, topo.id) if topo.status == "deployed" else None
