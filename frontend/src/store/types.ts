@@ -212,6 +212,8 @@ export interface ViewSlice {
   collapsedCategories: string[];
   /** The deploy/destroy job details popover (top bar). */
   jobDetailsOpen: boolean;
+  /** The checkpoints list (top bar) is open. */
+  checkpointsOpen: boolean;
   /** What the "Capture packets" dialog is about to capture (null: closed). */
   captureDialog: CaptureDialogTarget | null;
   /** The captures & traffic runs sheet. */
@@ -228,6 +230,7 @@ export interface ViewSlice {
   setImagesOpen: (open: boolean) => void;
   toggleCategory: (id: string) => void;
   setJobDetailsOpen: (open: boolean) => void;
+  setCheckpointsOpen: (open: boolean) => void;
   openCaptureDialog: (target: CaptureDialogTarget) => void;
   closeCaptureDialog: () => void;
   setRunsOpen: (open: boolean) => void;
