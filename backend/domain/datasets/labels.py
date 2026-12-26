@@ -6,7 +6,9 @@ What nothing explains gets the recipe's default label (``unlabeled`` unless
 renamed). A flow takes the label of the activity that caused it, found in
 tiers; the most specific tier with a match wins:
 
-1. **exact**: a connection a traffic block made (iperf3 names its ports).
+1. **exact**: a connection a traffic block made (iperf3 names its ports;
+   everyday traffic reports each connection and when it was open, and has no
+   other tier: another program polling the same PLC must never get its label).
 2. **declared**: a flow a block declares, e.g. a traffic block's client →
    server (its control connection, when iperf3's ports are unknown).
 3. **node**: a flow one of the block's origin nodes started while the block
@@ -33,7 +35,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from domain.datasets.addressing import AddressBook
-from domain.datasets.ledger import Ledger
+from domain.datasets.ledger import Conn, Ledger
+from domain.traffic.everyday import is_everyday
 
 DEFAULT_LABEL = "unlabeled"
 LOW = 1 << 30  # priority of a label missing from the list
@@ -150,6 +153,8 @@ def specs_from_blocks(blocks: Iterable[dict[str, Any]], order: list[str]) -> lis
             for d in att.get("flows") or []
         ]
         for f in b.get("planned_flows") or []:
+            if is_everyday(f):
+                continue
             proto = 17 if f.get("protocol") == "udp" else 6
             declared.append(Declared(f["client"], f["server"], proto, f.get("port")))
             if proto == 17:  # iperf3's control connection is TCP
@@ -222,7 +227,12 @@ class Labeler:
 
     def __post_init__(self) -> None:
         self._spec = {s.block: s for s in self.specs}
-        self._windows: dict[str, list[_Window]] = {}
+        # When each block ran, those without a label too.
+        self._windows: dict[str, list[_Window]] = {
+            b.id: [_Window(b.start, b.end if b.end is not None else b.start)]
+            for b in self.ledger.blocks.values()
+            if b.start is not None
+        }
         self._origins: dict[str, list[_Origin]] = {}
 
         def origin(spec: LabelSpec, node: str, when: _Window) -> None:
@@ -234,7 +244,6 @@ class Labeler:
                 continue
             end = rec.end if rec.end is not None else rec.start
             whole = _Window(rec.start, end)
-            self._windows[s.block] = [whole]
             if s.origins is not None:
                 for node in s.origins:
                     origin(s, node, whole)
@@ -245,10 +254,11 @@ class Labeler:
                     origin(s, p.node, _Window(p.start, p.end if p.end is not None else end))
             for node in s.extra:
                 origin(s, node, whole)
-        self._conns: dict[tuple[str, int], list[Any]] = {}
+        # By protocol, server port and client port (None: not known).
+        self._conns: dict[tuple[str, int, int | None], list[Conn]] = {}
         for c in self.ledger.conns:
-            if c.block in self._spec:
-                self._conns.setdefault((c.protocol, c.server_port), []).append(c)
+            key = (c.protocol, c.server_port, c.client_port)
+            self._conns.setdefault(key, []).append(c)
         self._unlabeled = LabelResult(self.default_label)
 
     def _during(self, when: _Window, t: float) -> bool:
@@ -265,7 +275,8 @@ class Labeler:
         return LabelResult(ranked[0].label, tier, blocks, None, labels)
 
     # tiers
-    def _exact(self, f: FlowView) -> list[LabelSpec]:
+    def _exact(self, f: FlowView) -> list[str]:
+        """The blocks that made this very connection (labelled or not)."""
         name = "udp" if f.protocol == 17 else "tcp" if f.protocol == 6 else None
         if name is None:
             return []
@@ -274,16 +285,21 @@ class Labeler:
             (f.dst_port, f.src_ip, f.src_port),  # as the client opened it
             (f.src_port, f.dst_ip, f.dst_port),  # seen from the server's side first
         ):
-            for c in self._conns.get((name, port), ()):
+            for c in (
+                *self._conns.get((name, port, peer_port), ()),
+                *self._conns.get((name, port, None), ()),
+            ):
                 server_ip = f.dst_ip if port == f.dst_port else f.src_ip
                 if c.server_ip and c.server_ip != server_ip:
                     continue
-                if c.client_port is not None and c.client_port != peer_port:
-                    continue
                 if c.client_ip and c.client_ip not in ("0.0.0.0", peer_ip):
                     continue
+                if c.start is not None and not self._during(
+                    _Window(c.start, c.end if c.end is not None else float("inf")), f.first
+                ):
+                    continue
                 if self._block_during(c.block, f.first):
-                    out.append(self._spec[c.block])
+                    out.append(c.block)
         return out
 
     def _declared(self, f: FlowView, src: str | None, dst: str | None) -> list[LabelSpec]:
@@ -335,13 +351,19 @@ class Labeler:
 
     def label(self, f: FlowView) -> LabelResult:
         src, dst = self.book.node_of(f.src_ip), self.book.node_of(f.dst_ip)
-        for tier, matches in (
-            ("exact", self._exact(f)),
-            ("declared", self._declared(f, src, dst)),
-            ("node", self._node(f, src, dst)),
-        ):
-            if matches:
-                return self._decide(tier, matches)
+        made_by = self._exact(f)
+        labelled = [self._spec[b] for b in made_by if b in self._spec]
+        if labelled:
+            return self._decide("exact", labelled)
+        # What a traffic item without a label sent is not some other item's,
+        # even one running on the same node: only a rule may name it.
+        if not made_by:
+            for tier, matches in (
+                ("declared", self._declared(f, src, dst)),
+                ("node", self._node(f, src, dst)),
+            ):
+                if matches:
+                    return self._decide(tier, matches)
         rule = self._rule(f, src, dst)
         if rule is not None:
             return LabelResult(rule.label, "rule", (), rule.id, (rule.label,))
