@@ -27,7 +27,7 @@ export function CommandRows({ rows, onChange, nodes, noun, placeholder, keep }: 
               {keep ? (
                 <IconButton
                   label="Keep it running"
-                  tooltip={row.keep ? 'Keeps running until the student submits' : 'Runs once, before the clock starts. Click to keep it running instead'}
+                  tooltip={row.keep ? 'Keeps running as long as the lab is up' : 'Runs once, before the clock starts. Click to keep it running instead'}
                   size="icon-xs"
                   variant={row.keep ? 'secondary' : 'ghost'}
                   aria-pressed={row.keep}

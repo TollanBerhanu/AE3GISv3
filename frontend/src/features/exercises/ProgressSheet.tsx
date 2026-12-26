@@ -196,7 +196,7 @@ function GoalDetail({ exerciseId, userId, t, goal, number, onChanged }: { exerci
   const written = goal.kind === 'written';
   const changed = comment.trim() !== (goal.comment ?? '');
   const facts = [
-    goal.took_s != null ? `took ${span(goal.took_s)}` : null,
+    goal.took_s ? `took ${span(goal.took_s)}` : null,
     goal.tries > 1 || (goal.tries === 1 && !goal.met) ? `${goal.tries} ${goal.tries === 1 ? 'try' : 'tries'}` : null,
     goal.met && goal.met_by === 'instructor' && !written ? 'marked by you' : null,
     goal.outcome === 'error' ? 'last check couldn’t run' : null,

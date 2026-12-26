@@ -18,6 +18,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   const { works, owner } = useExerciseRole();
   const { deployed, accounts } = useAppShallow((s) => ({ deployed: s.deployStatus === 'deployed', accounts: !!s.authRequired }));
   const [submitting, setSubmitting] = useState(false);
+  const [lastCheck, setLastCheck] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [classOpen, setClassOpen] = useState(false);
@@ -27,6 +28,14 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   const busy = view.busy?.what ?? null;
   const labGoalsLeft = view.goals.some((g) => g.kind === 'check' && !g.met);
   const needsLab = view.needs_lab && !deployed;
+
+  // What is left is checked first, so nobody hands in a finished lab unchecked.
+  const askToSubmit = async () => {
+    setSubmitting(true);
+    if (!labGoalsLeft || !deployed) return;
+    setLastCheck(true);
+    try { await checkWork(view.id); } finally { setLastCheck(false); }
+  };
 
   const start = (
     <Button size="sm" variant="primary" disabled={!works || needsLab || !!busy} loading={busy === 'setup'} title={needsLab ? 'Deploy the lab first' : undefined} onClick={() => void startExercise(view.id)}>
@@ -104,7 +113,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
                   {busy === 'check' ? 'Checking…' : <><ListChecks /> Check my work</>}
                 </Button>
               ) : null}
-              <Button size="sm" variant={labGoalsLeft ? 'secondary' : 'primary'} disabled={!!busy} onClick={() => setSubmitting(true)}>Submit</Button>
+              <Button size="sm" variant={labGoalsLeft ? 'secondary' : 'primary'} disabled={!!busy} onClick={() => void askToSubmit()}>Submit</Button>
               {!deployed && labGoalsLeft ? <span className="text-2xs text-fg-muted">Deploy the lab to check your work.</span> : null}
             </div>
           ) : (
@@ -115,7 +124,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         </footer>
       ) : null}
 
-      <SubmitDialog view={view} open={submitting} onOpenChange={setSubmitting} canCheck={labGoalsLeft && deployed} />
+      <SubmitDialog view={view} open={submitting} onOpenChange={setSubmitting} checking={lastCheck || !!busy} />
       <Dialog
         open={restarting}
         onOpenChange={setRestarting}
@@ -152,15 +161,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   );
 }
 
-/** Checks what is left first, so nobody submits a finished lab unchecked; then asks once. */
-function SubmitDialog({ view, open, onOpenChange, canCheck }: { view: ExerciseView; open: boolean; onOpenChange: (open: boolean) => void; canCheck: boolean }) {
-  const [asked, setAsked] = useState(false);
-  if (open && !asked) {
-    setAsked(true);
-    if (canCheck) void checkWork(view.id);
-  }
-  if (!open && asked) setAsked(false);
-  const checking = !!view.busy;
+function SubmitDialog({ view, open, onOpenChange, checking }: { view: ExerciseView; open: boolean; onOpenChange: (open: boolean) => void; checking: boolean }) {
   const left = view.goals.filter((g) => !g.met && !(g.kind === 'written' && g.answer)).length;
   const unread = useAppStore((s) => !!s.authRequired) && view.goals.some((g) => g.kind === 'written' && g.answer && !g.met);
   return (

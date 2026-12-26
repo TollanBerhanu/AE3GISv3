@@ -98,6 +98,19 @@ describe('a student', () => {
     expect(screen.queryByText(/Not quite/)).not.toBeInTheDocument();
   });
 
+  it('saves a written answer when they leave the box', async () => {
+    show([view({ current_try: TRY, needs_lab: false, goals: [goal({ kind: 'written', title: 'Why?' })] })], 'e1');
+    const send = vi.spyOn(api, 'answerGoal').mockResolvedValue(view({ current_try: TRY, goals: [goal({ kind: 'written', title: 'Why?', answer: 'Because' })] }));
+    const box = screen.getByRole('textbox', { name: 'Answer: Why?' });
+    fireEvent.change(box, { target: { value: 'Because' } });
+    expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+    fireEvent.blur(box);
+    expect(send).toHaveBeenCalledWith('t1', 'e1', 'g1', 'Because');
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    fireEvent.blur(box);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('opens a hint only when asked', async () => {
     show([view({ current_try: TRY, goals: [goal({ has_hint: true })] })], 'e1');
     vi.spyOn(api, 'openGoalHint').mockResolvedValue(view({ current_try: TRY, goals: [goal({ has_hint: true, hint: 'Look at the firewall' })] }));

@@ -95,18 +95,20 @@ function ShortAnswer({ exerciseId, goal }: { exerciseId: string; goal: GoalView 
   );
 }
 
+/** Saved when they leave the box, so submitting never loses what was written. */
 function WrittenAnswer({ exerciseId, goal }: { exerciseId: string; goal: GoalView }) {
   const [text, setText] = useState(goal.answer ?? '');
   const [sending, setSending] = useState(false);
-  const saved = text.trim() === (goal.answer ?? '');
+  const unsaved = !!text.trim() && text.trim() !== (goal.answer ?? '');
   const send = async () => {
+    if (!unsaved || sending) return;
     setSending(true);
     try { await answerGoal(exerciseId, goal.id, text); } finally { setSending(false); }
   };
   return (
-    <div className="space-y-1.5">
-      <Textarea className="min-h-20 text-xs" value={text} maxLength={8000} onChange={(e) => setText(e.target.value)} placeholder="Write your answer" aria-label={`Answer: ${goal.title}`} />
-      {!text.trim() || saved ? null : <Button size="xs" variant="secondary" loading={sending} onClick={() => void send()}>Save answer</Button>}
+    <div className="space-y-1">
+      <Textarea className="min-h-20 text-xs" value={text} maxLength={8000} onChange={(e) => setText(e.target.value)} onBlur={() => void send()} placeholder="Write your answer" aria-label={`Answer: ${goal.title}`} />
+      {text.trim() ? <p className="text-2xs text-fg-subtle" role="status">{sending ? 'Saving…' : unsaved ? 'Not saved yet' : 'Saved'}</p> : null}
     </div>
   );
 }

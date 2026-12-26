@@ -80,7 +80,7 @@ export function ExerciseEditor() {
         <Button size="sm" variant="outline" disabled={ex.goals.length >= 40} onClick={() => edit((x) => { x.goals.push(newGoal()); })}><Plus /> Goal</Button>
 
         <div className="space-y-2.5 border-t border-border pt-3">
-          <Field inline label="Time limit" hint={undefined}>
+          <Field inline label="Time limit">
             {(ctl) => (
               <span className="flex items-center gap-1.5 text-xs text-fg-muted" title="Going over is marked. Nothing locks.">
                 <Input
