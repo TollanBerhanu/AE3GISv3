@@ -5,6 +5,7 @@ import { ROOT_SCOPE, defaultScopeFor, resolveScope, scopeEquals, scopePath, type
 import { createNewTopology, deployFresh, deployTopology, exportLab, exportTopologyJson, loadTopology, requestDestroy, saveTopology } from '@/features/deployment/actions';
 import { DestroyDialog } from '@/features/deployment/DestroyDialog';
 import { useLinkSync } from '@/features/deployment/linkSync';
+import { useExercises } from '@/features/exercises/useExercises';
 import { useServerValidation } from '@/features/deployment/useServerValidation';
 import { UnsavedChangesGuard } from '@/features/topology/UnsavedChangesGuard';
 import { AddEntityProvider } from '@/features/topology/AddEntityProvider';
@@ -29,6 +30,7 @@ import { Spinner } from '@/ui';
 
 // Markdown rendering loads with the first tutorial, not with the editor.
 const TutorialsSection = lazy(() => import('@/features/tutorials/TutorialsSection').then((m) => ({ default: m.TutorialsSection })));
+const ExercisesSection = lazy(() => import('@/features/exercises/ExercisesSection').then((m) => ({ default: m.ExercisesSection })));
 const DatasetsSection = lazy(() => import('@/features/datasets/DatasetsSection').then((m) => ({ default: m.DatasetsSection })));
 
 export function EditorRoute() {
@@ -38,10 +40,11 @@ export function EditorRoute() {
   const topology = useAppStore((s) => s.topology);
   // An agent run is editing this topology: the editor is read-only meanwhile.
   const locked = useAppStore((s) => editorLocked(s));
-  const datasetsOpen = useAppStore((s) => s.datasetsOpen);
+  const section = useAppStore((s) => (s.datasetsOpen ? 'datasets' : s.exercisesOpen ? 'exercises' : 'tutorials'));
   const inflight = useRef<string | null>(null);
   useServerValidation();
   useLinkSync();
+  useExercises();
 
   const isDraft = topologyId === 'draft';
   const ready = isDraft ? backendId === null : backendId === topologyId;
@@ -125,7 +128,7 @@ export function EditorRoute() {
         inspector={<Inspector scope={scope} onNavigate={onNavigate} />}
         section={
           <Suspense fallback={<div className="flex h-full items-center justify-center bg-surface"><Spinner /></div>}>
-            {datasetsOpen ? <DatasetsSection onSave={() => void save()} /> : <TutorialsSection onSave={() => void save()} />}
+            {section === 'datasets' ? <DatasetsSection onSave={() => void save()} /> : section === 'exercises' ? <ExercisesSection onSave={() => void save()} /> : <TutorialsSection onSave={() => void save()} />}
           </Suspense>
         }
         dock={<Dock />}
