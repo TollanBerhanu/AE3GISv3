@@ -6,11 +6,13 @@ container on a Docker host shares the host kernel's clock):
 
 - ``{"e": "block", "block", "state": "start"|"end", "t", "status"?}``
 - ``{"e": "proc", "block", "proc", "node", "command", "state": "start"|"end",
-  "t", "exit"?, "status"?}``: one command in a node (a block's command, a
+  "t", "exit"?, "status"?, "note"?}``: one command in a node (a block's command, a
   step, one end of an iperf3 flow)
 - ``{"e": "conn", "block", "flow", "protocol", "role", "client_node",
-  "server_node", "client_ip", "client_port", "server_ip", "server_port"}``:
-  a connection a traffic block made (iperf3 names them)
+  "server_node", "client_ip", "client_port", "server_ip", "server_port",
+  "start"?, "end"?}``: a connection a traffic block made (iperf3 names them;
+  everyday traffic also says when each opened and closed, as its ports may be
+  used again by something else)
 - ``{"e": "skipped", "block", "reason"}``: a block that never started
 
 ``fold`` turns the lines into intervals; an interval still open when the
@@ -20,6 +22,7 @@ recording ended closes at its end with status ``unknown``.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from sys import intern
 from typing import Any
 
 
@@ -33,6 +36,7 @@ class ProcRecord:
     end: float | None = None
     exit: int | None = None
     status: str | None = None
+    note: str = ""
 
 
 @dataclass
@@ -45,7 +49,7 @@ class BlockRecord:
     procs: list[ProcRecord] = field(default_factory=list)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Conn:
     block: str
     flow: str
@@ -57,9 +61,12 @@ class Conn:
     client_port: int | None
     server_ip: str
     server_port: int
+    # Epoch seconds it was open, where known; None: any time in its block.
+    start: float | None = None
+    end: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"e": "conn", **asdict(self)}
+        return {"e": "conn", **{k: v for k, v in asdict(self).items() if v is not None}}
 
 
 @dataclass
@@ -111,19 +118,23 @@ def fold(events: list[dict[str, Any]], *, ended_at: float | None = None) -> Ledg
                 p.end = evt.get("t")
                 p.exit = evt.get("exit")
                 p.status = evt.get("status") or ("ok" if evt.get("exit") == 0 else "failed")
+                p.note = str(evt.get("note") or "")
         elif kind == "conn":
+            # Interned: a day of everyday traffic is many connections of few pairs.
             led.conns.append(
                 Conn(
-                    block=bid,
-                    flow=str(evt.get("flow") or ""),
-                    protocol=str(evt.get("protocol") or "tcp"),
-                    role=str(evt.get("role") or "data"),
-                    client_node=str(evt.get("client_node") or ""),
-                    server_node=str(evt.get("server_node") or ""),
-                    client_ip=str(evt.get("client_ip") or ""),
+                    block=intern(bid),
+                    flow=intern(str(evt.get("flow") or "")),
+                    protocol=intern(str(evt.get("protocol") or "tcp")),
+                    role=intern(str(evt.get("role") or "data")),
+                    client_node=intern(str(evt.get("client_node") or "")),
+                    server_node=intern(str(evt.get("server_node") or "")),
+                    client_ip=intern(str(evt.get("client_ip") or "")),
                     client_port=evt.get("client_port"),
-                    server_ip=str(evt.get("server_ip") or ""),
+                    server_ip=intern(str(evt.get("server_ip") or "")),
                     server_port=int(evt.get("server_port") or 0),
+                    start=evt.get("start"),
+                    end=evt.get("end"),
                 )
             )
         elif kind == "skipped":
@@ -184,3 +195,22 @@ def conns_from_iperf(
             )
         )
     return out
+
+
+def conn_from_everyday(*, block: str, flow: dict[str, Any], row: dict[str, Any]) -> Conn:
+    """A connection of everyday traffic, from ``ae3gis-everyday``'s own report."""
+    src, dst = row.get("src") or ["", None], row.get("dst") or ["", 0]
+    return Conn(
+        block=block,
+        flow=str(flow["id"]),
+        protocol=str(row.get("proto") or "tcp"),
+        role="data",
+        client_node=str(flow["client"]),
+        server_node=str(flow["server"]),
+        client_ip=str(src[0]),
+        client_port=src[1],
+        server_ip=str(dst[0]),
+        server_port=int(dst[1]),
+        start=row.get("start"),
+        end=row.get("end"),
+    )
