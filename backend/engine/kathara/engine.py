@@ -20,15 +20,18 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import socket
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from docker.errors import NotFound
+
 from domain.images import LABEL_FINGERPRINT
 from domain.plan import LabPlan
-from domain.saved_state import FINISH_SCRIPT, PREPARE_SCRIPT
+from domain.saved_state import EMPTY_VOLUMES_SCRIPT, FINISH_SCRIPT, PREPARE_SCRIPT
 from engine.base import (
     BuildSpec,
     BuildSupport,
@@ -58,6 +61,7 @@ from engine.docker_sidecar import (
     sidecar_filters,
     sidecar_labels,
 )
+from engine.docker_volumes import commit_with_volumes, remove_image, volume_paths
 from engine.kathara.lab_builder import build_lab
 from engine.kathara.naming import lab_hash as hash_for_name
 from engine.kathara.naming import machine_name
@@ -66,10 +70,13 @@ log = logging.getLogger(__name__)
 
 _KATHARA_LABEL = "app=kathara"
 
-# A snapshot image's config is its base image's: these keys of it, plus a label
-# naming the lab it was saved from.
+# A snapshot image's config is its base image's: these keys of it, plus labels
+# naming the lab it was saved from and the volumes whose files it holds.
 _COMMIT_CONF_KEYS = ("Cmd", "Entrypoint", "Env", "WorkingDir", "User", "ExposedPorts", "Labels")
 _LABEL_SNAPSHOT = "io.ae3gis.snapshot.lab_hash"
+_LABEL_VOLUMES = "io.ae3gis.snapshot.volumes"
+# Names the short-lived containers a save makes: this, the lab hash, the image's tag.
+_SAVE_HELPER = "ae3gis-save-"
 
 # Docker reports the daemon's machine; images are built for linux/<arch>.
 _ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
@@ -358,9 +365,11 @@ class KatharaEngine:
     def _purge_sync(self, lab_hash: str) -> None:
         client = self._docker()
         self._remove_sidecars_sync(sidecar_filters(lab_hash=lab_hash))
-        for c in self._lab_summaries(lab_hash):
+        left = client.api.containers(all=True, filters={"name": f"{_SAVE_HELPER}{lab_hash}-"})
+        for c in [*self._lab_summaries(lab_hash), *left]:
+            # v: with the volumes Docker made for it, which nothing else removes.
             with contextlib.suppress(Exception):
-                client.api.remove_container(c["Id"], force=True)
+                client.api.remove_container(c["Id"], v=True, force=True)
         # Kathara names its networks kathara_<user>_<cd>_<lab_hash>; labels vary by version.
         for n in client.networks.list():
             labels = n.attrs.get("Labels") or {}
@@ -376,13 +385,16 @@ class KatharaEngine:
 
     async def inspect_images(self, refs: list[str]) -> dict[str, ImageInfo | None]:
         def _inspect() -> dict[str, ImageInfo | None]:
-            by_tag: dict[str, Any] = {}
-            for img in self._docker().images.list():
-                for t in img.tags or []:
-                    by_tag[t] = img
+            client = self._docker()
+            # Summaries: ``images.list`` inspects every image on the host, and fails
+            # when one goes meanwhile (another lab's save makes and removes some).
+            ids = {t: s["Id"] for s in client.api.images() for t in s.get("RepoTags") or []}
             out: dict[str, ImageInfo | None] = {}
             for ref in refs:
-                img = by_tag.get(normalize_ref(ref))
+                img = None
+                if image_id := ids.get(normalize_ref(ref)):
+                    with contextlib.suppress(NotFound):
+                        img = client.images.get(image_id)
                 out[ref] = (
                     ImageInfo(
                         ref=ref,
@@ -444,17 +456,37 @@ class KatharaEngine:
             def one(item: tuple[str, str, dict[str, Any]]) -> tuple[str, str]:
                 nid, mname, summary = item
                 c = client.containers.get(summary["Id"])
+                volumes = volume_paths(c.attrs)
+                empty: set[str] = set()
                 if c.status == "running":
                     with contextlib.suppress(Exception):
-                        c.exec_run(["sh", "-c", PREPARE_SCRIPT])
+                        script = f"{PREPARE_SCRIPT}; {EMPTY_VOLUMES_SCRIPT}"
+                        res = c.exec_run(["sh", "-c", script, "sh", *volumes], stderr=False)
+                        empty = set((res.output or b"").decode(errors="replace").splitlines())
                 # Keep the image's own config, not the container's (Kathara's
                 # runtime env and command must not become the next deploy's).
                 conf = (client.api.inspect_image(c.attrs["Image"]).get("Config")) or {}
                 keep = {k: conf[k] for k in _COMMIT_CONF_KEYS if conf.get(k) is not None}
                 keep["Labels"] = {**(conf.get("Labels") or {}), _LABEL_SNAPSHOT: lab_hash}
+                # Empty volumes need no saving (most nodes have two), unless the image
+                # this node resumed from would fill them again.
+                held = set(json.loads(keep["Labels"].get(_LABEL_VOLUMES) or "[]"))
+                volumes = [v for v in volumes if v in held or v not in empty]
                 tag = f"{mname}-{tag_suffix}"
                 try:
-                    c.commit(repository=repository, tag=tag, conf=keep, pause=True)
+                    if volumes:
+                        keep["Labels"][_LABEL_VOLUMES] = json.dumps(volumes)
+                        commit_with_volumes(
+                            client,
+                            c,
+                            volumes,
+                            repository=repository,
+                            tag=tag,
+                            conf=keep,
+                            helper_name=f"{_SAVE_HELPER}{lab_hash}-{tag}",
+                        )
+                    else:
+                        c.commit(repository=repository, tag=tag, conf=keep, pause=True)
                 finally:
                     if c.status == "running":
                         with contextlib.suppress(Exception):
@@ -490,8 +522,7 @@ class KatharaEngine:
     def _remove_images_sync(self, refs: list[str]) -> None:
         client = self._docker()
         for ref in refs:
-            with contextlib.suppress(Exception):
-                client.images.remove(ref)
+            remove_image(client, ref)
 
     async def remove_images(self, refs: list[str]) -> None:
         if refs:
@@ -619,7 +650,7 @@ class KatharaEngine:
         client = self._docker()
         for c in self._summaries(labels):
             with contextlib.suppress(Exception):
-                client.api.remove_container(c["Id"], force=True)
+                client.api.remove_container(c["Id"], v=True, force=True)
                 removed += 1
         return removed
 

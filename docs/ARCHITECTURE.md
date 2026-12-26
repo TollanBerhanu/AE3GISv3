@@ -476,13 +476,25 @@ swap) and the snapshot is present locally; others start fresh with a
 (`iptables-restore`) appended to their startup. Addressing and routes still come
 from the plan.
 
+**Volumes.** An image can declare Docker volumes, which sit outside the container's
+filesystem, so a commit leaves them out: `postgres:alpine` (the default Database
+Server) keeps its databases on one, so do MariaDB and MySQL, and
+`kathara/base` and `kathara/frr` declare `/shared` and `/hosthome`.
+[`engine/docker_volumes.py`](../backend/engine/docker_volumes.py) puts their files
+into the snapshot image at the volume's own path, and Docker fills a new
+container's volume from there before anything in it starts. So a resumed database
+finds its data and skips its first-time set-up, and a fresh one does not. The node is
+paused once for both the commit and the copy: a database written to meanwhile
+is saved as a power cut would leave it, which it recovers from when it starts. Empty volumes
+are skipped. A volume that cannot be copied fails the save, which leaves the lab up.
+
 **What is kept:** the node's filesystem (edited configs, files, installed
-packages) and iptables rules. **Not kept:** processes, shells, and other kernel
-state typed by hand (`ip addr/route`, sysctls) — Docker has no portable
-checkpoint (CRIU is experimental and unavailable on Docker Desktop) — and what an
-image keeps on a Docker volume of its own, which a commit leaves out: the
-databases of `postgres:alpine`, the default Database Server. A snapshot
-costs only its diff layer (~100 kB for a lightly edited node). Saves are per
+packages), its volumes, and iptables rules. **Not kept:** processes, shells, and other
+kernel state typed by hand (`ip addr/route`, sysctls): Docker has no portable
+checkpoint (CRIU is experimental and unavailable on Docker Desktop). A snapshot
+costs only its diff layer (~100 kB for a lightly edited node) plus a whole copy of its
+volumes (~40 MB for an empty PostgreSQL). A node saved, resumed and saved again
+keeps the older copies underneath until its save is discarded. Saves are per
 topology; in classroom mode each student deploys their own copy (§5.10), so
 in practice they are per student. `DELETE /topologies/{id}/saved-state` (idle/error
 only) and deleting the topology remove the images. The UI's Destroy opens a

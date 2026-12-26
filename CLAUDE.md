@@ -209,7 +209,8 @@ list_sidecars/remove_sidecars/node_runtime_info/environment for captures, and
 start_helper/node_pids/list_containers for monitors, traffic and benchmarks,
 exec_detached/data_mount for dataset recordings (a command in many nodes with
 nothing attached; the backend's data volume, mounted writable into a helper),
-snapshot_nodes/snapshot_refs/remove_images for saved lab state and checkpoints).
+snapshot_nodes/snapshot_refs/remove_images for saved lab state and checkpoints;
+`engine/docker_volumes.py` puts a node's volumes, e.g. its databases, in the image).
 Routers never
 import an engine; services get it from `app.state`. Re-homing a deferred
 feature (exec/script runner, packet capture, telemetry) = extend this
@@ -319,7 +320,7 @@ reintroduce a Pydantic mirror of the topology.
 **DB:** SQLite via Alembic. `Topology.data` (JSON) holds the topology,
 `Topology.engine_state` the engine's bookkeeping, `Topology.version` the
 revision, `Topology.saved_state` the per-node snapshot images of a "save &
-destroy" (filesystem + iptables rules; never processes or hand-typed `ip` state), and the
+destroy" (filesystem, Docker volumes + iptables rules; never processes or hand-typed `ip` state), and the
 account columns `owner_id` (the owning user; NULL only with accounts off),
 `published`, `source_id`/`source_version` (a student's copy); `User.role`,
 `class_id`, `env_managed`, `must_change_password`, and `Class` (a staff
