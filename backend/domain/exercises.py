@@ -1,0 +1,171 @@
+"""Exercises: goals a student meets in their lab, and how a try is read (pure).
+
+A goal is one of three kinds: ``check`` (the server looks at the lab: can one
+node reach another, or does a command on a node succeed or print something),
+``answer`` (what the student types matches an accepted answer) or ``written``
+(a person reads it). Its check, accepted answers, hint, explanation and
+solution are the instructor's; ``services.exercises`` decides what a student
+sees of them, and when.
+
+A try keeps one small dict per goal id (its *progress*)::
+
+    {"key": fingerprint of the goal when this was recorded,
+     "met_at": iso, "met_by": "check" | "answer" | "instructor",
+     "tries": int, "outcome": "unmet" | "error", "reason": code, "checked_at": iso,
+     "hint_at": iso, "answer": str, "answered_at": iso,
+     "comment": str, "reviewed_at": iso}
+
+``key`` covers what decides the goal (its kind, check and accepted answers), so
+rewording a goal keeps what was met, and changing how it is checked asks for a
+new check.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timedelta
+from typing import Any
+
+Json = dict[str, Any]
+
+# What a check that could not run says to a student. It never names the device
+# or the command: that would tell what is checked, and where.
+REASONS: dict[str, str] = {
+    "missing": "your lab doesn't have a device it needs. Reset the lesson to its latest "
+    "version, then deploy it again",
+    "down": "a device it needs isn't running",
+    "changed": "the lab stopped or changed while it was being checked",
+    "timeout": "the check took too long",
+    "no_command": "the device lacks a command the check needs",
+    "tools": "the network tools could not be started",
+    "failed": "the check itself failed",
+}
+
+# Exit codes of a command that never really ran (not executable, not found), and
+# of one that was killed from outside.
+NOT_RUN = (126, 127)
+KILLED = (-1, 137, 143)
+
+
+def normalize(text: str) -> str:
+    """How answers are compared: ignoring case and extra spaces."""
+    return " ".join((text or "").split()).casefold()
+
+
+def accepts(answers: list[str], given: str) -> bool:
+    wanted = {normalize(a) for a in answers} - {""}
+    return normalize(given) in wanted
+
+
+def goal_key(goal: Json) -> str:
+    """Fingerprint of what decides the goal (not its wording, hint or explanation)."""
+    kind = goal.get("kind")
+    what: Any = None
+    if kind == "check":
+        what = goal.get("check")
+    elif kind == "answer":
+        what = sorted({normalize(a) for a in goal.get("answers") or []})
+    blob = json.dumps([kind, what], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
+def needs_lab(goals: list[Json], setup: Json | None) -> bool:
+    return any(g.get("kind") == "check" for g in goals) or has_setup(setup)
+
+
+def has_setup(setup: Json | None) -> bool:
+    return bool((setup or {}).get("steps") or (setup or {}).get("traffic"))
+
+
+def nodes_of(check: Json) -> list[str]:
+    """The devices a check needs up."""
+    return [check["node"], check["to"]] if check.get("type") == "reach" else [check["node"]]
+
+
+# ── the reachability check ──────────────────────────────────────────────
+
+# Runs in the source node's network namespace, with the tools image's own
+# Python and ping: nothing of the node's is used, so it works on any image and
+# shows up in none of its process lists.
+REACH_SCRIPT = """
+import socket, subprocess, sys, time
+ip, port, ok = sys.argv[1], int(sys.argv[2]), False
+for i in range(3):
+    if i:
+        time.sleep(0.5)
+    if port:
+        try:
+            socket.create_connection((ip, port), 2).close()
+            ok = True
+        except OSError:
+            pass
+    else:
+        ok = subprocess.run(["ping", "-c", "1", "-W", "1", ip],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    if ok:
+        break
+print("reach:yes" if ok else "reach:no")
+""".strip()
+
+
+def reach_argv(ip: str, port: int | None) -> list[str]:
+    return ["python3", "-c", REACH_SCRIPT, ip, str(port or 0)]
+
+
+def reached(output: str) -> bool | None:
+    """The script's verdict, or None when it never got to one."""
+    if "reach:yes" in output:
+        return True
+    if "reach:no" in output:
+        return False
+    return None
+
+
+# ── reading a try ──────────────────────────────────────────────────────
+
+
+def current(goal: Json, progress: Json | None) -> Json:
+    """A goal's progress as it counts for the goal as it is now: results
+    recorded for an older check or other accepted answers no longer do."""
+    p = dict(progress or {})
+    if p.get("key") != (goal.get("key") or goal_key(goal)):
+        for stale in ("met_at", "met_by", "outcome", "reason", "checked_at"):
+            p.pop(stale, None)
+    return p
+
+
+def met(goal: Json, progress: Json | None) -> bool:
+    return bool(current(goal, progress).get("met_at"))
+
+
+def snapshot(goals: list[Json]) -> list[Json]:
+    """What a submitted try keeps of its goals, so a later edit doesn't change
+    what it was about. Nothing secret: titles and kinds."""
+    return [
+        {"id": g["id"], "title": g["title"], "kind": g["kind"], "key": goal_key(g)} for g in goals
+    ]
+
+
+def parse(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
+
+
+def goal_times(started: datetime | None, goals: list[tuple[str, datetime | None]]) -> dict:
+    """Seconds each goal took: from the goal met before it (the first: from the
+    start). ``goals``: (id, when it was met or handed in)."""
+    out: dict[str, int] = {}
+    last = started
+    if last is None:
+        return out
+    for gid, at in sorted(((g, a) for g, a in goals if a is not None), key=lambda x: x[1]):
+        out[gid] = max(0, round((at - last).total_seconds()))
+        last = max(last, at)
+    return out
+
+
+def over_by(started: datetime | None, ended: datetime, limit_min: int | None) -> int:
+    """Seconds past the time limit (0: within it, or there is none)."""
+    if started is None or not limit_min:
+        return 0
+    return max(0, round((ended - started - timedelta(minutes=limit_min)).total_seconds()))

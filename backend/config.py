@@ -107,6 +107,13 @@ class Settings(BaseSettings):
     scenario_max_steps: int = 200
     # A background run (a tutorial's background traffic) is stopped after this long.
     background_max_seconds: int = 4 * 3600
+    # Exercises: how long one goal's check may take, how long one command of an
+    # exercise's lab setup or solution may, how many checks run at once on this
+    # host (a class presses Check together), and exercises per topology.
+    exercise_check_max_seconds: float = 20
+    exercise_step_max_seconds: float = 120
+    exercise_parallel: int = 8
+    exercise_max_per_topology: int = 50
     # Dataset recordings (services/datasets): capture groups, labelled activity
     # blocks, then a build into flows/features. Recordings and their builds are
     # kept until deleted (never garbage-collected with other artifacts).
