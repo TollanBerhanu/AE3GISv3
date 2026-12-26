@@ -131,8 +131,8 @@ export function LabSetup({ tutorial, nodes, colors }: {
                         icon={problem ? <TriangleAlert className="size-3 text-warning" /> : <span className={cn('size-1.5 rounded-full', state?.running ? 'bg-success' : state?.ended ? 'bg-danger' : 'bg-border-strong')} />}
                         who={row.label?.trim() || rowSummary(row, nodes)}
                         what={row.label?.trim() ? `${rowSummary(row, nodes)} · ${rowWhat(row)}` : rowWhat(row)}
-                        note={problem ?? (state?.ended && !state.running ? `ended${state.ended.exit ? ` (exit ${state.ended.exit})` : ''}` : state?.ended ? `${state.running} of ${state.total} running` : undefined)}
-                        noteTone={problem ? 'warning' : 'danger'}
+                        note={problem ?? state?.silent ?? (state?.ended && !state.running ? `ended${state.ended.exit ? ` (exit ${state.ended.exit})` : ''}` : state?.ended ? `${state.running} of ${state.total} running` : undefined)}
+                        noteTone={problem || state?.silent ? 'warning' : 'danger'}
                         expandable={!!output}
                         expanded={shown === key}
                         onToggle={() => setShown((cur) => (cur === key ? null : key))}
