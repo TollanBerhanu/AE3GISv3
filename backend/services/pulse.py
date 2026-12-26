@@ -27,8 +27,8 @@ from typing import Any
 
 import catalog
 from db.models import Topology
+from domain import exercises, pulse
 from domain import monitor as m
-from domain import pulse
 from engine.base import EngineState, HelperSpec, Sidecar
 from services import deployment, jobs
 from services.jobs import JobRunner
@@ -222,7 +222,7 @@ class PulseService:
                 found = pulse.node_processes(
                     parent, rows, btime=sweep.btime, clk_tck=sweep.clk_tck, since=watch.since
                 )
-                procs[node] = [p for p in found if p.args.strip() not in watch.hidden]
+                procs[node] = [p for p in found if not exercises.hides(watch.hidden, p.args)]
         rates = (
             pulse.link_rates(watch.links, watch.prev, counters, sweep.t - watch.prev_t)
             if watch.prev is not None

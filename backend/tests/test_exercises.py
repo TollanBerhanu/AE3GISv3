@@ -672,7 +672,29 @@ def test_the_live_lab_view_does_not_name_what_the_exercise_runs(school, classroo
 
     with classroom_app.state.session_factory() as db:
         hidden = classroom_app.state.runner.exercises.hidden_commands(db, db.get(Topology, ana.id))
-    assert hidden == {"SECRET-start telnet", "while :; do SECRET-attack; done", CHECK}
+    assert {"SECRET-start telnet", "while :; do SECRET-attack; done", CHECK} <= hidden
+
+
+@pytest.mark.parametrize(
+    "command, process",
+    [
+        # The shell replaced itself with the command: its quotes are gone.
+        ("tcpdump -i eth0 'port 80'", "tcpdump -i eth0 port 80"),
+        # Left behind by a shell that has ended.
+        ("nohup python3 /a.py --to 10.0.2.5 >/dev/null 2>&1 &", "python3 /a.py --to 10.0.2.5"),
+        ("X=1 nc -l 4444 > /tmp/x & sleep 9", "nc -l 4444"),
+        ('cd /x\nif true; then ./attack "a  b"; fi', "./attack a b"),
+        # Longer than what the live view gets of a command line.
+        ("while :; do curl http://10.0.2.5/" + "x" * 200 + "; done", None),
+        ("echo it's", None),
+    ],
+)
+def test_a_hidden_command_is_known_by_the_process_it_becomes(command, process):
+    hidden = frozenset(domain.traces(command))
+    assert domain.hides(hidden, process or command[:150])
+    assert domain.hides(hidden, command)
+    for own in ("ping 10.0.2.5", "tcpdump", "nc -l 44", "w" * 150, ""):
+        assert not domain.hides(hidden, own)
 
 
 # ── who may do what ─────────────────────────────────────────────────────

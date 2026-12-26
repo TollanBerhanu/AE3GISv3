@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import shlex
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -129,6 +131,59 @@ def reached(output: str) -> bool | None:
     if "reach:no" in output:
         return False
     return None
+
+
+# ── what the live lab view leaves out ───────────────────────────────────
+
+# The live view gets the first 160 characters of a process's command line
+# (``ae3gis_collect.CMDLINE_MAX``), the ``sh -lc`` around it included.
+CUT_FROM = 140
+_OPERATORS = "();<>|&\n"
+# Words before a program that aren't in its command line once it runs.
+_LEADING = {"nohup", "setsid", "exec", "time", "do", "then", "else", "while", "until", "if", "!"}
+_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def traces(command: str) -> set[str]:
+    """The command lines a command can show up with: as written (a shell running
+    it), and each program in it as the shell starts it, without quotes,
+    redirections and ``&`` (what a shell leaves behind, or replaces itself with)."""
+    out = {_flat(command)}
+    words: list[str] = []
+    fd: int | None = None  # where a word may be a redirection's number (``2>``)
+    target = False  # the next word is a redirection's file
+    lex = shlex.shlex(command, posix=True, punctuation_chars=_OPERATORS)
+    lex.whitespace, lex.commenters, lex.whitespace_split = " \t\r", "", True
+    try:
+        tokens = [*lex, "\n"]
+    except ValueError:  # quotes that don't pair up: only as written
+        return out - {""}
+    for token in tokens:
+        if token and set(token) <= set(_OPERATORS):
+            if "<" in token or ">" in token:
+                if words and words[-1].isdigit():
+                    fd = len(words) - 1
+                target = True
+                continue
+            out.add(_flat(" ".join(words)))
+            if fd is not None:
+                out.add(_flat(" ".join(words[:fd] + words[fd + 1 :])))
+            words, fd, target = [], None, False
+        elif target:
+            target = False
+        elif words or not (token in _LEADING or _ASSIGNMENT.match(token)):
+            words.append(token)
+    return out - {""}
+
+
+def hides(hidden: frozenset[str], args: str) -> bool:
+    """Whether a process's command line, cut or not, is one of these ``traces``."""
+    line = _flat(args)
+    return line in hidden or (len(args) >= CUT_FROM and any(h.startswith(line) for h in hidden))
 
 
 # ── reading a try ──────────────────────────────────────────────────────

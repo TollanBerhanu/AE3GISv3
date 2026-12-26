@@ -480,14 +480,15 @@ class ExerciseRuns:
             }
 
     def hidden_commands(self, db: Session, topo: Topology) -> frozenset[str]:
-        """What exercises run in this lab: left out of the live lab view, which
-        would name the attacker a student is to find."""
+        """What exercises run in this lab, as command lines (``domain.traces``): left
+        out of the live lab view, which would name the attacker a student is to find."""
         out: set[str] = set()
         for ex in exercises.for_topology(db, topo):
-            out.update(s["command"].strip() for s in (ex.setup or {}).get("steps") or [])
+            for s in (ex.setup or {}).get("steps") or []:
+                out |= domain.traces(s["command"])
             for g in ex.goals or []:
                 if (g.get("check") or {}).get("type") == "command":
-                    out.add(g["check"]["command"].strip())
+                    out |= domain.traces(g["check"]["command"])
         return frozenset(out)
 
     def check(self, db: Session, topo: Topology, ex: Exercise) -> None:
