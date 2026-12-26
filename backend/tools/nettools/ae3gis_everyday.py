@@ -137,6 +137,16 @@ class Namespaces:
             os.setns(self._home, os.CLONE_NEWNET)
 
 
+async def writable(loop: asyncio.AbstractEventLoop, sock: socket.socket) -> None:
+    """Until a connection that was started is open, or has failed."""
+    ready = asyncio.Event()
+    loop.add_writer(sock, ready.set)
+    try:
+        await ready.wait()
+    finally:
+        loop.remove_writer(sock)
+
+
 class Connection:
     """A connected socket, reported when it opens and when it closes."""
 
@@ -156,8 +166,9 @@ class Connection:
         loop = asyncio.get_running_loop()
         self.sock.setblocking(False)
         start = time.time()
-        # Started by hand, to read the port before an answer (a refusal clears it).
-        self.sock.connect_ex(self.target)
+        # Started by hand, to read the port before an answer (a refusal clears it),
+        # and finished by hand: a second connect() is an error on some systems.
+        code = self.sock.connect_ex(self.target)
         with contextlib.suppress(OSError):
             src = self.sock.getsockname()
             if src[1]:
@@ -174,7 +185,11 @@ class Connection:
                 )
         try:
             async with asyncio.timeout(TIMEOUT_S):
-                await loop.sock_connect(self.sock, self.target)
+                if code == errno.EINPROGRESS:
+                    await writable(loop, self.sock)
+                    code = self.sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                if code:
+                    raise OSError(code, os.strerror(code))
                 if self.proto == "tcp":
                     self.reader, self.writer = await asyncio.open_connection(sock=self.sock)
         except BaseException:
