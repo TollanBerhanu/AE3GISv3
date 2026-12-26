@@ -22,6 +22,7 @@ export const createViewSlice: SliceCreator<ViewSlice> = (set) => ({
   imagesFocus: null,
   collapsedCategories: [],
   jobDetailsOpen: false,
+  checkpointsOpen: false,
   captureDialog: null,
   runsOpen: false,
   libraryLayout: 'grid',
@@ -36,6 +37,8 @@ export const createViewSlice: SliceCreator<ViewSlice> = (set) => ({
   openImages: (imagesFocus = null) => set({ imagesOpen: true, imagesFocus }, false, 'openImages'),
   setImagesOpen: (imagesOpen) => set((s) => { s.imagesOpen = imagesOpen; if (!imagesOpen) s.imagesFocus = null; }, false, 'setImagesOpen'),
   setJobDetailsOpen: (jobDetailsOpen) => set({ jobDetailsOpen }, false, 'setJobDetailsOpen'),
+
+  setCheckpointsOpen: (checkpointsOpen) => set({ checkpointsOpen }, false, 'setCheckpointsOpen'),
   openCaptureDialog: (captureDialog) => set({ captureDialog }, false, 'openCaptureDialog'),
   closeCaptureDialog: () => set({ captureDialog: null }, false, 'closeCaptureDialog'),
   setRunsOpen: (runsOpen) => set({ runsOpen }, false, 'setRunsOpen'),

@@ -9,6 +9,7 @@ import {
   Badge, Button, IconButton, Separator, Tooltip,
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/ui';
+import { CheckpointsButton } from '@/features/deployment/CheckpointsButton';
 import { JobDetailsPopover } from '@/features/deployment/JobDetailsPopover';
 import { openScenarioPanel } from '@/features/scenario/actions';
 import { openTutorialsPanel } from '@/features/tutorials/actions';
@@ -126,6 +127,7 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
             <Badge tone="danger" className="h-6 px-2"><AlertTriangle className="size-3" /> {errorCount}</Badge>
           </Tooltip>
         ) : null}
+        <CheckpointsButton readOnly={readOnly} />
         {deployStatus === 'deployed' || deployStatus === 'destroying' ? (
           <Button size="sm" variant="danger-soft" onClick={onDestroy} disabled={busy || transitioning} loading={deployStatus === 'destroying'}>
             <Square /> Destroy

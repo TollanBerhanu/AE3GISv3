@@ -98,6 +98,20 @@ class SavedStateOut(BaseModel):
     nodes: int
 
 
+class CheckpointOut(BaseModel):
+    """A named point of a lab to go back to: its devices and links, and each node's
+    files and firewall rules (``nodes`` of them)."""
+
+    id: str
+    name: str
+    created_at: datetime
+    nodes: int
+
+
+class CheckpointIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
 class TopologyRecord(TopologySummary):
     data: dict[str, Any]
     engine_state: dict[str, Any] | None = None
