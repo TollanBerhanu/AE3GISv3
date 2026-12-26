@@ -131,8 +131,9 @@ export function LabSetup({ tutorial, nodes, colors }: {
                         icon={problem ? <TriangleAlert className="size-3 text-warning" /> : <span className={cn('size-1.5 rounded-full', state?.running ? 'bg-success' : state?.ended ? 'bg-danger' : 'bg-border-strong')} />}
                         who={row.label?.trim() || rowSummary(row, nodes)}
                         what={row.label?.trim() ? `${rowSummary(row, nodes)} · ${rowWhat(row)}` : rowWhat(row)}
-                        note={problem ?? (state?.ended && !state.running ? `ended${state.ended.exit ? ` (exit ${state.ended.exit})` : ''}` : state?.ended ? `${state.running} of ${state.total} running` : undefined)}
-                        noteTone={problem ? 'warning' : 'danger'}
+                        note={problem ?? state?.silent ?? (state?.ended && !state.running ? `ended${state.ended.exit ? ` (exit ${state.ended.exit})` : ''}` : state?.ended ? `${state.running} of ${state.total} running` : undefined)}
+                        noteTone={problem || state?.silent ? 'warning' : 'danger'}
+                        noteBelow={!problem && !!state?.silent}
                         expandable={!!output}
                         expanded={shown === key}
                         onToggle={() => setShown((cur) => (cur === key ? null : key))}
@@ -169,13 +170,15 @@ function SetupStatus({ state, at, done, total, failedAt, trafficOn, hasTraffic }
   return <span className={cn(base, 'text-fg-muted')}>not run yet</span>;
 }
 
-function Row({ icon, color, who, what, note, noteTone, expandable, expanded, onToggle }: {
+function Row({ icon, color, who, what, note, noteTone, noteBelow, expandable, expanded, onToggle }: {
   icon: React.ReactNode;
   color?: string;
   who: string;
   what: string;
   note?: string;
   noteTone?: 'danger' | 'warning';
+  /** A sentence: on a line of its own, as the panel is narrow. */
+  noteBelow?: boolean;
   expandable: boolean;
   expanded: boolean;
   onToggle: () => void;
@@ -186,10 +189,10 @@ function Row({ icon, color, who, what, note, noteTone, expandable, expanded, onT
       {color ? <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden /> : null}
       <span className="shrink-0 font-medium text-fg">{who}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-2xs text-fg-muted" title={what}>{what}</span>
-      {note ? <span className={cn('shrink-0 text-2xs', noteTone === 'warning' ? 'text-warning' : 'text-danger')}>{note}</span> : null}
+      {note ? <span className={cn('text-2xs', noteBelow ? 'basis-full pl-5' : 'shrink-0', noteTone === 'warning' ? 'text-warning' : 'text-danger')}>{note}</span> : null}
     </>
   );
-  const cls = 'flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1 py-1 text-left text-xs';
+  const cls = cn('flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1 py-1 text-left text-xs', noteBelow && 'flex-wrap gap-y-0.5');
   return expandable ? (
     <button type="button" aria-expanded={expanded} title="Show what it printed" onClick={onToggle} className={cn(cls, 'outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/40')}>
       {body}

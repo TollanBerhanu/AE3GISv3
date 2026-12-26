@@ -34,7 +34,8 @@ deploy them as live containers via **Kathara**.
   (live packet list in the browser, pcap download, or stream straight into
   Wireshark with `curl -N …/pcap?follow=true | wireshark -k -i -`), and run
   iperf3 traffic between nodes with live throughput and per-node CPU, memory
-  and interface charts. Both run as sidecar containers in a node's network
+  and interface charts, or everyday traffic: web, DNS and Modbus requests at
+  random moments to the services your nodes really run. Both run as sidecar containers in a node's network
   namespace, so they work with any node image. Every run records its
   environment for before/after comparisons (`backend/scripts/run_baseline.py`,
   `docs/baselines/`).

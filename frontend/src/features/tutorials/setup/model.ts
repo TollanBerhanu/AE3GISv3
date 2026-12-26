@@ -1,6 +1,8 @@
 // A tutorial's lab setup, made runnable (pure): its steps as one scenario run,
-// its background traffic rows as background-run items and iperf3 patterns.
-import type { BackgroundRunRequest, ScenarioRunRequest, TrafficPattern } from '@/api/client';
+// its background traffic rows as background-run items, and as one traffic run
+// (iperf3 patterns and everyday requests).
+import type { BackgroundRunRequest, EverydayTraffic, ScenarioRunRequest, TrafficPattern } from '@/api/client';
+import { everydayWhat } from '@/features/traffic/everyday';
 import type { Tutorial, TutorialSetup, TutorialTraffic } from '@/types/topology';
 
 /** What the setup knows about a node: enough to address and name it. */
@@ -9,7 +11,7 @@ export interface SetupNode { id: string; name: string; ip?: string }
 /** Marks the runs a tutorial's setup starts, so they can be found again. */
 export const setupTag = (tutorialId: string) => `tutorial-setup:${tutorialId}`;
 export const trafficTag = (tutorialId: string) => `tutorial-traffic:${tutorialId}`;
-/** Label of the iperf3 traffic run a tutorial starts (traffic runs carry no tag). */
+/** Label of the traffic run (iperf3 and everyday rows) a tutorial starts (traffic runs carry no tag). */
 export const TRAFFIC_LABEL = 'Background traffic';
 /** In a command row, replaced by each destination's IP address. */
 export const TO = '{to}';
@@ -45,6 +47,8 @@ export interface ExpandedTraffic {
   items: BackgroundRunRequest['items'];
   /** iperf3 rows: every sender to every destination. */
   patterns: TrafficPattern[];
+  /** Everyday rows: every sender to every destination. */
+  everyday: EverydayTraffic[];
   /** Per row (by id): why it cannot start, if it cannot. */
   problems: Record<string, string>;
 }
@@ -54,9 +58,9 @@ export function rowProblem(row: TutorialTraffic, nodes: ReadonlyMap<string, Setu
   const from = (row.from ?? []).filter((id) => nodes.has(id));
   const to = (row.to ?? []).filter((id) => nodes.has(id));
   if (!from.length) return 'Pick at least one sender';
-  if (row.kind === 'iperf3') {
+  if (row.kind !== 'command') {
     if (!to.length) return 'Pick at least one destination';
-    if (!BITRATE.test((row.bitrate ?? DEFAULT_BITRATE).trim())) return 'Rate like 1M, 500K or 1G';
+    if (row.kind === 'iperf3' && !BITRATE.test((row.bitrate ?? DEFAULT_BITRATE).trim())) return 'Rate like 1M, 500K or 1G';
     if (to.every((t) => from.includes(t)) && from.length === 1) return 'The sender and the destination are the same node';
     return null;
   }
@@ -72,7 +76,7 @@ export function rowProblem(row: TutorialTraffic, nodes: ReadonlyMap<string, Setu
 
 /** Turn the traffic rows into what the backend runs; rows with a problem are left out. */
 export function expandTraffic(setup: TutorialSetup | undefined, nodes: ReadonlyMap<string, SetupNode>): ExpandedTraffic {
-  const out: ExpandedTraffic = { items: [], patterns: [], problems: {} };
+  const out: ExpandedTraffic = { items: [], patterns: [], everyday: [], problems: {} };
   (setup?.traffic ?? []).forEach((row, r) => {
     const problem = rowProblem(row, nodes);
     if (problem) { out.problems[row.id] = problem; return; }
@@ -84,6 +88,11 @@ export function expandTraffic(setup: TutorialSetup | undefined, nodes: ReadonlyM
         protocol: row.protocol ?? 'tcp', bitrate: (row.bitrate ?? DEFAULT_BITRATE).trim(),
         direction: 'forward', parallel: 1, fanout: 1, omit_s: 0,
       });
+      return;
+    }
+    if (row.kind === 'everyday') {
+      // A fixed seed: every student's lab sees the same pattern.
+      out.everyday.push({ id: `r${r}`, senders: from, receivers: to, service: row.service ?? 'web', pace: row.pace ?? 'normal', seed: 1 });
       return;
     }
     const command = (row.command ?? '').trim();
@@ -106,12 +115,13 @@ export function rowSummary(row: TutorialTraffic, nodes: ReadonlyMap<string, Setu
   };
   const from = names(row.from) || 'nobody';
   const to = names(row.to);
-  const aimed = row.kind === 'iperf3' || (row.command ?? '').includes(TO);
+  const aimed = row.kind !== 'command' || (row.command ?? '').includes(TO);
   return aimed && to ? `${from} → ${to}` : from;
 }
 
 /** What the row sends, in a few words. */
 export function rowWhat(row: TutorialTraffic): string {
   if (row.kind === 'iperf3') return `iperf3 · ${(row.protocol ?? 'tcp').toUpperCase()} ${(row.bitrate ?? DEFAULT_BITRATE).trim()}`;
+  if (row.kind === 'everyday') return everydayWhat(row.service, row.pace);
   return (row.command ?? '').trim() || 'no command yet';
 }

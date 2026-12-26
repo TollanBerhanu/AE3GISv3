@@ -35,6 +35,8 @@ recording early; what was captured is kept and built.
               start: after|with, stop: exit|after|end, seconds?, label, also?: <targets>}
              | {kind: traffic, on: <targets>, to: <targets>, protocol: tcp|udp,
                 bitrate: "1M", start, stop: after|end, seconds?, label}
+             | {kind: everyday, on: <targets>, to: <targets>, service: web|dns|modbus,
+                pace: quiet|normal|busy, seed, start, stop: after|end, seconds?, label}
              | {kind: wait, seconds}],
   labels:   [{name}],          # priority order: higher wins
   default_label: "unlabeled",  # what nothing explains
@@ -61,7 +63,7 @@ recording early; what was captured is kept and built.
 - **The timeline.** Items play in order. Each starts `after` the previous one
   ends (items running till the end never hold the next back) or `with` it,
   and stops when it `exit`s, `after` `seconds`, or at the `end`. A repeating
-  command (`repeat_s`: again that many seconds after each run) and iperf3
+  command (`repeat_s`: again that many seconds after each run) and
   traffic never exit by themselves: give them `stop: after` or `end`. When
   nothing ends by itself, set `options.duration_s`.
 - **Commands** run on every device of `on`. `{target}` in a command is the address
@@ -71,6 +73,11 @@ recording early; what was captured is kept and built.
   on several devices that stops when it exits ends once all of them finished.
 - **Traffic** sends iperf3 from the devices of `on` to those of `to`
   (round-robin), `bitrate` per flow.
+- **Everyday traffic** is the "normal" baseline: every device of `on` asks the
+  service that really runs on every device of `to` (web pages, DNS lookups,
+  Modbus reads, never writes) at random moments; the same `seed` repeats the
+  pattern. Start the service first: a device that does not answer is named in
+  the recording, and nothing is faked.
 - Use device, subnet and site ids from `get_topology`. Ids of groups and
   activity items may be left empty, but give a group an id to name it in
   targets. Older recipes with `background` / `steps` still work (read as a
@@ -87,7 +94,8 @@ recording early; what was captured is kept and built.
   command reaches another host over `ssh` (`ssh root@10.0.5.20 '…'`), that
   host's traffic counts too; `also` adds more devices (a bot it controls).
   With `to`, only traffic toward the targets.
-- Traffic items label their own iperf3 connections exactly.
+- Traffic items (iperf3 and everyday) label their own connections exactly, and
+  only those: an HMI that already polls the same PLC keeps its own label.
 - Traffic no item starts (an HMI polling its PLC, routing, an IDS) needs a
   **rule**, e.g. `{a: {nodes: [hmi]}, b: {nodes: [plc]}, protocol: tcp,
   port: 2404, label: scada-poll}`; otherwise it gets the default label.
