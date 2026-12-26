@@ -314,7 +314,7 @@ rather than matching message text.
 | `POST /jobs/{id}/stop`, `GET /jobs/{id}/artifacts[/{name}]` | Stop an open-ended job (keeps its output); the files a job produced |
 | `POST/GET /topologies/{id}/captures`, `GET /captures/{id}` | Packet captures (§5.7) |
 | `GET /captures/{id}/pcap?follow=`, `/captures/{id}/packets` | The pcap (live with `follow`), packet summaries |
-| `POST/GET /topologies/{id}/traffic/runs`, `GET /traffic/runs/{id}[/samples\|/export]` | Traffic runs: flows and patterns (§5.7) |
+| `POST/GET /topologies/{id}/traffic/runs`, `GET /traffic/runs/{id}[/samples\|/export]` | Traffic runs: flows, patterns and everyday traffic (§5.7) |
 | `POST/GET /topologies/{id}/monitors`, `GET /monitors/{id}[/samples\|/export]` | Monitors: CPU, memory, network of nodes and host (§5.7) |
 | `POST /topologies/{id}/scenario/steps/run`, `…/scenario/phases/{phaseId}/run`, `GET /scenario/runs/{id}[/samples\|/export]` | Scenario runner: step through commands on nodes (§5.7) |
 | `POST/GET /topologies/{id}/datasets/recordings`, `GET/DELETE /datasets/recordings/{id}` | Dataset recordings: capture groups + labelled activity (§5.7b) |
@@ -594,7 +594,7 @@ like any node image, named by the catalog's `tools` map: `capture`,
 browser ──WS──► api/captures ◄── LiveHub ◄── PcapRelay ◄── attach(stdout) ◄── tcpdump -w - (sidecar in node netns)
         ◄─HTTP─ /captures/{id}/pcap?follow ◄── data/artifacts/<job>/capture.pcap (whole records only)
 browser ──WS──► api/monitors ◄── MonitorSession ◄── ae3gis-collect (helper: /proc + cgroupfs, all containers)
-browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis-netns   (helper: iperf3 in each node's netns)
+browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis-netns   (helper: iperf3, everyday requests, in each node's netns)
 ```
 
 - **Capture** (`services/capture.py`, job kind `capture`): steps `images →
@@ -632,8 +632,53 @@ browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis
   all-flow totals (delivered vs. asked) once per interval. Artifacts:
   `flows.ndjson`, `totals.ndjson`, `raw.ndjson`, `run.json` (every flow's
   summary; the job row keeps totals and at most 64 flows). Resource use is
-  not the run's business: start a monitor. Generators plug in via
-  `services/traffic_generators.py`.
+  not the run's business: start a monitor. Generators with a server and a
+  client end plug in via `services/traffic_generators.py`.
+- **Everyday traffic** (`domain/traffic/everyday.py`; the request's
+  `everyday` list) is the other kind of flow a traffic run carries: web page
+  views, DNS lookups or Modbus reads from *senders* to the services that
+  really run on the *receivers* (every pair a flow; nothing is installed or
+  started on a node). It has only a client end, so it is not a
+  `traffic_generators` one: the driver runs a single
+  `ae3gis-everyday` process (`tools/nettools/ae3gis_everyday.py`, standard
+  library only) for every pair of the run. That process opens each socket
+  inside its sender's network namespace (`setns` around `socket()`: a socket
+  stays in the namespace it was made in), so 300 pairs cost one Python process
+  (26 MB, about 4% of a core at the cap) instead of 300.
+  - *When.* Web views: Pareto gaps (shape 1.5, so the mean is three times the
+    shortest), because people's thinking time is heavy-tailed (Barford &
+    Crovella's SURGE, 1998): bursts of clicks, then a long pause. DNS:
+    exponential gaps, i.e. a Poisson process, the usual model for independent
+    users starting something (Paxson & Floyd, 1995). Both are cut at ten times
+    their mean. Modbus is *not* random like a person: SCADA masters poll on a
+    cycle (Goldenberg & Wool, 2013), so rounds come every N seconds with a 5%
+    normal jitter. Averages per pair, quiet / normal / busy: a page every
+    60 / 15 / 3 s, a lookup every 30 / 8 / 1 s, a round every 10 / 2 / 0.5 s
+    (`PACES`: chosen to look right in a small lab, not measured).
+  - *What.* Pages and names are picked by a Zipf law (a few favourites). Web:
+    `GET` of `/` and the `.html` pages it links to, with their images, styles
+    and scripts, over one keep-alive connection; half of what was fetched
+    before is asked for with `If-None-Match`/`If-Modified-Since`, so sizes vary
+    even on a one-page site. Links with a query, or without `.html`, are never
+    followed (`/stop_plc` is a `GET` on OpenPLC). DNS: the lab's own node names
+    and addresses (A, AAAA, PTR); any answer counts, "no such name" too.
+    Modbus: function codes 1–4 only, never a write; each master keeps one
+    connection and a fixed set of 2–4 blocks, and drops a block the PLC refuses.
+  - *Seed.* Each pair has two generators seeded from the run's seed and the two
+    node ids, one for the moments and one for the choices, so the same seed
+    repeats the same moments even if a server answers differently, and a pair
+    keeps its pattern whoever else takes part. No seed: one is drawn and kept
+    on the run.
+  - *No answer.* A receiver that refuses, times out or is something else is
+    retried after 5, 10, 20… 60 s, shown with the reason on its pair
+    (`everyday_pairs` on the run, live over the WebSocket), and named in a
+    `traffic.no_answer` event at the end. It never fails the run.
+  - *Load.* The average is held under `MAX_RATE` (150 requests a second for
+    the whole run) by stretching every gap by one factor known before the
+    start (event `traffic.slowed`), and at most 256 KB of a file is read.
+  - Artifact: `requests.ndjson`, every request and every connection (ports and
+    when it was open).
+  - A web receiver is asked on its node type's `webUiPort` (an HMI: 8080), else 80.
 - **Environment.** Every capture, monitor, run and benchmark records its
   environment (`domain/environment.py`): host label, Docker/kernel/cgroup,
   Kathará version and network plugin, AE3GIS commit, each node's image id, the
@@ -702,7 +747,7 @@ new backend capability is `engine.exec_stream` (see §5.7 intro).
   itself, or outlived a backend restart, is found by that marker and killed at
   the end of a run and before the next one (verified on Kathará: an orphaned
   loop died when the next run started). A tutorial's background traffic is one
-  such run (plus an ordinary traffic run for its iperf3 rows).
+  such run (plus an ordinary traffic run for its iperf3 and everyday rows).
 
 ### 5.7b Datasets: capture groups, recordings, the activity ledger, builds
 
@@ -713,7 +758,7 @@ recipe's default label (`unlabeled`) for what nothing explains. A recipe is
 stored in `topology.datasets` exactly as the API's `DatasetRecipe`
 (`api/schemas.py`, snake_case, the frontend types generated from it): its
 **capture groups** (`groups`), one **timeline** of `activity` (commands,
-iperf3 traffic and waits, each on devices, capture groups or subnets), the
+iperf3 or everyday traffic and waits, each on devices, capture groups or subnets), the
 ordered `labels` (priority), the `default_label`, `rules` for traffic no
 activity starts, and `options`. The browser sends it inline; the agent
 records a stored one by id or name (`recording.stored_recipe`). An older
@@ -756,7 +801,8 @@ recipe needs `options.duration_s` (`no_end`). A command on one device is a
 `{target}` (or `{to}`, its older name) is an address of the item's `to` targets: run once, the command runs once per
 target, in order; repeating, each device cycles through its own seeded order
 of up to 32, starts spread over the first interval. A traffic item is an
-iperf3 pattern from its devices to its targets. A command that drives
+iperf3 pattern from its devices to its targets; an everyday item (`service`,
+`pace`, `seed`) is the same kind of block with everyday pairs (§5.7). A command that drives
 another host with `ssh`/`sshpass … ssh [user@]host` (resolved through the
 address book by IP or node name) also labels that host's traffic while it
 runs (`attribution.via`), and `also` names more devices; `to` targets make
@@ -790,7 +836,7 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   10 GB, shown in the panel and the agent's reply, and is refused only under
   the floor itself), or when every point has stopped.
 - **Blocks** (`services/datasets/blocks.py`): command, loop, steps, traffic
-  (iperf3 through its own netns driver), wait, and `group`. Commands run with
+  (iperf3 or everyday requests through its own netns driver), wait, and `group`. Commands run with
   `exec_stream`, marked `AE3GIS_BG=ds-<recording>-<block>`
   (`services/marked.py`); a cut removes the stream and kills its marked
   processes, so a block's end time is taken after whatever it started is gone.
@@ -803,7 +849,9 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   intervals up to 5 s; each member's end is when it was seen gone).
 - **The activity ledger** (`ledger.ndjson`, `domain/datasets/ledger.py`): each
   block's and each command's start and end (epoch seconds), and each iperf3
-  connection with its ports (iperf3 names them in its `start` event). Pcap
+  connection with its ports (iperf3 names them in its `start` event). Everyday
+  traffic reports every connection it opens, refused ones too, with when it was
+  open. Pcap
   timestamps and the ledger share one clock: every container runs on the
   Docker host's kernel.
 - **The lab is the recording's.** While one runs, traffic, scenario and
@@ -835,7 +883,11 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   Inside the winning tier the label higher in the recipe's list wins; every
   label that matched is kept in `labels_matched`. Activity tiers need the flow
   to *start* during the activity. A traffic item claims only its own
-  connections. A window or count row takes the highest-priority label among
+  connections; everyday traffic only while each was open, and only at the
+  *exact* tier: it uses the services' real ports, so an HMI already polling the
+  same PLC, or a port number used again later, must not take its label. A
+  connection made by a traffic item *without* a label is left to the rules: a
+  command running on the same device does not claim it. A window or count row takes the highest-priority label among
   its packets (else the default), lists every label present (`labels`) and
   counts packets per label (`pkts_<label>`).
 - **Features** (`domain/datasets/features.py`, plugins with documented
@@ -1168,7 +1220,7 @@ buffering while another tab is shown.
 `features/` holds the vertical slices: `deployment` (actions, runtime polling,
 validation and plan hooks, deployed interfaces), `topology` (dialogs,
 add-entity flow), `terminal`, `capture` (start dialog, live packet table,
-Wireshark commands), `traffic` (flows or a pattern, live totals and per-flow
+Wireshark commands), `traffic` (flows, a pattern or everyday traffic, live totals and per-flow
 charts via `ui/charts/TimeSeriesChart` on uPlot, run summary), `monitor`
 (node selection, host / group / per-node charts, loaded history then live
 sweeps), `runs`
@@ -1281,8 +1333,10 @@ order, when the student clicks **Configure lab**: one scenario run tagged
 (`{kind, from[], to[], …}`: every sender to every destination) start after it
 and by one switch: a `command` row runs its command on each sender (once per
 destination when it names `{to}`, replaced by the destination's IP) as a
-background run tagged `tutorial-traffic:<id>`; an `iperf3` row becomes a
-`clients_to_servers` pattern of an ordinary traffic run. Nothing is kept in the
+background run tagged `tutorial-traffic:<id>`; `iperf3` rows
+(`clients_to_servers` patterns) and `everyday` rows (`{service, pace}`, seed 1,
+so every student's lab sees the same) share one ordinary traffic run, and an
+everyday row says which destination does not answer. Nothing is kept in the
 browser: "configured" is a tagged run newer than `/runtime`'s `deployed_at`,
 and the traffic state is `/runtime`'s activity, so a reload keeps both and a
 redeploy starts them over. The block is one row until opened (it opens itself
@@ -1380,7 +1434,7 @@ Devices, groups and subnets are picked the same way everywhere
   (`groups.ts`: members, points over the deployed links, else the
   topology's).
 - **Activity** (`cards/ActivityCard.tsx`): one numbered timeline of commands,
-  iperf3 traffic and waits (+ Add, or a scenario phase's commands), drawn
+  iperf3 or everyday traffic and waits (+ Add, or a scenario phase's commands), drawn
   above it in label colours (`model.activityBlocks` → `planBlocks`, mirroring
   the backend's stages; an unfinished command is a 5 s guess; a bar is named
   by `model.itemTitle`, "4. attacker · nmap", and clicking it opens that
@@ -1392,7 +1446,8 @@ Devices, groups and subnets are picked the same way everywhere
   shown, with "Insert {target}" while the command lacks it), When (Repeat every
   N s, Start: After / With previous, Stop: When it exits / After N s / At the
   end; "When it exits" is off while it repeats) and Labeling (Label, and
-  under More options "Also label"). Traffic has From, To, protocol and rate.
+  under More options "Also label"). Traffic has From, To, protocol and rate;
+  everyday traffic From, To, type and pace, and under More options its seed.
   The card ends with "Recording ends: With the activity / After N min".
 - **Labeling** (`cards/LabelsCard.tsx`): the labels in priority order as
   coloured chips, with **Edit labels** (the ordered list: rename, move,
@@ -1689,7 +1744,8 @@ Deferred features, with the seams already in place — see
 [`FUTURE_WORK.md`](../FUTURE_WORK.md):
 
 - **More traffic generators** behind `services/traffic_generators.py`: Locust
-  (HTTP), Modbus/TCP polling, pcap replay.
+  (HTTP load), pcap replay. Everyday traffic (§5.7) leaves out SSH (failed
+  logins would look like an attack), day/night cycles and custom distributions.
 - **Comparisons**: sweeps over image variants, resource limits and hosts; a
   compare view over benchmark exports (their fingerprints say what differs);
   a shared-LAN deploy mode (one collision domain per subnet instead of a link

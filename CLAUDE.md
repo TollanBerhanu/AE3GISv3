@@ -62,7 +62,10 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   `topo.clab.yml`; ContainerLab uses `iface_base=1`). Plan links carry their
   `connection_id`; `links.py` resolves capture targets against them. Also
   `pcap.py`/`packets.py` (pcap framing, packet summaries), `traffic/` (iperf3
-  argv incl. paced bursts `-b rate/N -l len` + json-stream parser, `patterns` → flows, incremental flow summaries),
+  argv incl. paced bursts `-b rate/N -l len` + json-stream parser, `patterns` → flows, incremental flow summaries; `everyday`:
+  web/DNS/Modbus requests to the services nodes really run, client end only
+  (one `ae3gis-everyday` process in the driver plays every pair),
+  paces, seeds, who did not answer; ARCHITECTURE §5.7),
   `telemetry.py` (counters → rates), `monitor.py` (collector sweeps → host
   rates, container groups, aggregates), `selectors.py` (node sets by id /
   type / subnet / role), `generator.py` (parametric benchmark topologies,
@@ -75,7 +78,7 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   nothing; `$N` names what op N made), `agent_views.py` (bounded text views a
   tool hands a model: an outline with ids in `[brackets]`, job/runtime digests),
   `datasets/` (`recipe.expand`: the simple recipe (capture groups, one activity
-  timeline of commands / iperf3 / waits on devices, groups or subnets, each
+  timeline of commands / iperf3 / everyday traffic / waits on devices, groups or subnets, each
   after or with the previous one, stopping when it exits, after N s or at the
   end; `{target}` targets (`{to}` still read); custom labels, ssh-reached hosts; older background +
   steps read as a timeline) → staged blocks; `groups`: a group's members (subnets, sites, types, Purdue levels,
@@ -433,7 +436,8 @@ tables record every long operation.
   inspector, CaptureView = live windowed packet table over the capture
   WebSocket, pcap download, "Open in Wireshark" curl commands). Traffic:
   `features/traffic` (explicit flows saved in `topology.traffic.flows`, or a
-  pattern: clients → servers / mesh; live totals and per-flow charts via
+  pattern: clients → servers / mesh, or everyday traffic, which has a table of
+  pairs instead of charts; live totals and per-flow charts via
   `ui/charts/TimeSeriesChart` on uPlot with `--chart-N` tokens, run summary +
   environment). Monitor: `features/monitor` (one click records every device,
   nothing to pick up front; the view pins devices (picker, canvas selection,
@@ -457,7 +461,7 @@ tables record every long operation.
   its cells) with a chip naming what runs, dots on collapsed subnet/site cards.
   `tutorial.setup` (`tutorials/setup/`): steps run headless by "Configure lab"
   (one tagged scenario run) and background traffic rows (from nodes → to nodes;
-  a command with `{to}` = each destination's IP, or iperf3) behind one switch;
+  a command with `{to}` = each destination's IP, everyday traffic, or iperf3) behind one switch;
   state is read back from tagged runs + `/runtime` (`deployed_at`, activity),
   never kept in the browser). Benchmarks
   have no UI on main: run and read them headless (`./bench.sh`).
@@ -536,7 +540,7 @@ tables record every long operation.
   WebSocket `topologies/ws/{id}/exec/{container}`.
 - `topologies/{id}/captures`, `captures/{id}`, `captures/{id}/pcap?follow=`
   (whole-record pcap, live for `curl … | wireshark -k -i -`), `captures/{id}/packets`;
-  `topologies/{id}/traffic/runs` (flows and/or patterns), `traffic/runs/{id}[/samples|/export]`;
+  `topologies/{id}/traffic/runs` (flows, patterns and/or everyday), `traffic/runs/{id}[/samples|/export]`;
   `topologies/{id}/monitors`, `monitors/{id}[/samples|/export]`;
   `topologies/{id}/scenario/steps/run`, `…/scenario/run` (several inline steps, `tag`,
   `stop_on_failure`) and `…/scenario/phases/{phaseId}/run` (202 + a
@@ -626,5 +630,5 @@ Firewall editor, live classroom sessions (pushing steps to every student's termi
 several classes per instructor / moving students between classes / lessons shared between staff, a full web-UI proxy (node web UIs are
 viewable via an exec relay, see ARCHITECTURE §5.9; a port-publishing proxy for
 complex apps is still deferred),
-more traffic generators (Locust, Modbus, pcap replay), comparison views over
+more traffic generators (Locust, pcap replay), comparison views over
 benchmark exports, a shared-LAN deploy mode and per-node resource limits. Keep the `DeploymentEngine` seam and the catalog when adding them back.
