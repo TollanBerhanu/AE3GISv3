@@ -15,7 +15,7 @@ from domain import saved_state
 from domain.agent_views import compact_json, topology_outline
 from domain.generator import GeneratorError, GeneratorParams, check_catalog, generate
 from domain.topology_edit import apply_ops
-from services import lessons, topologies
+from services import lessons, link_conditions, topologies
 from services.agent.tools.base import ToolContext, ToolResult, tool
 from services.agent.tools.common import (
     TopologyArg,
@@ -413,6 +413,8 @@ async def edit_topology(ctx: ToolContext, args: EditIn) -> ToolResult:
             )
         if topo.status == "deployed":
             text += "\nThe lab is deployed: it keeps running the old design until destroyed and redeployed."
+            if link_conditions.start_sync(db, ctx.runner, topo):
+                text += "\nThe exception is link conditions: the running lab is getting those now."
         return ToolResult(
             text,
             data={"topology_id": topo.id, "version": topo.version, "created": result.created},

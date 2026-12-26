@@ -275,7 +275,7 @@ main.py           create_app(settings, engine) — the only entry point
 | Directory | Contains | Depends on |
 |---|---|---|
 | `api/` | `accounts` (/auth), `classroom` (/class), `users` (/users: staff accounts), `access` (who may touch what), `topologies`, `deployment`, `jobs`, `images`, `captures`, `traffic`, `monitors`, `benchmarks`, `system`, `catalog`, `presets`, `deps`, `errors`, `schemas` | services, domain |
-| `services/` | `accounts`, `topologies`, `deployment`, `jobs` (+ `joblogs`), `images`, `sources`, `reconcile`, `events`, `capture`, `traffic`, `monitor`, `netns_driver`, `benchmark` | domain, engine, db |
+| `services/` | `accounts`, `topologies`, `deployment`, `link_conditions`, `jobs` (+ `joblogs`), `images`, `sources`, `reconcile`, `events`, `capture`, `traffic`, `monitor`, `netns_driver`, `benchmark` | domain, engine, db |
 | `domain/` | `topology` (read helpers), `selectors`, `validation`, `plan`, `images` (fingerprints, statuses), `export/`, `monitor`, `telemetry`, `traffic/` (iperf3, patterns, summary), `generator`, `benchmark` | catalog only |
 | `engine/` | `base` (protocol), `kathara/`, `fake` (+ `fake_helpers`), `docker_sidecar`, `docker_build`, `terminal` | domain |
 | `db/` | `models`, `session`, `migrations/` | — |
@@ -303,6 +303,7 @@ rather than matching message text.
 | `GET /topologies/{id}/plan` | The computed lab plan |
 | `GET /topologies/{id}/export?format=` | `labspec` \| `kathara` \| `containerlab` |
 | `POST /topologies/{id}/deploy`, `.../destroy` | 202 + a job |
+| `PUT /topologies/{id}/link-conditions` | Delay, jitter, loss, bandwidth of some links: saved, and applied to a running lab (§5.7c) |
 | `GET /topologies/{id}/runtime` | Status + active job + node states, in one call |
 | `GET /topologies/{id}/events`, `.../jobs`, `GET /jobs/{id}` | History |
 | `GET /jobs/{id}/log?offset=`, `POST /jobs/{id}/cancel` | A job's log (by byte offset), cancellation |
@@ -583,7 +584,7 @@ like any node image, named by the catalog's `tools` map: `capture`,
     `CAP_SYS_ADMIN` (`setns`) and `CAP_SYS_PTRACE` (opening a node's
     `/proc/<pid>/ns/net`, since Kathará nodes hold capabilities the driver
     lacks). It starts processes inside nodes' network namespaces (iperf3 ends,
-    pings) and is the only writer to its stdout, so events never interleave.
+    pings, `tc` for link conditions with `CAP_NET_ADMIN` added) and is the only writer to its stdout, so events never interleave.
     Traffic processes start through BusyBox `nsenter` (`setns` + `exec`, same
     PID), so Python can `posix_spawn` them: ~2000 a second against ~40 for a
     fork running `setns` in Python, which probes keep (the benchmarks' "network
@@ -853,6 +854,41 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   checked). The download is a store-only zip streamed as it is written
   (nginx/vite pass it unbuffered): the whole dataset, one group's share
   (`?group=`), or the tables only (`?tables_only=true`).
+
+### 5.7c Link conditions
+
+A connection can carry `conditions` in the topology JSON (`delayMs`,
+`jitterMs`, `lossPct`, `rateMbit`, each optional), so links behave like a WAN,
+a satellite hop or a bad radio. In the editor they are set in the link's
+inspector or its right-click menu. `domain/link_conditions.py` checks them (bad
+values are a warning and count as none) and writes the `tc … netem` line;
+`services/link_conditions.py` puts it on both ends of the link. Values apply
+each way: a 40 ms delay adds about 80 ms to a ping.
+
+- **One helper per change, not one per link.** The netns driver's `commands`
+  mode runs every `tc` from the tools image, so node images need no `tc` and a
+  large lab costs one container.
+- **The running lab follows the saved design.** `EngineState.links` records what
+  each deployed link has; `sync` sets only the difference. It runs as the
+  deploy's last step (`links`, only when some link has conditions) and as a
+  `link_conditions` job after any save that changes them: the editor's
+  `PUT …/link-conditions`, a whole save, or the agent's edit. It never blocks
+  deploy or destroy. Save & destroy stores nothing about them: the next deploy
+  sets them again.
+- **Failures never fail the lab.** A Docker host whose kernel has no NetEm, or a
+  stopped node, leaves the link as it is; the reason is on the link
+  (`conditions_error`), in `/runtime`'s `link_errors` and in the inspector.
+- **Every parameter is always named, the rate included.** `tc qdisc replace`
+  keeps an earlier rate that the new command omits, and without a rate jitter
+  reorders packets, which TCP reads as loss. "No limit" is 10 Gbit/s.
+- **Open vSwitch resets queues it does not know** whenever it is reconfigured,
+  so its ports are first given the QoS type `linux-noop`.
+- **Not covered:** separate values per direction, conditions that change over
+  time, and a multi-homed device's extra legs (they are not connections).
+
+Exports: the lab spec has `conditions` on its links, Kathará startup files get
+the `tc` lines (for images that have `tc`), and the ContainerLab README lists
+the `containerlab tools netem set` commands.
 
 ### 5.8 Benchmarks
 
@@ -1179,7 +1215,8 @@ remounts the other). The dock (`features/dock/Dock.tsx`) holds typed tabs
 buffering while another tab is shown.
 
 `features/` holds the vertical slices: `deployment` (actions, runtime polling,
-validation and plan hooks, deployed interfaces), `topology` (dialogs,
+validation and plan hooks, deployed interfaces, link conditions sent as they
+change: `linkSync.ts`), `topology` (dialogs,
 add-entity flow), `terminal`, `capture` (start dialog, live packet table,
 Wireshark commands), `traffic` (flows or a pattern, live totals and per-flow
 charts via `ui/charts/TimeSeriesChart` on uPlot, run summary), `monitor`

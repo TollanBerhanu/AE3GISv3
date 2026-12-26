@@ -1,4 +1,4 @@
-"""Deploy / destroy (as jobs) and the exec-terminal WebSocket."""
+"""Deploy / destroy (as jobs), link conditions and the exec-terminal WebSocket."""
 
 from __future__ import annotations
 
@@ -10,15 +10,17 @@ from sqlalchemy.orm import Session
 
 from api.access import WS_NOT_FOUND, WS_UNAUTHORIZED, owned_topology, ws_access
 from api.deps import get_db, get_runner, get_settings
-from api.schemas import DeployedInterfacesOut, JobOut
+from api.errors import Invalid
+from api.schemas import DeployedInterfacesOut, JobOut, LinkConditionsOut, LinkConditionsUpdate
 from auth import current_identity
 from config import Settings
 from db.models import Topology
+from domain import link_conditions as conditions
 from domain.links import interfaces_by_node
 from domain.topology import find_container
 from engine.base import DeploymentEngine, EngineState
 from engine.terminal import bridge_terminal
-from services import accounts, deployment, jobs
+from services import accounts, deployment, jobs, link_conditions
 from services.accounts import Identity
 from services.jobs import JobRunner
 
@@ -55,6 +57,27 @@ def destroy(
     topo: Topology = Depends(owned_topology),
 ):
     return jobs.job_to_dict(deployment.start_destroy(db, runner, topo, save=save))
+
+
+@router.put("/{topology_id}/link-conditions", response_model=LinkConditionsOut)
+def set_link_conditions(
+    body: LinkConditionsUpdate,
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    topo: Topology = Depends(owned_topology),
+):
+    """Save delay, jitter, loss and bandwidth for some links, leaving the rest of
+    the design as it is. A running lab gets them at once (follow ``job``; what
+    could not be applied is in ``/runtime``'s ``link_errors``). Ids that are not
+    a saved connection are skipped."""
+    changes = {}
+    for cid, wanted in body.connections.items():
+        try:
+            changes[cid] = conditions.parse(wanted.model_dump() if wanted else None)
+        except ValueError as exc:
+            raise Invalid(f"Link {cid}: {exc}", code="bad_conditions", connection=cid) from exc
+    job = link_conditions.update(db, runner, topo, changes)
+    return {"version": topo.version, "job": jobs.job_to_dict(job) if job else None}
 
 
 @router.get("/{topology_id}/interfaces", response_model=DeployedInterfacesOut)

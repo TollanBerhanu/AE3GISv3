@@ -7,7 +7,8 @@ capabilities the driver lacks, as Kathara's do), and starts each process with
 ``setns`` into a node's network namespace: iperf3
 ends for traffic runs, pings for the benchmark's "network ready" check,
 tcpdump for a dataset recording's capture points (``purpose`` capture, the
-data volume mounted writable: ``services.datasets.capture``). This
+data volume mounted writable: ``services.datasets.capture``), ``tc`` for link
+conditions (``run_commands``, ``purpose`` links). This
 module builds its spec, starts it through the engine and turns its output into
 events.
 
@@ -57,8 +58,10 @@ class NetnsDriver:
         lab_hash: str = "",
         purpose: str = "driver",
         volumes: dict[str, str] | None = None,
+        cap_add: tuple[str, ...] = (),
     ) -> None:
         self.engine = engine
+        self.cap_add = cap_add  # on top of the settings' capabilities
         self.volumes = dict(volumes or {})
         self.settings = settings
         self.image = image
@@ -132,7 +135,7 @@ class NetnsDriver:
                 owner=self.owner,
                 lab_hash=self.lab_hash,
                 pid_host=True,
-                cap_add=tuple(self.settings.driver_cap_add),
+                cap_add=(*self.settings.driver_cap_add, *self.cap_add),
                 security_opt=tuple(self.settings.driver_security_opt),
                 files={SPEC_PATH: json.dumps(spec).encode()},
                 volumes=self.volumes,
@@ -239,3 +242,47 @@ async def probe(
         "results": results,
         "error": driver.error or (None if driver.done is not None else driver.why()),
     }
+
+
+async def run_commands(
+    engine: DeploymentEngine,
+    settings: Settings,
+    *,
+    image: str,
+    job_id: str,
+    owner: str,
+    lab_hash: str,
+    purpose: str,
+    commands: list[dict[str, Any]],
+    cap_add: tuple[str, ...] = (),
+    timeout_s: float = 60.0,
+) -> dict[str, tuple[int, str]]:
+    """Run short commands ``{id, pid, argv}`` in node network namespaces, all
+    from one helper; each one's (exit code, output) by id. Raises if the driver
+    fails before it has run them all."""
+    results: dict[str, tuple[int, str]] = {}
+    if not commands:
+        return results
+
+    def on_event(evt: Event) -> None:
+        if evt.get("k") == "result":
+            results[str(evt["p"])] = (int(evt["code"]), str(evt.get("output") or ""))
+
+    driver = NetnsDriver(
+        engine,
+        settings,
+        image=image,
+        job_id=job_id,
+        owner=owner,
+        lab_hash=lab_hash,
+        purpose=purpose,
+        cap_add=cap_add,
+    )
+    try:
+        await driver.start({"mode": "commands", "commands": commands}, on_event)
+        await driver.wait_done(timeout_s)
+    finally:
+        await driver.remove()
+    if len(results) < len(commands):
+        raise RuntimeError(f"The network helper failed: {driver.why()}")
+    return results

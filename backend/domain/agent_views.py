@@ -12,6 +12,7 @@ import json
 from typing import Any
 
 import catalog
+from domain import link_conditions
 
 Json = dict[str, Any]
 
@@ -67,6 +68,8 @@ def _link(conn: Json, names: dict[str, str]) -> str:
     fc, tc = conn.get("fromContainer"), conn.get("toContainer")
     if fc or tc:
         text += f" via {names.get(str(fc), fc)} ↔ {names.get(str(tc), tc)}"
+    if conditions := link_conditions.of_connection(conn):
+        text += f" conditions: {link_conditions.describe(conditions)}"
     return text
 
 
@@ -220,6 +223,8 @@ def runtime_text(runtime: Json, names: dict[str, str] | None = None) -> str:
             )
         for state, who in states.items():
             lines.append(f"nodes {state}: {', '.join(who[:60])}{' …' if len(who) > 60 else ''}")
+    for cid, why in (runtime.get("link_errors") or {}).items():
+        lines.append(f"link [{cid}] runs without its conditions: {why}")
     saved = runtime.get("saved")
     if saved:
         lines.append(f"saved lab state: {compact_json(saved, 300)}")

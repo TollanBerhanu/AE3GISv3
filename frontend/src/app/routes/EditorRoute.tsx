@@ -4,6 +4,7 @@ import { editorLocked, useAppStore } from '@/store';
 import { ROOT_SCOPE, defaultScopeFor, resolveScope, scopeEquals, scopePath, type Scope } from '@/lib/topology';
 import { createNewTopology, deployFresh, deployTopology, exportLab, exportTopologyJson, loadTopology, requestDestroy, saveTopology } from '@/features/deployment/actions';
 import { DestroyDialog } from '@/features/deployment/DestroyDialog';
+import { useLinkSync } from '@/features/deployment/linkSync';
 import { useServerValidation } from '@/features/deployment/useServerValidation';
 import { UnsavedChangesGuard } from '@/features/topology/UnsavedChangesGuard';
 import { AddEntityProvider } from '@/features/topology/AddEntityProvider';
@@ -40,6 +41,7 @@ export function EditorRoute() {
   const datasetsOpen = useAppStore((s) => s.datasetsOpen);
   const inflight = useRef<string | null>(null);
   useServerValidation();
+  useLinkSync();
 
   const isDraft = topologyId === 'draft';
   const ready = isDraft ? backendId === null : backendId === topologyId;

@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
 import catalog
+from domain import link_conditions
 from domain.topology import (
     containers,
     is_router,
@@ -357,6 +358,14 @@ def validate(data: Any) -> list[Diagnostic]:  # noqa: C901 - one linear pass, ma
                 linked.add(value)
         if isinstance(frm, str) and frm and frm == to:
             err("connection.self", "A connection cannot link a node to itself", ref.path)
+        try:
+            link_conditions.parse(conn.get(link_conditions.KEY))
+        except ValueError as exc:
+            warn(
+                "connection.conditions_invalid",
+                f"Link conditions ignored: {exc}",
+                f"{ref.path}.{link_conditions.KEY}",
+            )
 
     # ── interface legs (multi-homing) ──
     legs_into: dict[str, set[str]] = {}  # nid -> devices with a leg into it

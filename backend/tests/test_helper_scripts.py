@@ -109,6 +109,28 @@ def test_the_driver_says_when_every_client_has_started(monkeypatch):
     assert kinds.index("clients_started") < kinds.index("done")
 
 
+def test_commands_report_each_exit_and_output(monkeypatch):
+    events: list[dict] = []
+    monkeypatch.setattr(netns, "emit", events.append)
+
+    async def spawn(pid, argv, **kwargs):
+        if pid == 0:
+            raise ProcessLookupError("gone")
+        return await asyncio.create_subprocess_exec(*argv, **kwargs)
+
+    commands = [
+        {"id": "ok", "pid": 1, "argv": ["true"]},
+        {"id": "bad", "pid": 1, "argv": ["sh", "-c", "echo no such qdisc >&2; exit 2"]},
+        {"id": "gone", "pid": 0, "argv": ["true"]},
+    ]
+    spec = {"mode": "commands", "commands": commands}
+    assert asyncio.run(netns.commands(spec, asyncio.Event(), spawn)) == 0
+    results = {e["p"]: (e["code"], e["output"]) for e in events if e["k"] == "result"}
+    assert results["ok"] == (0, "") and results["bad"] == (2, "no such qdisc")
+    assert results["gone"][0] == -2
+    assert events[-1] == {"k": "done", "ok": 1, "failed": 2}
+
+
 # Stands in for tcpdump: says it listens, writes a pcap, reports its counters
 # on SIGUSR1 (one line, as tcpdump does) and its totals on SIGINT (a line each).
 FAKE_TCPDUMP = r"""

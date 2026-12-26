@@ -22,6 +22,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import catalog
+from domain.link_conditions import Conditions, of_connection
 from domain.topology import interfaces_of
 
 log = logging.getLogger(__name__)
@@ -103,8 +104,9 @@ class LabPlan:
     name: str
     nodes: list[NodePlan] = field(default_factory=list)
     # Per collision domain: the connection it came from ("connection_id"),
-    # where it was drawn ("kind": container | subnet | site) and its resolved
-    # end nodes ("from", "to").
+    # where it was drawn ("kind": container | subnet | site), its resolved end
+    # nodes ("from", "to") and its network conditions, if it has any
+    # ("conditions", ``domain.link_conditions``).
     link_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
@@ -137,9 +139,19 @@ class LabPlan:
                 "from": self.link_meta.get(cd, {}).get("from"),
                 "to": self.link_meta.get(cd, {}).get("to"),
                 "endpoints": eps,
+                **(
+                    {"conditions": self.link_meta[cd]["conditions"]}
+                    if self.link_meta.get(cd, {}).get("conditions")
+                    else {}
+                ),
             }
             for cd, eps in by_cd.items()
         ]
+
+    def conditions_of(self, node: NodePlan) -> list[tuple[str, Conditions]]:
+        """The node's interfaces on links with conditions, with those conditions."""
+        found = ((i.name, self.link_meta.get(i.collision_domain, {})) for i in node.interfaces)
+        return [(name, meta["conditions"]) for name, meta in found if meta.get("conditions")]
 
     def images(self) -> list[str]:
         seen: dict[str, None] = {}
@@ -451,6 +463,7 @@ def build_lab_plan(topology: dict, lab_name: str, *, iface_base: int = 0) -> Lab
             # Resolved node ids (a subnet/site end becomes its gateway router).
             "from": from_id,
             "to": to_id,
+            "conditions": of_connection(conn),
         }
 
     for site in topology.get("sites", []):

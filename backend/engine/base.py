@@ -228,7 +228,7 @@ class HelperSpec:
 
     image: str
     command: list[str]
-    purpose: str  # collector | driver | probe
+    purpose: str  # collector | driver | probe | capture | links
     job_id: str
     owner: str
     lab_hash: str = ""

@@ -17,6 +17,7 @@ import { openWebUi } from '@/features/webui/actions';
 import { KeyValueEditor } from './KeyValueEditor';
 import { Row, Section, Stat } from './Section';
 import { IssuesSection } from './IssuesSection';
+import { LinkConditionsSection } from './LinkConditionsSection';
 import { DeploymentSection } from './DeploymentSection';
 import { openCaptureTab, stopCapture } from '@/features/capture/actions';
 import { openTrafficPanel } from '@/features/traffic/actions';
@@ -379,6 +380,7 @@ export function ConnectionPanel({ id }: { id: string }) {
         ) : null}
         <Row label="Label"><CommitInput value={connection.label ?? ''} placeholder="Optional label" onCommit={(v) => updateConnection(id, { label: v || undefined })} /></Row>
       </Section>
+      <LinkConditionsSection key={id} connection={connection} />
       <Actions>
         {capture ? (
           <>
