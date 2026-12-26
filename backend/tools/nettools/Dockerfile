@@ -18,6 +18,8 @@ RUN apk add --no-cache tcpdump iperf3 iproute2 procps python3 \
 
 COPY ae3gis_collect.py /usr/local/bin/ae3gis-collect
 COPY ae3gis_netns.py /usr/local/bin/ae3gis-netns
-RUN chmod +x /usr/local/bin/ae3gis-collect /usr/local/bin/ae3gis-netns
+# Everyday traffic (web, DNS, Modbus requests), started by the driver.
+COPY ae3gis_everyday.py /usr/local/bin/ae3gis-everyday
+RUN chmod +x /usr/local/bin/ae3gis-collect /usr/local/bin/ae3gis-netns /usr/local/bin/ae3gis-everyday
 
 CMD ["sleep", "infinity"]

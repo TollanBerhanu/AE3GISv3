@@ -118,14 +118,17 @@ async def get_packets(ctx: ToolContext, args: PacketsIn) -> ToolResult:
 
 class TrafficIn(TopologyArg, TrafficRunRequest):
     """flows: iperf3 flows {id, client, server, protocol, bitrate…}; patterns:
-    {id, kind: clients_to_servers|mesh, clients/servers/nodes selectors, bitrate}."""
+    {id, kind: clients_to_servers|mesh, clients/servers/nodes selectors, bitrate};
+    everyday: {id, senders/receivers selectors, service: web|dns|modbus, pace}."""
 
 
 @tool(
     "start_traffic",
-    "Generate iperf3 traffic between deployed nodes: explicit flows ({id, client, server, "
+    "Generate traffic between deployed nodes: iperf3 load as explicit flows ({id, client, server, "
     "protocol tcp|udp, bitrate e.g. '10M', direction}) and/or patterns (clients_to_servers or "
-    "mesh over node selectors). duration_s defaults to 30. One run per topology at a time.",
+    "mesh over node selectors), and/or everyday requests (web pages, DNS lookups or Modbus reads "
+    "at random moments, to services already running on the receivers; the run names any that do "
+    "not answer). duration_s defaults to 30. One run per topology at a time.",
     TrafficIn,
     risk="write",
 )

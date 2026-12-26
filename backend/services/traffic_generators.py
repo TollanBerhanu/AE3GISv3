@@ -3,7 +3,9 @@
 A generator turns a flow spec into the command lines of its server and client
 ends (run by the netns driver inside the nodes' network namespaces, so the
 tools come from the driver's image) and parses their output into samples.
-iperf3 is the first; an HTTP (Locust) or Modbus/TCP generator plugs in here.
+iperf3 is the first; one with both ends (Locust) plugs in here. Everyday
+traffic does not: it has no server end and one process plays all its flows
+(``domain/traffic/everyday``).
 """
 
 from __future__ import annotations
