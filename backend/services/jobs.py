@@ -37,6 +37,7 @@ from services.joblogs import JobLogStore
 if TYPE_CHECKING:
     from config import Settings
     from services.artifacts import ArtifactStore
+    from services.checkpoints import Checkpoints
     from services.images import ImageManager
     from services.live import LiveHub
 
@@ -95,7 +96,11 @@ def last_deploy_finished(db: Session, topology_id: str) -> datetime | None:
     age, while it is deployed)."""
     stmt = (
         select(Job.finished_at)
-        .where(Job.topology_id == topology_id, Job.kind == "deploy", Job.status == "succeeded")
+        .where(
+            Job.topology_id == topology_id,
+            Job.kind.in_(("deploy", "restore")),
+            Job.status == "succeeded",
+        )
         .order_by(Job.created_at.desc())
     )
     return db.scalars(stmt).first()
@@ -189,6 +194,9 @@ class JobRunner:
         self.artifacts: ArtifactStore | None = None
         self.settings: Settings | None = None
         self.live: LiveHub | None = None
+        # Named checkpoints (services.checkpoints), set by the app too: destroys
+        # let it remove the snapshot images nothing refers to any more.
+        self.checkpoints: Checkpoints | None = None
         # The live lab view (services.pulse.PulseService), set by its ``register``.
         self.pulse: Any = None
         self._handlers: dict[str, Handler] = {}

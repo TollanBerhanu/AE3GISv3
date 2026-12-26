@@ -5,6 +5,7 @@ import * as api from '@/api/client';
 import { useAppStore, type RuntimeStatus } from '@/store';
 import { toast } from '@/ui';
 import { refreshFromServer } from './actions';
+import { reportCheckpointJob, takeRestoredDesign } from './checkpoints';
 
 const FAST_MS = 1500;
 const SLOW_MS = 5000;
@@ -12,12 +13,14 @@ const SLOW_MS = 5000;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let current: string | null = null;
 let lastJobId: string | null = null;
+let lastJobKind: string | null = null;
 
 export function stopPolling() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   current = null;
   lastJobId = null;
+  lastJobKind = null;
   useAppStore.getState().setActivity([]);
 }
 
@@ -43,19 +46,26 @@ async function tick(topologyId: string) {
     // Saved elsewhere (the agent, another tab): take it when the editor is clean;
     // with unsaved edits keep our version, so the next save reports the conflict
     // instead of silently overwriting the other change.
-    if (rt.version !== st.version) void refreshFromServer(topologyId);
+    // Going back to a checkpoint is our own change, and replaces them.
+    const restoring = (rt.active_job?.kind ?? lastJobKind) === 'restore';
+    if (rt.version !== st.version) void (restoring ? takeRestoredDesign : refreshFromServer)(topologyId);
 
     const job = rt.active_job;
     if (job) {
       lastJobId = job.id;
+      lastJobKind = job.kind;
       delay = FAST_MS;
     } else if (lastJobId) {
       // The job we were watching finished: report how it ended.
       const finished = await api.getJob(lastJobId).catch(() => null);
       lastJobId = null;
+      lastJobKind = null;
       if (finished) useAppStore.getState().setLastJob(finished);
       const details = { label: 'Details', onClick: () => useAppStore.getState().setJobDetailsOpen(true) };
-      if (finished?.status === 'failed') {
+      if (finished && (finished.kind === 'checkpoint' || finished.kind === 'restore')) {
+        reportCheckpointJob(finished, details);
+        if (finished.kind === 'restore' && finished.status === 'succeeded') void takeRestoredDesign(topologyId);
+      } else if (finished?.status === 'failed') {
         useAppStore.getState().setDeployStatus(rt.status as typeof st.deployStatus, finished.error ?? 'Job failed');
         toast.error(finished.kind === 'deploy' ? 'Deploy failed' : 'Destroy failed', { description: finished.error ?? undefined, duration: 10000, action: details });
       } else if (finished?.status === 'cancelled') {

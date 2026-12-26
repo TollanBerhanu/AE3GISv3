@@ -1,6 +1,6 @@
 import { Dialog as RDialog } from 'radix-ui';
 import { useNavigate } from 'react-router';
-import { Activity, BookOpen, Gauge, Boxes, Building2, Database, Download, GraduationCap, Layers3, LayoutTemplate, Library, ListChecks, Monitor, Network, PanelLeft, PanelRight, Play, Plus, Radio, RotateCcw, Save, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
+import { Activity, BookOpen, Gauge, Boxes, Building2, Database, Download, GraduationCap, History, Layers3, LayoutTemplate, Library, ListChecks, Monitor, Network, PanelLeft, PanelRight, Play, Plus, Radio, RotateCcw, Save, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
 import { openTrafficPanel } from '@/features/traffic/actions';
 import { openMonitorPanel } from '@/features/monitor/actions';
 import { openScenarioPanel } from '@/features/scenario/actions';
@@ -77,6 +77,9 @@ export function CommandPalette({ scope, onNavigate, onSave }: CommandPaletteProp
                 ) : (
                   <CommandItem onSelect={run(() => void deployTopology())} disabled={!backendId || deployStatus === 'deploying'}><Play /> {savedState ? 'Resume saved lab state' : 'Deploy topology'}</CommandItem>
                 )}
+                {deployStatus === 'deployed' ? (
+                  <CommandItem onSelect={run(() => st().setCheckpointsOpen(true))} keywords={['save', 'snapshot', 'restore', 'go back', 'rewind']}><History /> Checkpoints…</CommandItem>
+                ) : null}
                 {deployStatus !== 'deployed' && savedState ? (
                   <CommandItem onSelect={run(() => void deployFresh())} disabled={!backendId || deployStatus === 'deploying'} keywords={['fresh', 'reset', 'discard', 'saved']}><RotateCcw /> Deploy fresh (discard saved state)</CommandItem>
                 ) : null}

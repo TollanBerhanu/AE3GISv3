@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
-from api.deps import get_db, get_engine, get_settings
+from api.deps import get_db, get_engine, get_runner, get_settings
 from api.schemas import (
     ClassSettingsIn,
     ClassSettingsOut,
@@ -19,10 +19,10 @@ from api.schemas import (
 )
 from auth import require_staff
 from config import Settings
-from domain import saved_state
 from engine.base import DeploymentEngine
 from services import accounts, topologies
 from services.accounts import Identity
+from services.jobs import JobRunner
 
 router = APIRouter(prefix="/api/v1/class", tags=["class"])
 
@@ -75,15 +75,17 @@ async def remove_student(
     user_id: str,
     db: Session = Depends(get_db),
     engine: DeploymentEngine = Depends(get_engine),
+    runner: JobRunner = Depends(get_runner),
     identity: Identity = Depends(require_staff),
 ):
-    """Remove a student with their topologies and saved lab state. 409
+    """Remove a student with their topologies, saved lab state and checkpoints. 409
     ``student_has_labs`` while any of their labs is up (destroy them first)."""
     user, topos = accounts.student_for_removal(db, identity, user_id)
     refs: list[str] = []
     for topo in topos:
-        refs.extend(saved_state.refs(topo.saved_state))
+        refs.extend(runner.checkpoints.images(topo))
         topologies.delete(db, topo)
+        runner.checkpoints.forget(topo.id)
     accounts.delete_user(db, user)
     await engine.remove_images(refs)
     return Response(status_code=204)

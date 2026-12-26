@@ -2036,6 +2036,51 @@
         "title": "CensusCase",
         "type": "object"
       },
+      "CheckpointIn": {
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CheckpointIn",
+        "type": "object"
+      },
+      "CheckpointOut": {
+        "description": "A named point of a lab to go back to: its devices and links, and each node's\nfiles and firewall rules (``nodes`` of them).",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nodes": {
+            "title": "Nodes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "nodes"
+        ],
+        "title": "CheckpointOut",
+        "type": "object"
+      },
       "ClassSettingsIn": {
         "properties": {
           "rotate_join_code": {
@@ -9832,7 +9877,7 @@
     },
     "/api/v1/class/students/{user_id}": {
       "delete": {
-        "description": "Remove a student with their topologies and saved lab state. 409\n``student_has_labs`` while any of their labs is up (destroy them first).",
+        "description": "Remove a student with their topologies, saved lab state and checkpoints. 409\n``student_has_labs`` while any of their labs is up (destroy them first).",
         "operationId": "remove_student_api_v1_class_students__user_id__delete",
         "parameters": [
           {
@@ -12609,6 +12654,276 @@
         ]
       }
     },
+    "/api/v1/topologies/{topology_id}/checkpoints": {
+      "get": {
+        "description": "The topology's checkpoints, newest first.",
+        "operationId": "list_checkpoints_api_v1_topologies__topology_id__checkpoints_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CheckpointOut"
+                  },
+                  "title": "Response List Checkpoints Api V1 Topologies  Topology Id  Checkpoints Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Checkpoints",
+        "tags": [
+          "checkpoints"
+        ]
+      },
+      "post": {
+        "description": "Save the running lab under a name (a job); it keeps running, each node\npausing for a moment. 409 ``checkpoint_limit`` at ``AE3GIS_MAX_CHECKPOINTS``.",
+        "operationId": "save_checkpoint_api_v1_topologies__topology_id__checkpoints_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckpointIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Checkpoint",
+        "tags": [
+          "checkpoints"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/checkpoints/{checkpoint_id}": {
+      "delete": {
+        "operationId": "delete_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "checkpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Checkpoint Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Checkpoint",
+        "tags": [
+          "checkpoints"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/checkpoints/{checkpoint_id}/restore": {
+      "post": {
+        "description": "Go back to a checkpoint (a job): destroys the running lab, puts the\ncheckpoint's devices and links in the topology (a new version) and deploys\nit. Tutorials, datasets and scenarios stay as they are.",
+        "operationId": "restore_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "checkpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Checkpoint Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "First keep the current state as a checkpoint of its own.",
+            "in": "query",
+            "name": "save",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "First keep the current state as a checkpoint of its own.",
+              "title": "Save",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Checkpoint",
+        "tags": [
+          "checkpoints"
+        ]
+      }
+    },
     "/api/v1/topologies/{topology_id}/context": {
       "get": {
         "description": "Everything about a topology in one response: record + diagnostics, plan, runtime, recent events.",
@@ -13693,7 +14008,7 @@
     },
     "/api/v1/topologies/{topology_id}/reset": {
       "post": {
-        "description": "Replace a copy's design with its source's latest (your edits to it are\nlost). The lab must be destroyed first (409 ``bad_state``); its saved\nstate is discarded. 409 ``no_source`` when it is not a copy or its source\nis gone or no longer published.",
+        "description": "Replace a copy's design with its source's latest (your edits to it are\nlost). The lab must be destroyed first (409 ``bad_state``); its saved\nstate is discarded; its checkpoints stay. 409 ``no_source`` when it is not\na copy or its source is gone or no longer published.",
         "operationId": "reset_topology_api_v1_topologies__topology_id__reset_post",
         "parameters": [
           {
@@ -13811,7 +14126,7 @@
     },
     "/api/v1/topologies/{topology_id}/saved-state": {
       "delete": {
-        "description": "Forget the saved lab state (and remove its images): the next deploy starts fresh.",
+        "description": "Forget the saved lab state (and remove its images, unless a checkpoint\nholds them): the next deploy starts fresh.",
         "operationId": "discard_saved_state_api_v1_topologies__topology_id__saved_state_delete",
         "parameters": [
           {

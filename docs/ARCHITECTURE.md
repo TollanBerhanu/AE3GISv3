@@ -430,6 +430,7 @@ SQLite via Alembic (`db/migrations/`). The main tables:
   the deployed lab), `status`, `version`, `saved_state` (§5.5a), and the
   account columns `owner_id`, `published`, `source_id`, `source_version`
   (§5.10; plain columns without foreign keys, kept consistent by the services).
+  Named checkpoints are files beside the database, not rows (§5.5b).
 - **`jobs`** — kind, `subject`, `params`, status, ordered `steps`, error,
   `result` (`topology_id` for jobs that belong to a topology; logs and
   artifacts are files, see §5.3).
@@ -454,14 +455,17 @@ is what keeps a human and an agent from silently overwriting each other.
 So a student can stop a lab and pick up later without keeping it running,
 `POST /topologies/{id}/destroy?save=true` adds a `save` step before `undeploy`:
 `engine.snapshot_nodes` runs `saved_state.PREPARE_SCRIPT` in every node (dumps
-`iptables-save` to `/etc/ae3gis/iptables.rules`, removes stale `*.pid` files)
-and `docker commit`s it to `ae3gis.local/snapshot/<topology id[:12]>:<machine>-<time>`,
+`iptables-save` to `/etc/ae3gis/iptables.rules`, renames `*.pid` files so the
+image has none) and `docker commit`s it to `ae3gis.local/snapshot/<topology id[:12]>:<machine>-<time>`,
 keeping the *base image's* config (CMD, entrypoint, env, labels), not
-Kathara's runtime container config. `Topology.saved_state` records
+Kathara's runtime container config; `FINISH_SCRIPT` then puts the pid files
+back, since a node may keep running (§5.5b, or a save that failed).
+`Topology.saved_state` records
 `{created_at, deployed_version, nodes: {id: {ref, base_image}}}`
-([`domain/saved_state.py`](../backend/domain/saved_state.py)); the previous
-save's images are removed once the lab is gone, and a plain destroy discards
-the save (only an explicit save can be resumed). A failed save leaves the lab
+([`domain/saved_state.py`](../backend/domain/saved_state.py)). A new save
+replaces the previous one and a plain destroy discards it (only an explicit
+save can be resumed); once the lab is gone, images that no save or checkpoint
+names are removed (`Checkpoints.sweep`). A failed save leaves the lab
 deployed and the old save in place.
 
 The next deploy's `plan` step swaps each node's image for its snapshot
@@ -472,16 +476,65 @@ swap) and the snapshot is present locally; others start fresh with a
 (`iptables-restore`) appended to their startup. Addressing and routes still come
 from the plan.
 
+**Volumes.** An image can declare Docker volumes, which sit outside the container's
+filesystem, so a commit leaves them out: `postgres:alpine` (the default Database
+Server) keeps its databases on one, so do MariaDB and MySQL, and
+`kathara/base` and `kathara/frr` declare `/shared` and `/hosthome`.
+[`engine/docker_volumes.py`](../backend/engine/docker_volumes.py) puts their files
+into the snapshot image at the volume's own path, and Docker fills a new
+container's volume from there before anything in it starts. So a resumed database
+finds its data and skips its first-time set-up, and a fresh one does not. The node is
+paused once for both the commit and the copy: a database written to meanwhile
+is saved as a power cut would leave it, which it recovers from when it starts. Empty volumes
+are skipped. A volume that cannot be copied fails the save, which leaves the lab up.
+
 **What is kept:** the node's filesystem (edited configs, files, installed
-packages) and iptables rules. **Not kept:** processes, shells, and other kernel
-state typed by hand (`ip addr/route`, sysctls) — Docker has no portable
+packages), its volumes, and iptables rules. **Not kept:** processes, shells, and other
+kernel state typed by hand (`ip addr/route`, sysctls): Docker has no portable
 checkpoint (CRIU is experimental and unavailable on Docker Desktop). A snapshot
-costs only its diff layer (~100 kB for a lightly edited node). Saves are per
+costs only its diff layer (~100 kB for a lightly edited node) plus a whole copy of its
+volumes (~40 MB for an empty PostgreSQL). A node saved, resumed and saved again
+keeps the older copies underneath until its save is discarded. Saves are per
 topology; in classroom mode each student deploys their own copy (§5.10), so
 in practice they are per student. `DELETE /topologies/{id}/saved-state` (idle/error
 only) and deleting the topology remove the images. The UI's Destroy opens a
 dialog (Save & destroy / Don't save; closing it keeps the lab running); Deploy becomes
 **Resume** with a "Deploy fresh" option while a save exists.
+
+### 5.5b Named checkpoints
+
+A save & destroy is where you stopped; a checkpoint is a point you named, to go
+back to as often as you like. Both are the same thing underneath
+([`services/checkpoints.py`](../backend/services/checkpoints.py)):
+
+- **Save** (`POST /topologies/{id}/checkpoints {name}`, a `checkpoint` job) commits
+  every node of the *running* lab as §5.5a does and records it with the design's
+  devices and links (`DESIGN_KEYS`: `sites`, `siteConnections`, `layout`). The lab
+  stays up; Docker pauses each node while its own commit runs.
+- **Go back** (`POST …/checkpoints/{cid}/restore[?save=true]`, a `restore` job:
+  `stop → save → undeploy`, then a deploy's steps) destroys the lab, makes the
+  checkpoint's record the topology's `saved_state`, puts its devices and links in
+  `data` (a new version if they differ) and runs the ordinary deploy, which resumes
+  it. If that deploy fails, Resume tries again. Tutorials, datasets, scenarios and
+  the name stay as they are now: they are written *about* the lab. The design is
+  validated before anything stops. `save` first makes a checkpoint of what is there
+  (`Before "<name>"`): the running lab, else the saved state, else the design alone.
+- **Records** are files, `data/checkpoints/<topology>/<checkpoint>.json`. Alembic
+  refuses a database newer than its code, so a table would have kept an older
+  release from starting on the same data; files are simply ignored by it.
+- **Images.** Records share images (going back copies a record), so nothing deletes
+  "its" images: an image goes when no record of the topology names it
+  (`release`), and one the running lab uses goes after that lab is destroyed
+  (`sweep`). Startup never removes any. Deleting the topology, its lesson copy or
+  its student removes both files and images; resetting a copy keeps them.
+- **Who and how many.** Whoever owns the topology, so students in their own copies;
+  a restore counts against the lab cap as a deploy does.
+  `AE3GIS_MAX_CHECKPOINTS` per topology (10; 409 `checkpoint_limit`).
+
+In the UI it is one icon beside Destroy / Deploy, shown while a lab runs or a
+checkpoint exists (`features/deployment/CheckpointsButton`). Going back asks "Save
+before going back?", as Destroy does. The restored design arrives as one undo step
+over any unsaved edits (`takeRestoredDesign`).
 
 ### 5.6 Node images built from Dockerfiles
 

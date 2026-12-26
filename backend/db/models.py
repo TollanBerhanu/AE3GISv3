@@ -66,6 +66,8 @@ TOPOLOGY_STATUSES = ("idle", "deploying", "deployed", "destroying", "error")
 JOB_KINDS = (
     "deploy",
     "destroy",
+    "checkpoint",
+    "restore",
     "purge",
     "build",
     "sync_source",

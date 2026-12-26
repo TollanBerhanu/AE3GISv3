@@ -526,8 +526,14 @@ class FakeEngine:
             out[nid] = ref
         return out
 
+    async def snapshot_refs(self, repository: str) -> list[str]:
+        return sorted(r for r in self.snapshots if r.startswith(f"{repository}:"))
+
     async def remove_images(self, refs: list[str]) -> None:
+        in_use = {n.image for lab in self.labs.values() if lab.plan for n in lab.plan.nodes}
         for ref in refs:
+            if ref in in_use:
+                continue
             self.removed_images.append(ref)
             self.snapshots.pop(ref, None)
             self.built.pop(normalize_ref(ref), None)

@@ -538,7 +538,7 @@ export interface paths {
         post?: never;
         /**
          * Remove Student
-         * @description Remove a student with their topologies and saved lab state. 409
+         * @description Remove a student with their topologies, saved lab state and checkpoints. 409
          *     ``student_has_labs`` while any of their labs is up (destroy them first).
          */
         delete: operations["remove_student_api_v1_class_students__user_id__delete"];
@@ -1317,6 +1317,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/topologies/{topology_id}/checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Checkpoints
+         * @description The topology's checkpoints, newest first.
+         */
+        get: operations["list_checkpoints_api_v1_topologies__topology_id__checkpoints_get"];
+        put?: never;
+        /**
+         * Save Checkpoint
+         * @description Save the running lab under a name (a job); it keeps running, each node
+         *     pausing for a moment. 409 ``checkpoint_limit`` at ``AE3GIS_MAX_CHECKPOINTS``.
+         */
+        post: operations["save_checkpoint_api_v1_topologies__topology_id__checkpoints_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/checkpoints/{checkpoint_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Checkpoint */
+        delete: operations["delete_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/checkpoints/{checkpoint_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Checkpoint
+         * @description Go back to a checkpoint (a job): destroys the running lab, puts the
+         *     checkpoint's devices and links in the topology (a new version) and deploys
+         *     it. Tutorials, datasets and scenarios stay as they are.
+         */
+        post: operations["restore_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/topologies/{topology_id}/context": {
         parameters: {
             query?: never;
@@ -1628,8 +1692,8 @@ export interface paths {
          * Reset Topology
          * @description Replace a copy's design with its source's latest (your edits to it are
          *     lost). The lab must be destroyed first (409 ``bad_state``); its saved
-         *     state is discarded. 409 ``no_source`` when it is not a copy or its source
-         *     is gone or no longer published.
+         *     state is discarded; its checkpoints stay. 409 ``no_source`` when it is not
+         *     a copy or its source is gone or no longer published.
          */
         post: operations["reset_topology_api_v1_topologies__topology_id__reset_post"];
         delete?: never;
@@ -1670,7 +1734,8 @@ export interface paths {
         post?: never;
         /**
          * Discard Saved State
-         * @description Forget the saved lab state (and remove its images): the next deploy starts fresh.
+         * @description Forget the saved lab state (and remove its images, unless a checkpoint
+         *     holds them): the next deploy starts fresh.
          */
         delete: operations["discard_saved_state_api_v1_topologies__topology_id__saved_state_delete"];
         options?: never;
@@ -2825,6 +2890,29 @@ export interface components {
             image: string;
             /** Type */
             type: string;
+        };
+        /** CheckpointIn */
+        CheckpointIn: {
+            /** Name */
+            name: string;
+        };
+        /**
+         * CheckpointOut
+         * @description A named point of a lab to go back to: its devices and links, and each node's
+         *     files and firewall rules (``nodes`` of them).
+         */
+        CheckpointOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Nodes */
+            nodes: number;
         };
         /** ClassSettingsIn */
         ClassSettingsIn: {
@@ -7841,6 +7929,145 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptureOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_checkpoints_api_v1_topologies__topology_id__checkpoints_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckpointOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_checkpoint_api_v1_topologies__topology_id__checkpoints_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckpointIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                checkpoint_id: string;
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__restore_post: {
+        parameters: {
+            query?: {
+                /** @description First keep the current state as a checkpoint of its own. */
+                save?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                checkpoint_id: string;
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
                 };
             };
             /** @description Validation Error */

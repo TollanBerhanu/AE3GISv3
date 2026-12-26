@@ -1,14 +1,17 @@
-"""Saved lab state: what "save & destroy" keeps and how a deploy resumes it.
+"""Saved lab state: what "save & destroy" and checkpoints keep, and how a deploy
+resumes it.
 
 Saving commits each node's container (its whole filesystem: edited configs,
 files, installed packages) to a local image under ``ae3gis.local/snapshot/``;
-the next deploy runs that image in place of the catalog one. Live state is not
-saved — processes, shells, and the kernel's network state. Addressing and
+the next deploy runs that image in place of the catalog one. Files on the
+node's Docker volumes (a PostgreSQL node's databases) are part of the image too
+(``engine.docker_volumes``). Live state is not saved — processes, shells, and the kernel's network state. Addressing and
 routes come back from the plan's startup commands as usual; ``iptables`` rules
 are dumped to a file before the commit (``PREPARE_SCRIPT``) and restored at
 boot (``RESTORE_COMMAND``).
 
-The record stored in ``Topology.saved_state``::
+The record stored in ``Topology.saved_state`` (and in each checkpoint, see
+``services.checkpoints``)::
 
     {"created_at": iso, "deployed_version": int | None,
      "nodes": {node_id: {"ref": image ref, "base_image": catalog image}}}
@@ -28,21 +31,45 @@ from domain.plan import LabPlan
 REPO_PREFIX = "ae3gis.local/snapshot/"
 RULES_PATH = "/etc/ae3gis/iptables.rules"
 
+# Pid files must not be in the image, or daemons that refuse to start over a
+# stale one (Apache, FRR, rsyslog) stay down on resume. The node may keep running
+# after the commit, so they are renamed for its duration, not removed.
+_PID_DIRS = "/run /var/run /usr/local/apache2/logs"
+_ASIDE = ".ae3gis"
+_DROP_ASIDE = (
+    f"find {_PID_DIRS} -maxdepth 2 -name '*.pid{_ASIDE}' -type f -exec rm -f {{}} + 2>/dev/null"
+)
+
 # Run in each node (``sh -c``) right before its commit. Best effort throughout:
-# images without iptables just skip it. Pid files go so daemons that refuse to
-# start over a stale one (Apache, FRR, rsyslog) come back up on resume; the
-# running daemons are about to be destroyed anyway.
+# images without iptables just skip it.
 PREPARE_SCRIPT = (
     f"mkdir -p {RULES_PATH.rsplit('/', 1)[0]} 2>/dev/null; "
     "if command -v iptables-save >/dev/null 2>&1; then "
     f"iptables-save > {RULES_PATH} 2>/dev/null || rm -f {RULES_PATH}; fi; "
-    "find /run /var/run /usr/local/apache2/logs -maxdepth 2 -name '*.pid' -type f "
-    "-exec rm -f {} + 2>/dev/null; "
+    f"{_DROP_ASIDE}; "
+    f"find {_PID_DIRS} -maxdepth 2 -name '*.pid' -type f 2>/dev/null | "
+    f'while read -r f; do mv -f "$f" "$f{_ASIDE}"; done; '
     "sync 2>/dev/null; true"
+)
+
+# The same exec, given the node's volumes as arguments, prints those that are empty.
+# Only what was listed and found empty counts: anything else gets saved.
+EMPTY_VOLUMES_SCRIPT = (
+    'for d in "$@"; do '
+    'if f=$(ls -A "$d" 2>/dev/null) && [ -z "$f" ]; then echo "$d"; fi; '
+    "done; true"
+)
+
+# Run in each node right after its commit: its pid files come back.
+FINISH_SCRIPT = (
+    f"find {_PID_DIRS} -maxdepth 2 -name '*.pid{_ASIDE}' -type f 2>/dev/null | "
+    f'while read -r f; do o="${{f%{_ASIDE}}}"; '
+    '[ -e "$o" ] && rm -f "$f" || mv "$f" "$o"; done; true'
 )
 
 # Appended to a resumed node's startup, after its addressing.
 RESTORE_COMMAND = (
+    f"{_DROP_ASIDE}; "
     f"if [ -s {RULES_PATH} ] && command -v iptables-restore >/dev/null 2>&1; then "
     f"iptables-restore < {RULES_PATH} || true; fi"
 )
@@ -54,8 +81,8 @@ def repository(topology_id: str) -> str:
 
 
 def tag_suffix(now: datetime) -> str:
-    """Per-save tag suffix (a tag is ``<machine>-<suffix>``)."""
-    return now.strftime("%Y%m%dt%H%M%S")
+    """Per-save tag suffix (a tag is ``<machine>-<suffix>``); no two saves share one."""
+    return now.strftime("%Y%m%dt%H%M%S%f")
 
 
 def make(
