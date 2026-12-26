@@ -306,7 +306,8 @@ class FakeDriver(FakeHelper):
     driver is signalled. Client and server procs pair up by id
     (``<flow>.c`` / ``<flow>.s``). ``probe``: every target answers unless the
     probing node is in ``unreachable``. ``commands``: ``tc`` lines are kept in
-    ``FakeEngine.qdiscs``, or refused as a kernel without NetEm would."""
+    ``FakeEngine.qdiscs``, or refused as a kernel without NetEm would; an
+    exercise's reach check answers by ``FakeEngine.no_answer``."""
 
     def __init__(self, engine: FakeEngine, spec: HelperSpec) -> None:
         super().__init__(engine, spec)
@@ -330,6 +331,13 @@ class FakeDriver(FakeHelper):
     def _commands(self) -> None:
         for c in self.spec_doc.get("commands", []):
             argv = c["argv"]
+            if argv[0] == "python3":  # an exercise's reach check
+                target = (argv[-2], int(argv[-1]))
+                source = self.engine.node_for_pid(int(c["pid"]))
+                up = target not in self.engine.no_answer and source not in self.engine.unreachable
+                output = f"reach:{'yes' if up else 'no'}"
+                self.line({"k": "result", "p": c["id"], "code": 0, "output": output})
+                continue
             key = (self.engine.node_for_pid(int(c["pid"])) or "", arg(argv, "dev") or "")
             code, output = 0, ""
             if "netem" in argv:

@@ -27,8 +27,8 @@ from typing import Any
 
 import catalog
 from db.models import Topology
+from domain import exercises, pulse
 from domain import monitor as m
-from domain import pulse
 from engine.base import EngineState, HelperSpec, Sidecar
 from services import deployment, jobs
 from services.jobs import JobRunner
@@ -58,6 +58,7 @@ class _Watch:
     node_for_machine: dict[str, str] = field(default_factory=dict)
     links: list[dict[str, Any]] = field(default_factory=list)
     since: float = 0.0
+    hidden: frozenset[str] = frozenset()  # commands an exercise runs, not shown
     prev: pulse.Counters | None = None
     prev_t: float = 0.0
     activity: pulse.LinkActivity = field(default_factory=pulse.LinkActivity)
@@ -186,6 +187,9 @@ class PulseService:
                 "node_for_machine": {mname: nid for nid, mname in state.nodes.items()},
                 "links": pulse.keyed_links(links, topo.data or {}),
                 "since": since + pulse.DEPLOY_GRACE_S if since else 0.0,
+                "hidden": self.runner.exercises.hidden_commands(db, topo)
+                if self.runner.exercises
+                else frozenset(),
             }
 
     @staticmethod
@@ -200,6 +204,7 @@ class PulseService:
         watch.node_for_machine = loaded["node_for_machine"] if loaded else {}
         watch.links = loaded["links"] if loaded else []
         watch.since = loaded["since"] if loaded else 0.0
+        watch.hidden = loaded["hidden"] if loaded else frozenset()
 
     def _picture(self, watch: _Watch, sweep: m.Sweep) -> dict[str, Any]:
         if not watch.lab_hash:
@@ -214,9 +219,10 @@ class PulseService:
             counters[node] = raw.ifaces
             if cid in sweep.procs and sweep.btime:
                 parent, rows = sweep.procs[cid]
-                procs[node] = pulse.node_processes(
+                found = pulse.node_processes(
                     parent, rows, btime=sweep.btime, clk_tck=sweep.clk_tck, since=watch.since
                 )
+                procs[node] = [p for p in found if not exercises.hides(watch.hidden, p.args)]
         rates = (
             pulse.link_rates(watch.links, watch.prev, counters, sweep.t - watch.prev_t)
             if watch.prev is not None

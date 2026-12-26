@@ -1,0 +1,308 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import * as api from '@/api/client';
+import type { ExerciseDetail, ExerciseView, GoalView } from '@/api/client';
+import { applyCatalog } from '@/catalog/catalog';
+import { useAppStore } from '@/store';
+import { CATALOG } from '@/test/catalogFixture';
+import { TooltipProvider } from '@/ui';
+import { ExercisesButton } from '../ExercisesButton';
+import { ExercisesSection } from '../ExercisesSection';
+
+const S = () => useAppStore.getState();
+const INSTRUCTOR = { id: 'u1', username: 'teach', role: 'instructor' as const };
+const STUDENT = { id: 'u2', username: 'ana', role: 'student' as const };
+
+const goal = (over: Partial<GoalView> = {}): GoalView => ({
+  id: 'g1', title: 'Block the PLC', kind: 'check', has_hint: false, hint: null, explanation: null, met: false, met_at: null, hold: false, lost: false,
+  outcome: null, problem: null, answer: null, comment: null, ...over,
+});
+const NOW = '2026-12-26T10:12:31Z';
+const TRY = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0 };
+const view = (over: Partial<ExerciseView> = {}): ExerciseView => ({
+  id: 'e1', title: 'Segment it', instructions: 'Keep the **laptop** out.', time_limit_min: null, tutor_allowed: false, needs_lab: true,
+  has_setup: false, needs_setup_again: false, goals: [goal()], current_try: null, busy: null, problem: null, now: NOW, ...over,
+});
+
+function show(exercises: ExerciseView[], open: string | null = null) {
+  vi.spyOn(api, 'listExercises').mockResolvedValue(exercises);
+  act(() => { S().setExercises('t1', exercises); S().setActiveExercise(open); });
+  return render(<TooltipProvider><ExercisesButton /><ExercisesSection onSave={vi.fn()} /></TooltipProvider>);
+}
+const as = (user: typeof INSTRUCTOR | typeof STUDENT, over: object = {}) => useAppStore.setState({
+  authRequired: true, user: user as never, owner: user as never, sourceId: user.role === 'student' ? 'src' : null, ...over,
+});
+
+beforeEach(() => {
+  applyCatalog(CATALOG);
+  S().newTopology('Test');
+  S().resetExerciseSession();
+  useAppStore.setState({ catalog: CATALOG, catalogStatus: 'ready', backendId: 't1', deployStatus: 'deployed', authRequired: false, user: null, owner: null, sourceId: null });
+});
+afterEach(() => { vi.restoreAllMocks(); });
+
+describe('a student', () => {
+  beforeEach(() => as(STUDENT));
+
+  it('finds the exercises, reads the goals before starting, and starts the clock', async () => {
+    show([view({ time_limit_min: 30, goals: [goal(), goal({ id: 'g2', title: 'Which port?', kind: 'answer' })] })]);
+    expect(screen.queryByRole('button', { name: 'New exercise' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Segment it/ }));
+    expect(screen.getByText('Block the PLC')).toBeInTheDocument();
+    // Nothing to answer before the clock runs, and nothing to edit at all.
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument();
+    const start = vi.spyOn(api, 'startExercise').mockResolvedValue(view({ current_try: TRY }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(start).toHaveBeenCalledWith('t1', 'e1');
+    expect(await screen.findByRole('timer')).toHaveTextContent(/12:3[01]/);
+    // The clock stays in sight in the top bar, whatever is open.
+    expect(screen.getByRole('button', { name: /in progress: Segment it/ })).toHaveTextContent(/12:3[01]/);
+  });
+
+  it('needs a deployed lab only when a goal is checked there', () => {
+    act(() => { useAppStore.setState({ deployStatus: 'idle' }); });
+    const { unmount } = show([view()], 'e1');
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+    unmount();
+    show([view({ needs_lab: false, goals: [goal({ kind: 'written' })] })], 'e1');
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
+  });
+
+  it('checks the work and says what is not met, and what could not be checked', async () => {
+    show([view({ current_try: TRY, goals: [goal(), goal({ id: 'g2', title: 'Ping the HMI' }), goal({ id: 'g3', title: 'Log it' })] })], 'e1');
+    vi.spyOn(api, 'checkExercise').mockResolvedValue(view({
+      current_try: TRY,
+      goals: [
+        goal({ met: true, explanation: 'Because of the firewall.' }),
+        goal({ id: 'g2', title: 'Ping the HMI', outcome: 'unmet' }),
+        goal({ id: 'g3', title: 'Log it', outcome: 'error', problem: 'a device it needs isn’t running' }),
+      ],
+    }));
+    fireEvent.click(screen.getByRole('button', { name: /Check my work/ }));
+    expect(await screen.findByText('1 of 3 goals met')).toBeInTheDocument();
+    expect(screen.getByText('Because of the firewall.')).toBeInTheDocument();
+    expect(screen.getByText('Not met yet.')).toBeInTheDocument();
+    expect(screen.getByText(/Couldn’t check this: a device it needs/)).toBeInTheDocument();
+  });
+
+  it('answers, and is told a wrong one until it is changed', async () => {
+    show([view({ current_try: TRY, goals: [goal({ kind: 'answer', title: 'Which port?' })] })], 'e1');
+    const send = vi.spyOn(api, 'answerGoal').mockResolvedValue(view({ current_try: TRY, goals: [goal({ kind: 'answer', title: 'Which port?', answer: '80', outcome: 'unmet' })] }));
+    const box = screen.getByRole('textbox', { name: 'Answer: Which port?' });
+    fireEvent.change(box, { target: { value: '80' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(send).toHaveBeenCalledWith('t1', 'e1', 'g1', '80');
+    expect(await screen.findByText(/Not quite/)).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: '502' } });
+    expect(screen.queryByText(/Not quite/)).not.toBeInTheDocument();
+  });
+
+  it('saves a written answer when they leave the box', async () => {
+    show([view({ current_try: TRY, needs_lab: false, goals: [goal({ kind: 'written', title: 'Why?' })] })], 'e1');
+    const send = vi.spyOn(api, 'answerGoal').mockResolvedValue(view({ current_try: TRY, goals: [goal({ kind: 'written', title: 'Why?', answer: 'Because' })] }));
+    const box = screen.getByRole('textbox', { name: 'Answer: Why?' });
+    fireEvent.change(box, { target: { value: 'Because' } });
+    expect(screen.getByText('Not saved yet')).toBeInTheDocument();
+    fireEvent.blur(box);
+    expect(send).toHaveBeenCalledWith('t1', 'e1', 'g1', 'Because');
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    fireEvent.blur(box);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a hint only when asked', async () => {
+    show([view({ current_try: TRY, goals: [goal({ has_hint: true })] })], 'e1');
+    vi.spyOn(api, 'openGoalHint').mockResolvedValue(view({ current_try: TRY, goals: [goal({ has_hint: true, hint: 'Look at the firewall' })] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show a hint' }));
+    expect(await screen.findByText('Look at the firewall')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the hint' }));
+    expect(screen.queryByText('Look at the firewall')).not.toBeInTheDocument();
+  });
+
+  it('submits, sees the explanations and can start over', async () => {
+    show([view({ current_try: TRY, goals: [goal({ met: true })] })], 'e1');
+    const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(view({ current_try: { ...TRY, submitted_at: NOW }, goals: [goal({ met: true, explanation: 'Why' })] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Submit' }));
+    expect(submit).toHaveBeenCalledWith('t1', 'e1', false);
+    expect(await screen.findByText(/submitted/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Why')).toBeInTheDocument();
+    const again = vi.spyOn(api, 'startExercise').mockResolvedValue(view({ current_try: { ...TRY, number: 2 } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Start over' }));
+    expect(again).toHaveBeenCalled();
+    expect(await screen.findByText(/practice, try 2/)).toBeInTheDocument();
+  });
+
+  it('is told at Submit which goal broke, and can go back or submit anyway', async () => {
+    const kept = goal({ title: 'The HMI reaches the PLC', hold: true, met: true });
+    show([view({ current_try: TRY, goals: [kept, goal({ id: 'g2' })] })], 'e1');
+    expect(screen.getByRole('img', { name: 'Checked again when you submit' })).toBeInTheDocument();
+    const broken = { ...kept, met: false, lost: true };
+    const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(view({ current_try: TRY, goals: [broken, goal({ id: 'g2', outcome: 'unmet' })] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit' }));
+    expect(await within(dialog).findByText(/“The HMI reaches the PLC” was met, but isn’t true any more/)).toBeInTheDocument();
+    expect(within(dialog).getByText('1 goal isn’t met.')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit anyway' }));
+    await waitFor(() => expect(submit).toHaveBeenLastCalledWith('t1', 'e1', true));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Keep working' }));
+    expect(screen.getByText(/isn’t true any more/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Check my work/ })).toBeEnabled();
+  });
+
+  it('knows before pressing Submit that a goal can’t be checked again', async () => {
+    act(() => { useAppStore.setState({ deployStatus: 'idle' }); });
+    show([view({ current_try: TRY, goals: [goal({ hold: true, met: true })] })], 'e1');
+    const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(view({ current_try: { ...TRY, submitted_at: NOW } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Your lab isn’t deployed, so a goal can’t be checked again. Your instructor will see that/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit anyway' }));
+    expect(submit).toHaveBeenCalledWith('t1', 'e1', true);
+  });
+
+  it('is told the lab has to be prepared again after a new deploy', () => {
+    show([view({ current_try: TRY, needs_setup_again: true })], 'e1');
+    expect(screen.getByText(/This is a new lab/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Prepare lab' })).toBeEnabled();
+  });
+});
+
+it('someone reading a student’s copy changes nothing in it', () => {
+  as(INSTRUCTOR, { owner: STUDENT, sourceId: 'src' });
+  show([view({ current_try: TRY, goals: [goal({ kind: 'answer', title: 'Which port?', answer: '80' })] })], 'e1');
+  expect(screen.getByText('ana’s')).toBeInTheDocument();
+  expect(screen.getByText('80')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Submit' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'New exercise' })).not.toBeInTheDocument();
+});
+
+describe('the author', () => {
+  beforeEach(() => {
+    as(INSTRUCTOR);
+    const siteId = S().addSite({ name: 'S' });
+    const sn = S().addSubnet({ siteId, name: 'IT', cidr: '10.0.5.0/24', autoInfra: false })!;
+    S().addContainer({ subnetId: sn, type: 'workstation', name: 'ws', ip: '10.0.5.10' });
+  });
+
+  it('writes one: what is missing shows on Save, nothing before', async () => {
+    show([]);
+    fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
+    expect(await screen.findByLabelText('Title')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    const create = vi.spyOn(api, 'createExercise').mockResolvedValue({ id: 'e9' } as ExerciseDetail);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.getByText('Give the exercise a title')).toBeInTheDocument();
+    expect(screen.getByText('Say what the student should reach')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Find the port' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Goal 1' }), { target: { value: 'Which port?' } });
+    act(() => S().editExerciseDraft((x) => { x.goals[0].kind = 'answer'; }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Goal 1: accepted answers' }), { target: { value: '502\ntcp/502\n' } });
+    expect(screen.queryByLabelText('Time limit')).not.toBeInTheDocument(); // out of the way until wanted
+    fireEvent.click(screen.getByRole('button', { name: /More options/ }));
+    fireEvent.change(screen.getByLabelText('Time limit'), { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0][1]).toMatchObject({ title: 'Find the port', time_limit_min: 30, tutor_allowed: false, goals: [{ title: 'Which port?', kind: 'answer', answers: ['502', 'tcp/502'], check: null }] });
+    await waitFor(() => expect(S().exerciseDraft).toBeNull());
+    expect(S().activeExerciseId).toBe('e9');
+  });
+
+  it('shows a goal’s extras only once there, and switches on the check at Submit', async () => {
+    show([]);
+    fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
+    await screen.findByLabelText('Title');
+    // A new exercise: title, instructions, one goal and its port.
+    expect(screen.getAllByRole('textbox')).toHaveLength(4);
+    const hold = screen.getByRole('button', { name: 'Check again at Submit' });
+    expect(hold).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(hold);
+    expect(S().exerciseDraft!.value.goals[0].hold).toBe(true);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Goal 1: more' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add a hint' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Goal 1: hint' }), { target: { value: 'Look at the firewall' } });
+    expect(S().exerciseDraft!.value.goals[0].hint).toBe('Look at the firewall');
+    // A question isn't checked in the lab: no switch, no trial.
+    act(() => S().editExerciseDraft((x) => { x.goals[0].kind = 'written'; }));
+    expect(screen.queryByRole('button', { name: 'Check again at Submit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try it now' })).not.toBeInTheDocument();
+  });
+
+  it('tries one check on the lab as it is; editing the check takes the result away', async () => {
+    show([]);
+    fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
+    await screen.findByLabelText('Title');
+    const ws = S().topology.sites![0].subnets![0].containers![0].id;
+    act(() => S().editExerciseDraft((x) => { x.goals[0].check = { type: 'command', node: ws, command: 'nft list ruleset', contains: 'drop' }; }));
+    const tryIt = vi.spyOn(api, 'tryGoal').mockResolvedValue({ status: 'unmet', output: 'table inet filter', detail: '', reason: '', exit_code: 0 });
+    fireEvent.click(screen.getByRole('button', { name: /Try it now/ }));
+    expect(tryIt).toHaveBeenCalledWith('t1', expect.objectContaining({ title: 'Untitled' }));
+    expect(await screen.findByText('Not met right now')).toBeInTheDocument();
+    expect(screen.getByText('table inet filter')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Goal 1: command' }), { target: { value: 'true' } });
+    expect(screen.queryByText('Not met right now')).not.toBeInTheDocument();
+  });
+
+  it('tests the whole exercise and shows a result on each goal', async () => {
+    show([]);
+    fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
+    await screen.findByLabelText('Title');
+    act(() => S().editExerciseDraft((x) => { x.title = 'E'; x.goals = [{ ...x.goals[0], id: 'g1', title: 'A', kind: 'written' }]; }));
+    vi.spyOn(api, 'testExercise').mockResolvedValue({ running: false, started_at: NOW, finished_at: NOW, problem: null, goals: [{ id: 'g1', status: 'already', message: 'Met before the solution ran', output: '' }] });
+    fireEvent.click(screen.getByRole('button', { name: /Test this exercise/ }));
+    expect(await screen.findByText('Already met')).toBeInTheDocument();
+    expect(screen.getByText('Met before the solution ran')).toBeInTheDocument();
+  });
+
+  it('asks before losing what was written', async () => {
+    show([]);
+    fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(S().exerciseDraft).not.toBeNull();
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    expect(S().exerciseDraft).toBeNull();
+  });
+
+  it('sees the class: goals met, times, and answers to read and reply to', async () => {
+    const g = { id: 'g1', title: 'Why?', kind: 'written' as const, met: false, met_at: null, met_by: null, outcome: null, problem: null, tries: 0, hint_at: NOW, answer: 'Because', answered_at: NOW, comment: null, to_read: true, took_s: 90 };
+    const progress = (over: object = {}) => ({
+      id: 'e1', title: 'Segment it', time_limit_min: 10, goals: [{ id: 'g1', title: 'Why?', kind: 'written' as const }, { id: 'g2', title: 'Keep it', kind: 'check' as const }],
+      students: [
+        { id: 'u2', username: 'ana', latest: null, first: { number: 1, started_at: TRY.started_at, submitted_at: NOW, over_by_s: 151, time_s: 751, met: 0, total: 1, goals: [{ ...g, ...over }, { ...g, id: 'g2', title: 'Keep it', kind: 'check' as const, held: 'no' as const, answer: null, hint_at: null, to_read: false }] } },
+        { id: 'u3', username: 'bo', first: null, latest: null },
+      ],
+    });
+    const get = vi.spyOn(api, 'getExerciseProgress').mockResolvedValue(progress());
+    const review = vi.spyOn(api, 'reviewGoal').mockResolvedValue(undefined);
+    show([view({ goals: [goal({ kind: 'written', title: 'Why?' })] })], 'e1');
+    fireEvent.click(screen.getByRole('button', { name: 'Class' }));
+    const sheet = await screen.findByRole('dialog');
+    expect(await within(sheet).findByText('2 students · 1 started · 1 submitted')).toBeInTheDocument();
+    expect(within(sheet).getByText('0 of 1')).toBeInTheDocument();
+    expect(within(sheet).getByText(/3 min over/)).toBeInTheDocument();
+    expect(within(sheet).getByText('Not started')).toBeInTheDocument();
+    expect(within(sheet).getByRole('img', { name: 'Keep it: met earlier, not at Submit' })).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'ana’s work' }));
+    expect(within(sheet).getByText('Because')).toBeInTheDocument();
+    expect(within(sheet).getByText('opened the hint')).toBeInTheDocument();
+    fireEvent.change(within(sheet).getByRole('textbox', { name: 'Comment on goal 1' }), { target: { value: 'Good' } });
+    get.mockResolvedValue(progress({ met: true, met_by: 'instructor', to_read: false, comment: 'Good' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Met' }));
+    expect(review).toHaveBeenCalledWith('e1', 'u2', 'g1', { number: 1, met: true, comment: 'Good' });
+    await waitFor(() => expect(within(sheet).queryByText('1 to read')).not.toBeInTheDocument());
+  });
+});
+
+it('needs a saved topology', () => {
+  useAppStore.setState({ backendId: null });
+  render(<TooltipProvider><ExercisesSection onSave={vi.fn()} /></TooltipProvider>);
+  expect(screen.getByText('Save the topology first')).toBeInTheDocument();
+});

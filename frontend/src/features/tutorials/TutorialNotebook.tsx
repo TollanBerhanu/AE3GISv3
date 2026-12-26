@@ -4,6 +4,7 @@ import { undo, useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import type { Tutorial, TutorialCell } from '@/types/topology';
 import { useAgentStore } from '@/features/agent/agentStore';
+import { pausesTutor } from '@/features/exercises/model';
 import { nodesOf } from '@/features/monitor/selection';
 import { CommitInput } from '@/shell/inspector/CommitInput';
 import { cn } from '@/lib/cn';
@@ -33,7 +34,10 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
     unsaved: isTutorialUnsaved(tutorial.id, s.topology, s.savedTopology),
     topology: s.topology,
   }));
-  const agentMode = useAgentStore((s) => s.status?.mode ?? null);
+  const mode = useAgentStore((s) => s.status?.mode ?? null);
+  // The tutor waits while the student works on an exercise that leaves it out.
+  const paused = useAppStore((s) => !!pausesTutor(s.exercises));
+  const agentMode = mode === 'tutor' && paused ? null : mode;
   const editing = author && editToggle;
   const nodes = useMemo(() => new Map<string, NodeRef>(nodesOf(topology).map((n) => [n.id, n])), [topology]);
   const nodeOptions = useMemo(

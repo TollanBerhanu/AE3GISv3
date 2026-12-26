@@ -283,6 +283,59 @@ class AgentMessage(Base):
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
 
 
+class Exercise(Base):
+    """An exercise on a staff member's topology: goals its students work toward
+    in their copies. A table of its own, never the topology's JSON, because that
+    is copied to every student and this holds the checks and answers
+    (``services.exercises`` decides what a student sees)."""
+
+    __tablename__ = "exercises"
+
+    id = Column(String, primary_key=True, default=new_id)
+    topology_id = Column(
+        String, ForeignKey("topologies.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title = Column(String, nullable=False)
+    instructions = Column(Text, nullable=False, default="")
+    # [{id, title, kind, check, hold, answers, hint, explanation, solution}] (api.schemas.ExerciseGoal)
+    goals = Column(JSON, nullable=False)
+    # {steps: [{node, command, keep}], traffic: [...]}: run when a student starts.
+    setup = Column(JSON, nullable=True)
+    # Minutes; past it a try counts as over time, nothing is locked. None: no limit.
+    time_limit_min = Column(Integer, nullable=True)
+    # Whether the AI tutor may help while a student is working on it.
+    tutor_allowed = Column(Boolean, default=False, server_default=false(), nullable=False)
+    version = Column(Integer, default=1, nullable=False)
+    created_at = Column(UtcDateTime, default=utcnow, nullable=False)
+    updated_at = Column(UtcDateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class ExerciseTry(Base):
+    """One go at an exercise, from Start to Submit. It belongs to the exercise and
+    the student, not to the student's copy, so it outlives an unpublished lesson.
+    A student's first try and their latest are kept. ``user_id`` is ``""`` with
+    accounts off (no foreign key: the services keep it consistent)."""
+
+    __tablename__ = "exercise_tries"
+    __table_args__ = (
+        Index("ix_exercise_tries_unique", "exercise_id", "user_id", "number", unique=True),
+    )
+
+    id = Column(String, primary_key=True, default=new_id)
+    exercise_id = Column(String, ForeignKey("exercises.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(String, nullable=False, index=True)
+    number = Column(Integer, nullable=False)
+    started_at = Column(UtcDateTime, default=utcnow, nullable=False)
+    submitted_at = Column(UtcDateTime, nullable=True)
+    # When the exercise's lab setup last ran (another deploy needs it again).
+    setup_at = Column(UtcDateTime, nullable=True)
+    # goal id -> its progress (domain.exercises).
+    progress = Column(JSON, nullable=False, default=dict)
+    # Set by submitting: the goals and the time limit as they were then.
+    goals = Column(JSON, nullable=True)
+    time_limit_min = Column(Integer, nullable=True)
+
+
 class AppSetting(Base):
     """Instance settings changed from the UI, by key."""
 

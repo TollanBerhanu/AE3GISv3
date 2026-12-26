@@ -9,19 +9,19 @@ export interface EditorShellProps {
   canvas: React.ReactNode;
   sidebar?: React.ReactNode;
   inspector?: React.ReactNode;
-  /** Shown above the inspector in the right column while Tutorials or Datasets are open
+  /** Shown above the inspector in the right column while Tutorials, Datasets or Exercises are open
    *  (one at a time; the route passes whichever is open). */
   section?: React.ReactNode;
   dock?: React.ReactNode;
   statusBar?: React.ReactNode;
 }
 
-/** Fixed frame: top bar / [sidebar | breadcrumb + canvas + dock | tutorials or datasets over inspector] / status bar. */
+/** Fixed frame: top bar / [sidebar | breadcrumb + canvas + dock | tutorials, datasets or exercises over inspector] / status bar. */
 export function EditorShell({ topBar, breadcrumb, notice, canvas, sidebar, inspector, section, dock, statusBar }: EditorShellProps) {
   const { sidebarOpen, inspectorOpen, sectionOpen, dockMode } = useAppShallow((s) => ({
     sidebarOpen: s.sidebarOpen,
     inspectorOpen: s.inspectorOpen,
-    sectionOpen: s.tutorialsOpen || s.datasetsOpen,
+    sectionOpen: s.tutorialsOpen || s.datasetsOpen || s.exercisesOpen,
     dockMode: s.dockTabs.length === 0 ? 'hidden' : s.dockMinimized ? 'minimized' : 'open',
   }));
   const showSidebar = !!sidebar && sidebarOpen;

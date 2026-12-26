@@ -9,6 +9,7 @@ import { createViewSlice } from './slices/viewSlice';
 import { createDockSlice } from './slices/dockSlice';
 import { createTutorialSlice } from './slices/tutorialSlice';
 import { createDatasetSlice } from './slices/datasetSlice';
+import { createExerciseSlice } from './slices/exerciseSlice';
 import { createActivitySlice } from './slices/activitySlice';
 import { createPulseSlice } from './slices/pulseSlice';
 import { createCatalogSlice } from './slices/catalogSlice';
@@ -33,6 +34,7 @@ export const useAppStore = create<AppState>()(
           ...createDockSlice(...a),
           ...createTutorialSlice(...a),
           ...createDatasetSlice(...a),
+          ...createExerciseSlice(...a),
           ...createPulseSlice(...a),
           ...createActivitySlice(...a),
           ...createCatalogSlice(...a),

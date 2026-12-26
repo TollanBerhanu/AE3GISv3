@@ -1,7 +1,7 @@
 import type { StateCreator } from 'zustand';
 import type { AttackPhase, Connection, Container, DatasetRecipe, LinkConditions, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
 import type { Catalog } from '@/catalog/catalog';
-import type { Activity, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser } from '@/api/client';
+import type { Activity, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser, ExerciseInput, ExerciseView } from '@/api/client';
 import type { LayoutMode } from '@/canvas/layout';
 import type { Scope } from '@/lib/topology';
 import type { ThemePref } from '@/app/themes';
@@ -365,6 +365,40 @@ export interface DatasetSlice {
   resetDatasetSession: () => void;
 }
 
+/** An exercise being written: what is in the form, and what was opened. */
+export interface ExerciseDraft {
+  /** Null: a new one. */
+  id: string | null;
+  version: number;
+  value: ExerciseInput;
+  opened: ExerciseInput;
+}
+
+/** The Exercises section. The exercises are the server's (never the saved
+ *  topology's, which students can read): this holds the open topology's as the
+ *  caller sees them, and the one being written. */
+export interface ExerciseSlice {
+  /** The Exercises section of the right column is shown (it takes the Tutorials' place). */
+  exercisesOpen: boolean;
+  /** Of `exercisesFor`; empty until loaded. */
+  exercises: ExerciseView[];
+  exercisesFor: string | null;
+  /** Server clock minus this one, ms: timers count on the server's. */
+  exerciseSkew: number;
+  /** The exercise shown; null shows the list. */
+  activeExerciseId: string | null;
+  exerciseDraft: ExerciseDraft | null;
+  setExercisesOpen: (open: boolean) => void;
+  setExercises: (topologyId: string, exercises: ExerciseView[]) => void;
+  /** A newer view of one of them. */
+  putExercise: (topologyId: string, exercise: ExerciseView) => void;
+  setActiveExercise: (id: string | null) => void;
+  setExerciseDraft: (draft: ExerciseDraft | null) => void;
+  editExerciseDraft: (recipe: (exercise: ExerciseInput) => void) => void;
+  /** Another topology was opened. */
+  resetExerciseSession: () => void;
+}
+
 /** Which way a link's traffic flows, relative to its connection's from → to. */
 export type TrafficDir = 'fwd' | 'rev' | 'both';
 
@@ -442,7 +476,7 @@ export interface AgentSlice {
   setAgentLock: (lock: AgentLock | null) => void;
 }
 
-export type AppState = TopologySlice & DocumentSlice & ViewSlice & DockSlice & TutorialSlice & DatasetSlice & PulseSlice & ActivitySlice & CatalogSlice & ImagesSlice & AuthSlice & AgentSlice;
+export type AppState = TopologySlice & DocumentSlice & ViewSlice & DockSlice & TutorialSlice & DatasetSlice & ExerciseSlice & PulseSlice & ActivitySlice & CatalogSlice & ImagesSlice & AuthSlice & AgentSlice;
 
 export type Mutators = [['zustand/devtools', never], ['zustand/persist', unknown], ['temporal', unknown], ['zustand/immer', never]];
 

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from api import access
 from api.errors import Invalid
 from db.models import Job, Topology
+from services import exercises
 from services.agent.tools.base import ToolContext
 
 
@@ -30,15 +31,23 @@ def topology_id(ctx: ToolContext, given: str | None) -> str:
 
 
 def view_topology(db: Session, ctx: ToolContext, given: str | None) -> Topology:
-    return access.check_view(db, ctx.identity, db.get(Topology, topology_id(ctx, given)))
+    topo = access.check_view(db, ctx.identity, db.get(Topology, topology_id(ctx, given)))
+    # A tutor asked from elsewhere doesn't get around an exercise that pauses it.
+    exercises.refuse_tutor(db, ctx.identity, topo.id)
+    return topo
 
 
 def own_topology(db: Session, ctx: ToolContext, given: str | None) -> Topology:
-    return access.check_own(db, ctx.identity, db.get(Topology, topology_id(ctx, given)))
+    topo = access.check_own(db, ctx.identity, db.get(Topology, topology_id(ctx, given)))
+    exercises.refuse_tutor(db, ctx.identity, topo.id)
+    return topo
 
 
 def job_for(db: Session, ctx: ToolContext, job_id: str, *, write: bool = False) -> Job:
-    return access.check_job(db, ctx.identity, db.get(Job, job_id), write=write)
+    job = access.check_job(db, ctx.identity, db.get(Job, job_id), write=write)
+    if job.topology_id:
+        exercises.refuse_tutor(db, ctx.identity, job.topology_id)
+    return job
 
 
 def ui_topology_changed(topo: Topology) -> dict:

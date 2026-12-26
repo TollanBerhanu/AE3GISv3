@@ -237,6 +237,19 @@ describe('explaining a command', () => {
     none(ASK);
   });
 
+  it('leaves the tutor out while an exercise in progress does', () => {
+    const { id } = setup();
+    student();
+    mode('tutor');
+    S().openTutorial(id);
+    renderSection();
+    expect(screen.getAllByRole('button', { name: ASK }).length).toBeGreaterThan(0);
+    const working = { id: 'e1', tutor_allowed: false, current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null } };
+    act(() => { useAppStore.setState({ exercises: [working as api.ExerciseView] }); });
+    none(ASK);
+    act(() => { useAppStore.setState({ exercises: [] }); });
+  });
+
   it('lets a student with the tutor have one written, kept out of the design', async () => {
     const { id, c2 } = setup();
     student();
@@ -249,7 +262,7 @@ describe('explaining a command', () => {
     expect(screen.getByText('Explaining…')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Scans the subnet.')).toBeInTheDocument());
     none('Explain this command');
-    expect(explain).toHaveBeenCalledWith('ssh root@10.0.5.20', ['nmap -sn 10.0.5.0/24']);
+    expect(explain).toHaveBeenCalledWith('ssh root@10.0.5.20', ['nmap -sn 10.0.5.0/24'], null);
     expect(S().tutorExplanations[c2].text).toBe(TEXT);
     expect(S().dirty).toBe(false);
     // It is a hint now, like a saved one.

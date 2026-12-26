@@ -106,6 +106,11 @@ AE3GIS_ADMIN_PASSWORD='choose-one' ./start.sh
   or deleting it removes those copies (running labs are destroyed);
   republishing starts students afresh. Students keep what they *Duplicate to
   My topologies*.
+- Add **exercises** to a lesson (More → Exercises…): goals students reach in their
+  own lab, checked by AE3GIS, with a clock they start and submit, an optional
+  time limit, and hints. **Class** shows each student's goals, times and answers.
+  Students never receive the checks or the answers. Unpublishing keeps this
+  progress.
 - Students also create, import and export their own topologies. They run
   tutorials and scenarios but don't author them, and can't manage images, the
   host's labs or a class. Instructors build images; registries, the host's

@@ -37,7 +37,7 @@ from api.schemas import (
 from auth import current_identity
 from config import Settings
 from db.models import AgentChat, Job, Topology
-from services import accounts, live
+from services import accounts, exercises, live
 from services.accounts import Identity
 from services.agent import mcp as agent_mcp
 from services.agent import runner as agent_runner
@@ -127,6 +127,7 @@ async def explain(
     """What a tutorial's command and its options do, for whoever has the agent or
     the tutor. Nothing is stored: an instructor saves the text with the step."""
     mode = _mode_or_403(db, identity, settings)
+    exercises.refuse_tutor(db, identity, body.topology_id)
     # The model takes seconds: don't hold a database connection meanwhile.
     db.close()
     try:
@@ -265,6 +266,8 @@ def send_message(
         if topo is None or not access.can_view(db, identity, topo):
             context.pop("topology_id", None)
             context.pop("topology_name", None)
+    for topology_id in {chat.topology_id, (context or {}).get("topology_id")} - {None}:
+        exercises.refuse_tutor(db, identity, topology_id)
     job, queued, msg = agent_runner.send_message(db, runner, chat, identity, body.text, context)
     return AgentSendOut(
         job_id=job.id, queued=queued, message=AgentMessageOut(**store.message_out(msg))

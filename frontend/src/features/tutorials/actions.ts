@@ -98,7 +98,7 @@ export async function explainTutorialCell(tutorialId: string, cellId: string, ke
   if (!asked) return false;
   const { command } = asked.cell;
   try {
-    const text = await api.explainCommand(command, commandsBefore(asked.tutorial, asked.cell));
+    const text = await api.explainCommand(command, commandsBefore(asked.tutorial, asked.cell), useAppStore.getState().backendId);
     // The command changed while the model wrote: this explains the old one.
     if (commandCell(tutorialId, cellId)?.cell.command !== command) return false;
     if (keep === 'step') useAppStore.getState().updateTutorialCell(tutorialId, cellId, { explanation: text });
