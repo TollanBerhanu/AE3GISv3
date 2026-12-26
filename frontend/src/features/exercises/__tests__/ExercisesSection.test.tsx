@@ -14,7 +14,7 @@ const INSTRUCTOR = { id: 'u1', username: 'teach', role: 'instructor' as const };
 const STUDENT = { id: 'u2', username: 'ana', role: 'student' as const };
 
 const goal = (over: Partial<GoalView> = {}): GoalView => ({
-  id: 'g1', title: 'Block the PLC', kind: 'check', has_hint: false, hint: null, explanation: null, met: false, met_at: null,
+  id: 'g1', title: 'Block the PLC', kind: 'check', has_hint: false, hint: null, explanation: null, met: false, met_at: null, hold: false, lost: false,
   outcome: null, problem: null, answer: null, comment: null, ...over,
 });
 const NOW = '2026-12-26T10:12:31Z';
@@ -120,17 +120,14 @@ describe('a student', () => {
     expect(screen.queryByText('Look at the firewall')).not.toBeInTheDocument();
   });
 
-  it('checks what is left before submitting, then stops the clock and can start over', async () => {
-    show([view({ current_try: TRY })], 'e1');
-    const check = vi.spyOn(api, 'checkExercise').mockResolvedValue(view({ current_try: TRY, goals: [goal({ outcome: 'unmet' })] }));
-    const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(view({ current_try: { ...TRY, submitted_at: NOW }, goals: [goal({ explanation: 'Why' })] }));
+  it('submits, sees the explanations and can start over', async () => {
+    show([view({ current_try: TRY, goals: [goal({ met: true })] })], 'e1');
+    const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(view({ current_try: { ...TRY, submitted_at: NOW }, goals: [goal({ met: true, explanation: 'Why' })] }));
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
-    expect(await within(dialog).findByText('1 goal isn’t met yet.')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit' }));
-    expect(submit).toHaveBeenCalledWith('t1', 'e1');
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Submit' }));
+    expect(submit).toHaveBeenCalledWith('t1', 'e1', false);
     expect(await screen.findByText(/submitted/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Why')).toBeInTheDocument();
     const again = vi.spyOn(api, 'startExercise').mockResolvedValue(view({ current_try: { ...TRY, number: 2 } }));
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
@@ -139,9 +136,38 @@ describe('a student', () => {
     expect(await screen.findByText(/practice, try 2/)).toBeInTheDocument();
   });
 
+  it('is told at Submit which goal broke, and can go back or submit anyway', async () => {
+    const kept = goal({ title: 'The HMI reaches the PLC', hold: true, met: true });
+    show([view({ current_try: TRY, goals: [kept, goal({ id: 'g2' })] })], 'e1');
+    expect(screen.getByRole('img', { name: 'Checked again when you submit' })).toBeInTheDocument();
+    const broken = { ...kept, met: false, lost: true };
+    const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(view({ current_try: TRY, goals: [broken, goal({ id: 'g2', outcome: 'unmet' })] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit' }));
+    expect(await within(dialog).findByText(/“The HMI reaches the PLC” was met, but isn’t true any more/)).toBeInTheDocument();
+    expect(within(dialog).getByText('1 goal isn’t met.')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit anyway' }));
+    await waitFor(() => expect(submit).toHaveBeenLastCalledWith('t1', 'e1', true));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Keep working' }));
+    expect(screen.getByText(/isn’t true any more/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Check my work/ })).toBeEnabled();
+  });
+
+  it('knows before pressing Submit that a goal can’t be checked again', async () => {
+    act(() => { useAppStore.setState({ deployStatus: 'idle' }); });
+    show([view({ current_try: TRY, goals: [goal({ hold: true, met: true })] })], 'e1');
+    const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(view({ current_try: { ...TRY, submitted_at: NOW } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Your lab isn’t deployed, so a goal can’t be checked again. Your instructor will see that/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Submit anyway' }));
+    expect(submit).toHaveBeenCalledWith('t1', 'e1', true);
+  });
+
   it('is told the lab has to be prepared again after a new deploy', () => {
     show([view({ current_try: TRY, needs_setup_again: true })], 'e1');
-    expect(screen.getByText(/deployed again/)).toBeInTheDocument();
+    expect(screen.getByText(/This is a new lab/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Prepare lab' })).toBeEnabled();
   });
 });
@@ -179,12 +205,34 @@ describe('the author', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Goal 1' }), { target: { value: 'Which port?' } });
     act(() => S().editExerciseDraft((x) => { x.goals[0].kind = 'answer'; }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Goal 1: accepted answers' }), { target: { value: '502\ntcp/502\n' } });
+    expect(screen.queryByLabelText('Time limit')).not.toBeInTheDocument(); // out of the way until wanted
+    fireEvent.click(screen.getByRole('button', { name: /More options/ }));
     fireEvent.change(screen.getByLabelText('Time limit'), { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     expect(create.mock.calls[0][1]).toMatchObject({ title: 'Find the port', time_limit_min: 30, tutor_allowed: false, goals: [{ title: 'Which port?', kind: 'answer', answers: ['502', 'tcp/502'], check: null }] });
     await waitFor(() => expect(S().exerciseDraft).toBeNull());
     expect(S().activeExerciseId).toBe('e9');
+  });
+
+  it('shows a goal’s extras only once there, and switches on the check at Submit', async () => {
+    show([]);
+    fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
+    await screen.findByLabelText('Title');
+    // A new exercise: title, instructions, one goal and its port.
+    expect(screen.getAllByRole('textbox')).toHaveLength(4);
+    const hold = screen.getByRole('button', { name: 'Check again at Submit' });
+    expect(hold).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(hold);
+    expect(S().exerciseDraft!.value.goals[0].hold).toBe(true);
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Goal 1: more' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Add a hint' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Goal 1: hint' }), { target: { value: 'Look at the firewall' } });
+    expect(S().exerciseDraft!.value.goals[0].hint).toBe('Look at the firewall');
+    // A question isn't checked in the lab: no switch, no trial.
+    act(() => S().editExerciseDraft((x) => { x.goals[0].kind = 'written'; }));
+    expect(screen.queryByRole('button', { name: 'Check again at Submit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try it now' })).not.toBeInTheDocument();
   });
 
   it('tries one check on the lab as it is; editing the check takes the result away', async () => {
@@ -226,9 +274,9 @@ describe('the author', () => {
   it('sees the class: goals met, times, and answers to read and reply to', async () => {
     const g = { id: 'g1', title: 'Why?', kind: 'written' as const, met: false, met_at: null, met_by: null, outcome: null, problem: null, tries: 0, hint_at: NOW, answer: 'Because', answered_at: NOW, comment: null, to_read: true, took_s: 90 };
     const progress = (over: object = {}) => ({
-      id: 'e1', title: 'Segment it', time_limit_min: 10, goals: [{ id: 'g1', title: 'Why?', kind: 'written' as const }],
+      id: 'e1', title: 'Segment it', time_limit_min: 10, goals: [{ id: 'g1', title: 'Why?', kind: 'written' as const }, { id: 'g2', title: 'Keep it', kind: 'check' as const }],
       students: [
-        { id: 'u2', username: 'ana', latest: null, first: { number: 1, started_at: TRY.started_at, submitted_at: NOW, over_by_s: 151, time_s: 751, met: 0, total: 1, goals: [{ ...g, ...over }] } },
+        { id: 'u2', username: 'ana', latest: null, first: { number: 1, started_at: TRY.started_at, submitted_at: NOW, over_by_s: 151, time_s: 751, met: 0, total: 1, goals: [{ ...g, ...over }, { ...g, id: 'g2', title: 'Keep it', kind: 'check' as const, held: 'no' as const, answer: null, hint_at: null, to_read: false }] } },
         { id: 'u3', username: 'bo', first: null, latest: null },
       ],
     });
@@ -241,6 +289,7 @@ describe('the author', () => {
     expect(within(sheet).getByText('0 of 1')).toBeInTheDocument();
     expect(within(sheet).getByText(/3 min over/)).toBeInTheDocument();
     expect(within(sheet).getByText('Not started')).toBeInTheDocument();
+    expect(within(sheet).getByRole('img', { name: 'Keep it: met earlier, not at Submit' })).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'ana’s work' }));
     expect(within(sheet).getByText('Because')).toBeInTheDocument();
     expect(within(sheet).getByText('opened the hint')).toBeInTheDocument();

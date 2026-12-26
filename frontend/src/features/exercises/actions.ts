@@ -70,7 +70,12 @@ async function act(id: string, call: Call, failed: string): Promise<boolean> {
 
 export const startExercise = (id: string) => act(id, api.startExercise, "Couldn't start the exercise");
 export const checkWork = (id: string) => act(id, api.checkExercise, "Couldn't check your work");
-export const submitExercise = (id: string) => act(id, api.submitExercise, "Couldn't submit");
+/** Ends the try, unless the last look at the lab finds something to tell first
+ *  (`anyway` skips that question). Whether it is submitted; null when the call failed. */
+export async function submitExercise(id: string, anyway: boolean): Promise<boolean | null> {
+  if (!(await act(id, (t, e) => api.submitExercise(t, e, anyway), "Couldn't submit"))) return null;
+  return !!useAppStore.getState().exercises.find((e) => e.id === id)?.current_try?.submitted_at;
+}
 export const openHint = (id: string, goalId: string) => act(id, (t, e) => api.openGoalHint(t, e, goalId), "Couldn't open the hint");
 export const answerGoal = (id: string, goalId: string, answer: string) =>
   act(id, (t, e) => api.answerGoal(t, e, goalId, answer), "Couldn't send your answer");

@@ -1805,6 +1805,11 @@ export interface paths {
         /**
          * Submit Exercise
          * @description Stop the clock. The view then has every goal's hint and explanation.
+         *
+         *     The lab is looked at once more first (``busy`` until done): goals not met yet,
+         *     and met ones with ``hold``. If one isn't met, no longer holds (``lost``) or
+         *     couldn't be looked at again, nothing is submitted and the clock goes on, until
+         *     it is sent with ``anyway``. A try with nothing to look at ends at once.
          */
         post: operations["submit_exercise_api_v1_topologies__topology_id__exercises__exercise_id__submit_post"];
         delete?: never;
@@ -4096,7 +4101,7 @@ export interface components {
              * What
              * @enum {string}
              */
-            what: "setup" | "check";
+            what: "setup" | "check" | "submit";
         };
         /**
          * ExerciseDetail
@@ -4153,6 +4158,11 @@ export interface components {
              * @default
              */
             hint: string;
+            /**
+             * Hold
+             * @default false
+             */
+            hold: boolean;
             /** Id */
             id: string;
             /**
@@ -4207,6 +4217,14 @@ export interface components {
             steps?: components["schemas"]["SetupCommand"][];
             /** Traffic */
             traffic?: components["schemas"]["ExerciseTraffic"][];
+        };
+        /** ExerciseSubmitIn */
+        ExerciseSubmitIn: {
+            /**
+             * Anyway
+             * @default false
+             */
+            anyway: boolean;
         };
         /** ExerciseTestGoal */
         ExerciseTestGoal: {
@@ -4538,6 +4556,11 @@ export interface components {
             has_hint: boolean;
             /** Hint */
             hint?: string | null;
+            /**
+             * Hold
+             * @default false
+             */
+            hold: boolean;
             /** Id */
             id: string;
             /**
@@ -4545,6 +4568,11 @@ export interface components {
              * @enum {string}
              */
             kind: "check" | "answer" | "written";
+            /**
+             * Lost
+             * @default false
+             */
+            lost: boolean;
             /** Met */
             met: boolean;
             /** Met At */
@@ -5313,6 +5341,8 @@ export interface components {
             answered_at?: string | null;
             /** Comment */
             comment?: string | null;
+            /** Held */
+            held?: ("yes" | "no" | "error") | null;
             /** Hint At */
             hint_at?: string | null;
             /** Id */
@@ -9792,7 +9822,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ExerciseSubmitIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

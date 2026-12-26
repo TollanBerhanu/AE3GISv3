@@ -47,7 +47,7 @@ export function ExerciseHome({ author, onSave }: { author: boolean; onSave: () =
           icon={<ClipboardCheck />}
           title="No exercises yet"
           description={author
-            ? 'Give students goals to reach in their own lab, without showing how. AE3GIS checks their work, and you see how far each one got.'
+            ? 'Goals for students to reach in their own lab, checked for you.'
             : 'Your instructor has not added an exercise to this lesson.'}
           action={author ? (
             <span className="flex items-center gap-1.5">
@@ -68,7 +68,7 @@ export function ExerciseHome({ author, onSave }: { author: boolean; onSave: () =
           <DropdownMenu>
             <DropdownMenuTrigger asChild><IconButton label="More" size="icon-xs"><Ellipsis /></IconButton></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => void exportExercises()}><Download /> Export exercises</DropdownMenuItem>
+              <DropdownMenuItem title="The exported topology leaves them out: it would give away the answers" onSelect={() => void exportExercises()}><Download /> Export exercises</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => picker.current?.click()}><Upload /> Import exercises…</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -96,9 +96,6 @@ export function ExerciseHome({ author, onSave }: { author: boolean; onSave: () =
         ))}
       </ul>
       {file}
-      {author ? (
-        <p className="shrink-0 border-t border-border px-3 py-2 text-2xs text-fg-subtle">Not part of the exported topology: that file would hold the answers. Export them from ⋯.</p>
-      ) : null}
     </div>
   );
 }

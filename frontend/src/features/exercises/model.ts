@@ -45,6 +45,18 @@ export type Phase = 'new' | 'running' | 'submitted';
 export const phaseOf = (view: ExerciseView): Phase => (!view.current_try ? 'new' : view.current_try.submitted_at ? 'submitted' : 'running');
 export const metCount = (goals: GoalView[]) => goals.filter((g) => g.met).length;
 
+/** What Submit looks at in the lab, and what stands in its way. */
+export function atSubmit(goals: GoalView[]) {
+  return {
+    unmet: goals.filter((g) => !g.met && !g.lost && !(g.kind === 'written' && g.answer)),
+    lost: goals.filter((g) => g.lost),
+    /** Met, but nobody could look at them again. */
+    unseen: goals.filter((g) => g.met && g.outcome === 'error'),
+    /** Met, and to be checked again. */
+    held: goals.filter((g) => g.hold && g.met),
+  };
+}
+
 /** The exercise a student is working on that pauses their tutor, if one does. */
 export function pausesTutor(exercises: ExerciseView[]): ExerciseView | null {
   return exercises.find((e) => phaseOf(e) === 'running' && !e.tutor_allowed) ?? null;
@@ -64,20 +76,28 @@ export const unread = (s: StudentProgress) => toRead(s.first ?? null) + toRead(s
 
 // ── writing one ──
 
-export type CheckChoice = 'reach' | 'blocked' | 'command';
-export const checkChoice = (check: GoalCheck): CheckChoice => (check.type === 'command' ? 'command' : check.blocked ? 'blocked' : 'reach');
+/** How a goal is met: one of the lab checks, or a question. */
+export type Way = 'reach' | 'blocked' | 'command' | 'answer' | 'written';
 
-/** The same check asked another way; the node stays. */
-export function withChoice(check: GoalCheck, choice: CheckChoice): GoalCheck {
-  if (choice === 'command') return check.type === 'command' ? check : { type: 'command', node: check.node, command: '', contains: '' };
-  const blocked = choice === 'blocked';
-  return check.type === 'reach' ? { ...check, blocked } : { type: 'reach', node: check.node, to: '', port: null, blocked };
+export function wayOf(goal: ExerciseGoal): Way {
+  if (goal.kind !== 'check') return goal.kind;
+  return goal.check?.type === 'command' ? 'command' : goal.check?.blocked ? 'blocked' : 'reach';
+}
+
+/** The goal met another way. What was filled in stays where it still fits, and
+ *  comes back when the choice does; `cleaned` drops the rest. */
+export function withWay(goal: ExerciseGoal, way: Way): ExerciseGoal {
+  if (way === 'answer' || way === 'written') return { ...goal, kind: way };
+  const check = goal.check ?? newCheck();
+  if (way === 'command') return { ...goal, kind: 'check', check: check.type === 'command' ? check : { type: 'command', node: check.node, command: '', contains: '' } };
+  const blocked = way === 'blocked';
+  return { ...goal, kind: 'check', check: check.type === 'reach' ? { ...check, blocked } : { type: 'reach', node: check.node, to: '', port: null, blocked } };
 }
 
 export const newCheck = (): GoalCheck => ({ type: 'reach', node: '', to: '', port: null, blocked: false });
 
 export function newGoal(): ExerciseGoal {
-  return { id: generateId('goal'), title: '', kind: 'check', check: newCheck(), answers: [], hint: '', explanation: '', solution: [] };
+  return { id: generateId('goal'), title: '', kind: 'check', check: newCheck(), hold: false, answers: [], hint: '', explanation: '', solution: [] };
 }
 
 export function newExercise(): ExerciseInput {
@@ -107,6 +127,7 @@ export function cleaned(ex: ExerciseInput): ExerciseInput {
       ...g,
       title: g.title.trim(),
       check: g.kind === 'check' ? g.check ?? newCheck() : null,
+      hold: g.kind === 'check' && !!g.hold,
       answers: g.kind === 'answer' ? (g.answers ?? []).map((a) => a.trim()).filter(Boolean) : [],
       solution: (g.solution ?? []).filter((s) => s.command.trim()),
     })),
@@ -148,6 +169,12 @@ const trafficProblem = (t: ExerciseTraffic, nodes: Known) => {
   if (!to.length) return 'Pick who is asked';
   return from.length === 1 && to.length === 1 && from[0] === to[0] ? 'A device does not ask itself' : null;
 };
+
+/** The options an exercise has set, in a few words. */
+export function optionsSet(ex: ExerciseInput): string {
+  const lab = (ex.setup?.steps ?? []).length + (ex.setup?.traffic ?? []).length;
+  return [ex.time_limit_min ? `${ex.time_limit_min} min` : '', ex.tutor_allowed ? 'tutor on' : '', lab ? 'prepares the lab' : ''].filter(Boolean).join(' · ');
+}
 
 export interface Problems {
   title: string | null;

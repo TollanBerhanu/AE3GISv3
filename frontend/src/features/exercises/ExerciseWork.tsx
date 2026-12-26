@@ -1,15 +1,14 @@
 import { useState } from 'react';
 import { ClipboardList, Ellipsis, ListChecks, Pencil, Play, RotateCcw, Trash2, TriangleAlert, Wrench } from 'lucide-react';
 import type { ExerciseView } from '@/api/client';
-import { useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { Markdown } from '@/features/tutorials/Markdown';
-import { Badge, Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton, Spinner } from '@/ui';
+import { Badge, Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton } from '@/ui';
 import { checkWork, deleteExercise, editExercise, startExercise, submitExercise } from './actions';
 import { TryTimer } from './Clock';
 import { GoalCard } from './GoalCard';
 import { ProgressSheet } from './ProgressSheet';
-import { metCount, phaseOf } from './model';
+import { atSubmit, metCount, phaseOf } from './model';
 import { useExerciseRole } from './useExercises';
 
 /** One exercise, as whoever works on it sees it: instructions, goals in any order,
@@ -18,7 +17,6 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   const { works, owner } = useExerciseRole();
   const { deployed, accounts } = useAppShallow((s) => ({ deployed: s.deployStatus === 'deployed', accounts: !!s.authRequired }));
   const [submitting, setSubmitting] = useState(false);
-  const [lastCheck, setLastCheck] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [classOpen, setClassOpen] = useState(false);
@@ -28,14 +26,6 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   const busy = view.busy?.what ?? null;
   const labGoalsLeft = view.goals.some((g) => g.kind === 'check' && !g.met);
   const needsLab = view.needs_lab && !deployed;
-
-  // What is left is checked first, so nobody hands in a finished lab unchecked.
-  const askToSubmit = async () => {
-    setSubmitting(true);
-    if (!labGoalsLeft || !deployed) return;
-    setLastCheck(true);
-    try { await checkWork(view.id); } finally { setLastCheck(false); }
-  };
 
   const start = (
     <Button size="sm" variant="primary" disabled={!works || needsLab || !!busy} loading={busy === 'setup'} title={needsLab ? 'Deploy the lab first' : undefined} onClick={() => void startExercise(view.id)}>
@@ -86,13 +76,13 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         ) : null}
         {view.needs_setup_again && works ? (
           <div className="flex items-center gap-2 rounded-md bg-info-soft px-2.5 py-1.5 text-xs text-info">
-            <span className="min-w-0 flex-1">Your lab was deployed again, so this exercise has to prepare it again.</span>
+            <span className="min-w-0 flex-1">This is a new lab, so the exercise has to prepare it again.</span>
             <Button size="xs" variant="secondary" loading={busy === 'setup'} disabled={!!busy} onClick={() => void startExercise(view.id)}><Wrench /> Prepare lab</Button>
           </div>
         ) : null}
         <ol className="space-y-2">
           {view.goals.map((g, i) => (
-            <GoalCard key={g.id} exerciseId={view.id} goal={g} number={i + 1} phase={phase} locked={!works} checking={busy === 'check'} accounts={accounts} />
+            <GoalCard key={g.id} exerciseId={view.id} goal={g} number={i + 1} phase={phase} locked={!works} checking={busy === 'check' || busy === 'submit'} accounts={accounts} />
           ))}
         </ol>
       </div>
@@ -102,9 +92,11 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
           {phase === 'new' ? (
             <div className="flex items-center gap-2.5">
               {start}
-              <span className="min-w-0 text-2xs text-fg-muted">
-                {needsLab ? 'Deploy the lab first.' : view.time_limit_min ? `Starts the clock: ${view.time_limit_min} min. Nothing locks when it runs out.` : 'Starts the clock. There is no time limit.'}
-              </span>
+              {needsLab || view.time_limit_min ? (
+                <span className="min-w-0 text-2xs text-fg-muted" title={needsLab ? undefined : 'Going over is marked. Nothing locks.'}>
+                  {needsLab ? 'Deploy the lab first.' : `${view.time_limit_min} min on the clock`}
+                </span>
+              ) : null}
             </div>
           ) : phase === 'running' ? (
             <div className="flex items-center gap-2">
@@ -113,7 +105,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
                   {busy === 'check' ? 'Checking…' : <><ListChecks /> Check my work</>}
                 </Button>
               ) : null}
-              <Button size="sm" variant={labGoalsLeft ? 'secondary' : 'primary'} disabled={!!busy} onClick={() => void askToSubmit()}>Submit</Button>
+              <Button size="sm" variant={labGoalsLeft ? 'secondary' : 'primary'} disabled={!!busy} onClick={() => setSubmitting(true)}>Submit</Button>
               {!deployed && labGoalsLeft ? <span className="text-2xs text-fg-muted">Deploy the lab to check your work.</span> : null}
             </div>
           ) : (
@@ -124,7 +116,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         </footer>
       ) : null}
 
-      <SubmitDialog view={view} open={submitting} onOpenChange={setSubmitting} checking={lastCheck || !!busy} />
+      {submitting ? <SubmitDialog view={view} deployed={deployed} accounts={accounts} onClose={() => setSubmitting(false)} /> : null}
       <Dialog
         open={restarting}
         onOpenChange={setRestarting}
@@ -161,29 +153,52 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   );
 }
 
-function SubmitDialog({ view, open, onOpenChange, checking }: { view: ExerciseView; open: boolean; onOpenChange: (open: boolean) => void; checking: boolean }) {
-  const left = view.goals.filter((g) => !g.met && !(g.kind === 'written' && g.answer)).length;
-  const unread = useAppStore((s) => !!s.authRequired) && view.goals.some((g) => g.kind === 'written' && g.answer && !g.met);
+/** Asks once, looks at the lab a last time, and comes back only if there is something to say. */
+function SubmitDialog({ view, deployed, accounts, onClose }: { view: ExerciseView; deployed: boolean; accounts: boolean; onClose: () => void }) {
+  const [pressed, setPressed] = useState(false);
+  const [sending, setSending] = useState(false);
+  const { unmet, lost, unseen, held } = atSubmit(view.goals);
+  const checking = sending || !!view.busy;
+  // No lab: known before pressing, so it is said before.
+  const blind = !deployed && held.length > 0;
+  const questions = unmet.filter((g) => g.kind !== 'check').length;
+  const unchecked = deployed ? 0 : unmet.length - questions;
+  const anyway = pressed || blind;
+  const submit = async () => {
+    setSending(true);
+    const done = await submitExercise(view.id, anyway);
+    setSending(false);
+    if (done) onClose();
+    else if (done === false) setPressed(true);
+  };
+  const lines = pressed
+    ? [
+        view.problem ? `${view.problem}.` : '',
+        ...lost.map((g) => `“${g.title}” was met, but isn’t true any more.`),
+        ...unseen.map((g) => `“${g.title}” couldn’t be checked again: ${g.problem}.`),
+        unmet.length ? `${unmet.length} goal${unmet.length === 1 ? ' isn’t' : 's aren’t'} met.` : '',
+      ]
+    : [
+        blind ? `Your lab isn’t deployed, so ${held.length === 1 ? 'a goal' : `${held.length} goals`} can’t be checked again.${accounts ? ' Your instructor will see that.' : ''}` : '',
+        unchecked ? `${unchecked} goal${unchecked === 1 ? ' isn’t' : 's aren’t'} met.` : '',
+        questions ? `${questions} question${questions === 1 ? ' isn’t' : 's aren’t'} answered.` : '',
+      ];
   return (
     <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Submit your work?"
+      open
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      title={pressed && !checking ? 'Submit anyway?' : 'Submit your work?'}
       size="sm"
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>Keep working</Button>
-          <Button variant="primary" disabled={checking} onClick={() => { onOpenChange(false); void submitExercise(view.id); }}>Submit</Button>
+          <Button variant="ghost" onClick={onClose}>Keep working</Button>
+          <Button variant="primary" loading={checking} onClick={() => void submit()}>{checking ? 'Checking…' : anyway ? 'Submit anyway' : 'Submit'}</Button>
         </>
       }
     >
       <div className="space-y-1.5 text-xs text-fg-muted" aria-live="polite">
-        {checking ? (
-          <p className="flex items-center gap-1.5"><Spinner className="size-3" /> Checking your work…</p>
-        ) : (
-          <p className="text-fg">{left ? `${left} goal${left === 1 ? ' isn’t' : 's aren’t'} met yet.` : 'Every goal is met or answered.'}</p>
-        )}
-        <p>This stops the clock and shows the explanation of every goal.{unread ? ' Your instructor reads your written answers.' : ''}</p>
+        {checking ? null : lines.filter(Boolean).map((line) => <p key={line} className="text-fg">{line}</p>)}
+        <p>This stops the clock and shows the explanations.</p>
       </div>
     </Dialog>
   );

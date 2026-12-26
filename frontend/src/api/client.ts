@@ -405,8 +405,10 @@ export function answerGoal(topologyId: string, id: string, goalId: string, answe
 export function openGoalHint(topologyId: string, id: string, goalId: string): Promise<ExerciseView> {
   return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/hint`, { method: 'POST' });
 }
-export function submitExercise(topologyId: string, id: string): Promise<ExerciseView> {
-  return request(`${exerciseAt(topologyId, id)}/submit`, { method: 'POST' });
+/** `busy` while the lab is looked at once more; not submitted if that finds a goal
+ *  unmet, no longer true or impossible to check, unless `anyway`. */
+export function submitExercise(topologyId: string, id: string, anyway: boolean): Promise<ExerciseView> {
+  return request(`${exerciseAt(topologyId, id)}/submit`, json({ anyway }));
 }
 export function createExercise(topologyId: string, exercise: ExerciseInput): Promise<ExerciseDetail> {
   return request(exercisesOf(topologyId), json(exercise));

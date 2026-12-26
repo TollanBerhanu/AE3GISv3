@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ExerciseInput, ExerciseView, StudentProgress } from '@/api/client';
-import { checkProblem, cleaned, clock, draftDirty, fromFile, goalProblem, newExercise, newGoal, pausesTutor, problemsOf, span, toFile, tryClock, unread, withChoice } from '../model';
+import type { ExerciseInput, ExerciseView, GoalView, StudentProgress } from '@/api/client';
+import { atSubmit, checkProblem, cleaned, clock, draftDirty, fromFile, goalProblem, newExercise, newGoal, optionsSet, pausesTutor, problemsOf, span, toFile, tryClock, unread, wayOf, withWay } from '../model';
 
 const NODES = new Map([['ws', {}], ['plc', {}]]);
 const T0 = Date.parse('2026-12-26T10:00:00Z');
@@ -51,20 +51,24 @@ describe('writing one', () => {
   });
 
   it('keeps the device when the check is asked another way', () => {
-    const reach = { type: 'reach', node: 'ws', to: 'plc', port: 502, blocked: false } as const;
-    expect(withChoice(reach, 'blocked')).toEqual({ ...reach, blocked: true });
-    expect(withChoice(reach, 'command')).toEqual({ type: 'command', node: 'ws', command: '', contains: '' });
+    const check = { type: 'reach', node: 'ws', to: 'plc', port: 502, blocked: false } as const;
+    const goal = { ...newGoal(), check };
+    expect(wayOf(goal)).toBe('reach');
+    expect(withWay(goal, 'blocked').check).toEqual({ ...check, blocked: true });
+    expect(withWay(goal, 'command').check).toEqual({ type: 'command', node: 'ws', command: '', contains: '' });
+    // A look at a question and back loses nothing.
+    expect(withWay(withWay(goal, 'answer'), 'reach')).toEqual(goal);
   });
 
   it('sends only what the kind of goal has, without the empty rows', () => {
     const ex: ExerciseInput = {
       ...newExercise(), title: ' E ',
-      goals: [{ ...newGoal(), title: ' G ', kind: 'answer', answers: ['502', ' ', ''], solution: [{ node: 'ws', command: ' ' }] }],
+      goals: [{ ...newGoal(), title: ' G ', kind: 'answer', hold: true, answers: ['502', ' ', ''], solution: [{ node: 'ws', command: ' ' }] }],
       setup: { steps: [{ node: '', command: '', keep: false }], traffic: [] },
     };
     const sent = cleaned(ex);
     expect(sent.title).toBe('E');
-    expect(sent.goals[0]).toMatchObject({ title: 'G', check: null, answers: ['502'], solution: [] });
+    expect(sent.goals[0]).toMatchObject({ title: 'G', check: null, hold: false, answers: ['502'], solution: [] });
     expect(sent.setup?.steps).toEqual([]);
     expect(problemsOf(ex, NODES)).toBeNull();
   });
@@ -75,6 +79,12 @@ describe('writing one', () => {
     expect(draftDirty({ id: null, version: 0, value: { ...value, title: 'x' }, opened: value })).toBe(true);
     // An empty row added and left is nothing.
     expect(draftDirty({ id: null, version: 0, value: { ...value, setup: { steps: [{ node: 'ws', command: '', keep: false }], traffic: [] } }, opened: value })).toBe(false);
+  });
+
+  it('names the options that are set, and nothing when none is', () => {
+    const ex = newExercise();
+    expect(optionsSet(ex)).toBe('');
+    expect(optionsSet({ ...ex, time_limit_min: 30, tutor_allowed: true })).toBe('30 min · tutor on');
   });
 
   it('comes back from its own file, and refuses others in words', () => {
@@ -90,4 +100,17 @@ it('counts the answers waiting in both tries', () => {
   expect(unread({ first: t(true), latest: t(true) } as unknown as StudentProgress)).toBe(2);
   expect(unread({ first: t(true), latest: null } as unknown as StudentProgress)).toBe(1);
   expect(unread({ first: null, latest: null } as unknown as StudentProgress)).toBe(0);
+});
+
+it('knows what Submit has to tell', () => {
+  const g = (over: Partial<GoalView>) => ({ kind: 'check', met: false, hold: false, lost: false, ...over }) as GoalView;
+  const said = atSubmit([
+    g({ id: 'lost', hold: true, lost: true }),
+    g({ id: 'unseen', hold: true, met: true, outcome: 'error' }),
+    g({ id: 'fine', met: true }),
+    g({ id: 'unmet' }),
+    g({ id: 'handed in', kind: 'written', answer: 'x' }),
+  ]);
+  const ids = (goals: GoalView[]) => goals.map((x) => x.id);
+  expect([ids(said.lost), ids(said.unseen), ids(said.unmet), ids(said.held)]).toEqual([['lost'], ['unseen'], ['unmet'], ['unseen']]);
 });

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import { Check, ChevronRight, Lightbulb, Minus, X } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Lightbulb, Minus, X } from 'lucide-react';
 import type { ExerciseProgress, ProgressGoal, ProgressTry, StudentProgress } from '@/api/client';
 import { clearExerciseProgress, errorMessage, getExerciseProgress, reviewGoal } from '@/api/client';
 import { cn } from '@/lib/cn';
@@ -177,6 +177,8 @@ function GoalMark({ goal, title }: { goal: ProgressGoal | undefined; title: stri
   if (!goal) return <span className="text-fg-subtle">·</span>;
   const [Icon, tone, label] = goal.met
     ? [Check, 'text-success', 'met'] as const
+    : goal.held === 'no'
+      ? [CircleAlert, 'text-warning', 'met earlier, not at Submit'] as const
     : goal.to_read
       ? [Minus, 'text-accent', 'answered, to read'] as const
       : goal.tries || goal.answer ? [X, 'text-fg-muted', 'tried, not met'] as const : [Minus, 'text-fg-subtle/50', 'not met'] as const;
@@ -199,11 +201,12 @@ function GoalDetail({ exerciseId, userId, t, goal, number, onChanged }: { exerci
     goal.took_s ? `took ${span(goal.took_s)}` : null,
     goal.tries > 1 || (goal.tries === 1 && !goal.met) ? `${goal.tries} ${goal.tries === 1 ? 'try' : 'tries'}` : null,
     goal.met && goal.met_by === 'instructor' && !written ? 'marked by you' : null,
+    goal.held === 'no' ? 'met earlier, not true at Submit' : goal.held === 'error' ? 'couldn’t be checked again at Submit' : null,
     goal.outcome === 'error' ? 'last check couldn’t run' : null,
   ].filter(Boolean);
 
   return (
-    <li className="rounded-md border border-border bg-surface px-2.5 py-2">
+    <li className="group/goal rounded-md border border-border bg-surface px-2.5 py-2">
       <div className="flex items-start gap-2">
         <span className="mt-0.5 shrink-0"><GoalMark goal={goal} title={goal.title} /></span>
         <div className="min-w-0 flex-1 space-y-1">
@@ -220,7 +223,7 @@ function GoalDetail({ exerciseId, userId, t, goal, number, onChanged }: { exerci
           ) : goal.comment ? <p className="text-2xs text-fg-muted">Your comment: {goal.comment}</p> : null}
         </div>
         {written && !goal.answer ? <span className="text-2xs text-fg-subtle">No answer</span> : null}
-        {!written && !goal.met ? <Button size="xs" variant="ghost" disabled={saving} title="They got there and the check missed it" onClick={() => void review({ met: true })}>Mark met</Button> : null}
+        {!written && !goal.met ? <Button size="xs" variant="ghost" className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover/goal:opacity-100" disabled={saving} title="They got there and the check missed it" onClick={() => void review({ met: true })}>Mark met</Button> : null}
         {!written && goal.met && goal.met_by === 'instructor' ? <Button size="xs" variant="ghost" disabled={saving} onClick={() => void review({ met: false })}>Undo</Button> : null}
       </div>
       {written && goal.answer ? (
