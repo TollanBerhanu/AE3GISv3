@@ -42,6 +42,7 @@ class FakeDocker:
         self.conf: dict = {}
         self.archives: dict[str, bytes] = {}
         self.lands = True
+        self.unchanged = False  # the image already holds the same files
         self.fail_copy = False
         self.labels = labels or {}
         self.empty = empty
@@ -91,6 +92,8 @@ class FakeDocker:
         return {"Id": "helper"}
 
     def get_archive(self, cid, path):
+        if cid == "helper":  # without the entry that replaced the directory
+            return iter([self.archives[path.rsplit("/", 1)[0]][512:] if self.lands else b"old"]), {}
         assert cid == "node"
         if self.fail_copy:
             raise RuntimeError("disk full")
@@ -102,7 +105,8 @@ class FakeDocker:
         self.archives[path] = b"".join(data)
 
     def diff(self, _):
-        return [{"Path": v, "Kind": 0} for v in self.tmpfs] if self.lands else None
+        shown = self.lands and not self.unchanged
+        return [{"Path": v, "Kind": 0} for v in self.tmpfs] if shown else None
 
     def remove_container(self, cid, *, v, force):
         assert v, "its volumes would stay behind"
@@ -176,6 +180,14 @@ def test_a_volume_emptied_since_it_was_resumed_is_saved_empty(save):
     )
     save(docker)
     assert docker.tmpfs == {"/shared": ""} and "copy to /" in docker.log
+
+
+def test_files_unchanged_since_the_node_was_resumed_are_saved_again(save):
+    # Docker reports no difference then, which must not read as files lost.
+    docker = FakeDocker([DATA], labels={VOLUMES_LABEL: json.dumps([DATA])})
+    docker.unchanged = True
+    assert save(docker) == {"n": f"{REPO}:db-t1"}
+    assert "commit db-t1" in docker.log
 
 
 def test_a_stopped_node_is_saved_without_pausing(save):

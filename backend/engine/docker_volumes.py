@@ -28,6 +28,7 @@ Details that matter:
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import posixpath
 import tarfile
 from collections.abc import Iterator
@@ -48,10 +49,24 @@ def _replacing(name: str, archive: Iterator[bytes]) -> Iterator[bytes]:
     return chain([tarfile.TarInfo(name).tobuf()], archive)
 
 
-def _landed(client: Any, helper: str, path: str) -> bool:
+def _hashed(archive: Iterator[bytes], digest: Any) -> Iterator[bytes]:
+    for chunk in archive:
+        digest.update(chunk)
+        yield chunk
+
+
+def _landed(client: Any, helper: str, path: str, sent: bytes) -> bool:
     # By last component: the path itself may lead through a symlink (/var/run).
     name = "/" + posixpath.basename(path)
-    return any(c["Path"].endswith(name) for c in client.api.diff(helper) or [])
+    if any(c["Path"].endswith(name) for c in client.api.diff(helper) or []):
+        return True
+    # Files that did not change since the node was resumed are no difference to the
+    # image it came from. Then read them back: they must be what was sent.
+    archive, _stat = client.api.get_archive(helper, path)
+    there = hashlib.sha256()
+    for chunk in archive:
+        there.update(chunk)
+    return there.digest() == sent
 
 
 def remove_image(client: Any, ref: str) -> None:
@@ -85,6 +100,7 @@ def commit_with_volumes(
     # Tagged in the same repository, so a save cut short leaves nothing unswept.
     base = f"{repository}:{tag}.tmp"
     helper = None
+    sent = {path: hashlib.sha256() for path in volumes}
     try:
         running = container.status == "running"
         if running:
@@ -99,11 +115,11 @@ def commit_with_volumes(
             for path in volumes:
                 archive, _stat = api.get_archive(container.id, path)
                 parent, name = posixpath.split(path)
-                api.put_archive(helper, parent, _replacing(name, archive))
+                api.put_archive(helper, parent, _replacing(name, _hashed(archive, sent[path])))
         finally:
             if running:
                 container.unpause()
-        if lost := [p for p in volumes if not _landed(client, helper, p)]:
+        if lost := [p for p in volumes if not _landed(client, helper, p, sent[p].digest())]:
             raise RuntimeError(f"Docker did not keep the files of {', '.join(lost)}")
         api.commit(helper, repository=repository, tag=tag, conf=conf)
     finally:
