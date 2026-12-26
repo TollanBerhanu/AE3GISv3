@@ -279,13 +279,21 @@ def _goal(ex: Exercise, goal_id: str, kinds: tuple[str, ...] | None = None) -> J
 
 
 def record_checks(
-    db: Session, exercise_id: str, try_id: str, goals: list[Json], found: dict[str, Json]
+    db: Session,
+    try_id: str,
+    goals: list[Json],
+    found: dict[str, Json],
+    *,
+    at: datetime | None = None,
+    count: bool = True,
 ) -> None:
     """What a check of ``goals`` (as they were when it started) found: goal id ->
     ``{"status": "met" | "unmet" | "error", "reason": …}``. Dropped for a try
     submitted meanwhile. The result carries the key of the goal it checked, so it
-    doesn't count for one that was edited meanwhile."""
-    now = utcnow().isoformat()
+    doesn't count for one that was edited meanwhile. For a goal that was met it says
+    whether it still holds. ``at``: when the student asked, if that is what counts
+    (Submit); ``count``: whether an unmet goal is one more try."""
+    now = (at or utcnow()).isoformat()
 
     def change(t: ExerciseTry, progress: Json) -> None:
         if t.submitted_at is not None:
@@ -296,6 +304,12 @@ def record_checks(
                 continue
             p = domain.current(goal, progress.get(goal["id"]))
             if p.get("met_at"):
+                if res["status"] != "error":
+                    p.update(held="yes" if res["status"] == "met" else "no", held_at=now)
+                    p.pop("held_reason", None)
+                elif p.get("held") != "no":  # not seeing it doesn't bring it back
+                    p.update(held="error", held_reason=res.get("reason") or "failed", held_at=now)
+                progress[goal["id"]] = p
                 continue
             p.update(key=domain.goal_key(goal), checked_at=now)
             p.pop("outcome", None)
@@ -303,7 +317,7 @@ def record_checks(
             if res["status"] == "met":
                 p.update(met_at=now, met_by="check", tries=p.get("tries", 0) + 1)
             elif res["status"] == "unmet":
-                p.update(outcome="unmet", tries=p.get("tries", 0) + 1)
+                p.update(outcome="unmet", tries=p.get("tries", 0) + int(count))
             else:  # it could not run: not a try, and never a failed goal
                 p.update(outcome="error", reason=res.get("reason") or "failed")
             progress[goal["id"]] = p
@@ -347,13 +361,14 @@ def open_hint(db: Session, ex: Exercise, t: ExerciseTry, goal_id: str) -> None:
     _edit(db, t.id, change)
 
 
-def submit(db: Session, ex: Exercise, t: ExerciseTry) -> None:
-    """Stop the clock and keep the goals as they are now. A second click is the same."""
+def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = None) -> None:
+    """Stop the clock (``at``: when the student pressed Submit) and keep the goals as
+    they are now. A second click is the same."""
 
     def change(row: ExerciseTry, progress: Json) -> None:
         if row.submitted_at is not None:
             return
-        row.submitted_at = utcnow()
+        row.submitted_at = at or utcnow()
         row.goals = domain.snapshot(ex.goals or [])
         row.time_limit_min = ex.time_limit_min
 
@@ -394,6 +409,10 @@ def review(
             p.pop("outcome", None)
             p.pop("reason", None)
             p.update(met_at=now, met_by="instructor")
+        elif met is True and domain.lost(goal, p):
+            p["met_by"] = "instructor"
+        elif met is False and p.get("held") == "no" and p.get("met_by") == "instructor":
+            p["met_by"] = "check"  # as it was: met earlier, not at Submit
         elif met is False:
             p.pop("met_at", None)
             p.pop("met_by", None)
@@ -430,7 +449,12 @@ def student_view(
     for g in _goals_of(ex, t):
         now = now_by_id.get(g["id"], {})
         p = domain.current(g, (t.progress or {}).get(g["id"])) if t else {}
-        met = bool(p.get("met_at"))
+        met = domain.met(g, p)
+        # A goal that isn't true any more was met all the same: what it taught stays.
+        earned = met or submitted or bool(p.get("met_at"))
+        unseen = met and p.get("held") == "error"
+        code = p.get("held_reason") if unseen else p.get("reason")
+        failed = unseen or p.get("outcome") == "error"
         hint = (now.get("hint") or "").strip()
         goals.append(
             {
@@ -439,14 +463,14 @@ def student_view(
                 "kind": g["kind"],
                 "has_hint": bool(hint),
                 "hint": hint if hint and (p.get("hint_at") or submitted) else None,
-                "explanation": ((now.get("explanation") or "").strip() or None)
-                if met or submitted
-                else None,
+                "explanation": ((now.get("explanation") or "").strip() or None) if earned else None,
+                "hold": bool(g.get("hold")),
+                "lost": domain.lost(g, p),
                 "met": met,
                 "met_at": p.get("met_at"),
-                "outcome": p.get("outcome"),
-                "problem": domain.REASONS.get(p.get("reason", ""), domain.REASONS["failed"])
-                if p.get("outcome") == "error"
+                "outcome": "error" if unseen else p.get("outcome"),
+                "problem": domain.REASONS.get(code or "", domain.REASONS["failed"])
+                if failed
                 else None,
                 "answer": p.get("answer"),
                 "comment": p.get("comment") or None,
@@ -575,7 +599,8 @@ def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
                 "id": g["id"],
                 "title": g["title"],
                 "kind": g["kind"],
-                "met": bool(p.get("met_at")),
+                "met": domain.met(g, p),
+                "held": p.get("held") if g.get("hold") else None,
                 "met_at": p.get("met_at"),
                 "met_by": p.get("met_by"),
                 "outcome": p.get("outcome"),

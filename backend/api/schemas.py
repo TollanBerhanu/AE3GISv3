@@ -1997,6 +1997,9 @@ class ExerciseGoal(BaseModel):
     check: Annotated[ReachCheck | CommandCheck, Field(discriminator="type")] | None = None
     # An ``answer`` goal's: any of them, ignoring case and extra spaces.
     answers: list[AcceptedAnswer] = Field(default_factory=list, max_length=20)
+    # A ``check`` goal's: checked again when the student submits, for something
+    # they mustn't break on the way. Without it a goal stays met once met.
+    hold: bool = False
     hint: str = Field(default="", max_length=4000)
     # Shown once the goal is met, or the exercise submitted.
     explanation: str = Field(default="", max_length=8000)
@@ -2010,6 +2013,7 @@ class ExerciseGoal(BaseModel):
                 raise ValueError("say what to check")
         else:
             self.check = None
+            self.hold = False
         if self.kind != "answer":
             self.answers = []
         elif not self.answers:
@@ -2058,9 +2062,13 @@ class GoalView(BaseModel):
     has_hint: bool
     hint: str | None = None
     explanation: str | None = None
+    # Checked again at Submit; ``lost``: it was met, and isn't true any more.
+    hold: bool = False
+    lost: bool = False
     met: bool
     met_at: datetime | None = None
-    # The last check: "unmet", or "error" when it could not run (``problem`` says why).
+    # The last check: "unmet", or "error" when it could not run (``problem`` says why;
+    # on a met goal: it couldn't be checked again at Submit).
     outcome: Literal["unmet", "error"] | None = None
     problem: str | None = None
     answer: str | None = None
@@ -2075,7 +2083,7 @@ class TryView(BaseModel):
 
 
 class ExerciseBusy(BaseModel):
-    what: Literal["setup", "check"]
+    what: Literal["setup", "check", "submit"]
 
 
 class ExerciseView(BaseModel):
@@ -2101,6 +2109,11 @@ class ExerciseView(BaseModel):
 
 class ExerciseAnswerIn(BaseModel):
     answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+
+
+class ExerciseSubmitIn(BaseModel):
+    # Submit even if a goal isn't met, no longer holds or couldn't be checked.
+    anyway: bool = False
 
 
 class TryGoalIn(BaseModel):
@@ -2137,6 +2150,8 @@ class ProgressGoal(BaseModel):
     met: bool
     met_at: datetime | None = None
     met_by: Literal["check", "answer", "instructor"] | None = None
+    # A goal checked again at Submit: did it still hold? "error": nobody could tell.
+    held: Literal["yes", "no", "error"] | None = None
     outcome: Literal["unmet", "error"] | None = None
     problem: str | None = None
     tries: int = 0

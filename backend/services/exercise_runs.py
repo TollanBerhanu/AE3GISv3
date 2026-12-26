@@ -518,10 +518,77 @@ class ExerciseRuns:
             results = {gid: {"status": r.status, "reason": r.reason} for gid, r in found.items()}
             with self.runner.session_factory() as db:
                 if db.get(ExerciseTry, try_id) is not None:
-                    exercises.record_checks(db, exercise_id, try_id, goals, results)
+                    exercises.record_checks(db, try_id, goals, results)
         except Exception:
             log.exception("Exercise check failed unexpectedly")
             self._problems[key] = "The check stopped before it finished. Try again"
+        finally:
+            self._busy.pop(key, None)
+
+    def submit(self, db: Session, topo: Topology, ex: Exercise, *, anyway: bool) -> None:
+        """End the try, after one last look at the lab: goals that aren't met yet, and
+        met ones that have to hold. If that leaves something to tell the student the
+        try goes on, unless they said ``anyway``. The look is always taken, so no
+        call gets around it; the clock stops at the press, not when it is over."""
+        who = exercises.tryer(topo)
+        key = (ex.id, who)
+        t = exercises.latest_try(db, ex, who)
+        if t is None:
+            exercises.running_try(db, ex, who)  # raises not_started
+        if key in self._busy:
+            # Its results would be lost.
+            raise Conflict(
+                "Your work is still being checked; submit in a moment", code="exercise_busy"
+            )
+        if t.submitted_at is not None:
+            return
+        pressed = utcnow()
+        progress = t.progress or {}
+        goals = domain.at_submit(ex.goals or [], progress)
+        if topo.status != "deployed":
+            # Nothing to look at: what isn't met stays so, what has to hold is unknown.
+            goals = [g for g in goals if domain.met(g, progress.get(g["id"]))]
+            unseen = {g["id"]: {"status": "error", "reason": "no_lab"} for g in goals}
+            exercises.record_checks(db, t.id, goals, unseen, at=pressed)
+            if anyway or not goals:
+                exercises.submit(db, ex, t, at=pressed)
+            return
+        if not goals:
+            exercises.submit(db, ex, t, at=pressed)
+            return
+        self.require_lab(db, topo)
+        self._busy[key] = {"what": "submit"}
+        self._spawn(
+            self._submit(topo.id, ex.id, t.id, key, goals, pressed, anyway),
+            f"exercise-submit:{ex.id}",
+        )
+
+    async def _submit(
+        self,
+        topology_id: str,
+        exercise_id: str,
+        try_id: str,
+        key: Key,
+        goals: list[Json],
+        pressed: datetime,
+        anyway: bool,
+    ) -> None:
+        self._problems.pop(key, None)
+        try:
+            found = await self.evaluate(topology_id, goals)
+            results = {gid: {"status": r.status, "reason": r.reason} for gid, r in found.items()}
+            with self.runner.session_factory() as db:
+                ex, t = db.get(Exercise, exercise_id), db.get(ExerciseTry, try_id)
+                if ex is None or t is None:
+                    return
+                # The press that asks "submit anyway?" already counted as a try.
+                exercises.record_checks(db, try_id, goals, results, at=pressed, count=not anyway)
+                db.refresh(t)
+                if anyway or all(domain.settled(g, t.progress.get(g["id"])) for g in goals):
+                    exercises.submit(db, ex, t, at=pressed)
+        except Exception:
+            log.exception("Submitting an exercise failed unexpectedly")
+            self._problems[key] = "It wasn't submitted: the check stopped. Try again"
         finally:
             self._busy.pop(key, None)
 
@@ -569,6 +636,7 @@ class ExerciseRuns:
                 rows[goal["id"]].update(
                     await self._test_goal(topology_id, goal, before.get(goal["id"]))
                 )
+            await self._test_holds(topology_id, body["goals"], rows)
         except asyncio.CancelledError:
             state["problem"] = "The server stopped during the test"
             raise
@@ -588,6 +656,29 @@ class ExerciseRuns:
                         await marked.kill_marked(
                             self.runner.engine, lab.state, nodes, marker=MARKER
                         )
+
+    async def _test_holds(self, topology_id: str, goals: list[Json], rows: dict[str, Json]) -> None:
+        """What Submit will ask: with every solution in place, do the goals that have
+        to hold still do?"""
+        held = [g for g in goals if g.get("hold") and rows[g["id"]]["status"] == "ok"]
+        if not held:
+            return
+        found = await self.evaluate(topology_id, held)
+        for goal in held:
+            res, row = found[goal["id"]], rows[goal["id"]]
+            if res.status == "unmet":
+                why = f": {res.detail}" if res.detail else ""
+                row.update(
+                    status="failed",
+                    message="Met, but not any more once every solution ran. "
+                    f"A student would lose it at Submit{why}",
+                    output=res.output or row["output"],
+                )
+            elif res.status == "error":
+                row.update(
+                    status="error",
+                    message=f"Met, but it couldn't be checked again at the end: {res.detail}",
+                )
 
     async def _test_goal(self, topology_id: str, goal: Json, before: Result | None) -> Json:
         limit = self.runner.settings.exercise_step_max_seconds
@@ -627,10 +718,13 @@ class ExerciseRuns:
                 "message": f"Not met {why}" + (f": {after.detail}" if after.detail else ""),
                 "output": output,
             }
-        if before is not None and before.status == "met":
+        if before is not None and before.status == "met" and not goal.get("hold"):
             return {
                 "status": "already",
-                "message": "Met before the solution ran: students get it without doing anything",
+                "message": "Met before the solution ran: students get it without doing anything. "
+                "If it's something they mustn't break, turn on “Check again at Submit”",
                 "output": output,
             }
-        return {"status": "ok", "message": "Met by the solution", "output": output}
+        already = before is not None and before.status == "met"
+        said = "Met from the start, and has to stay so" if already else "Met by the solution"
+        return {"status": "ok", "message": said, "output": output}

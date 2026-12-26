@@ -3995,7 +3995,8 @@
           "what": {
             "enum": [
               "setup",
-              "check"
+              "check",
+              "submit"
             ],
             "title": "What",
             "type": "string"
@@ -4135,6 +4136,11 @@
             "maxLength": 4000,
             "title": "Hint",
             "type": "string"
+          },
+          "hold": {
+            "default": false,
+            "title": "Hold",
+            "type": "boolean"
           },
           "id": {
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
@@ -4291,6 +4297,17 @@
           }
         },
         "title": "ExerciseSetup",
+        "type": "object"
+      },
+      "ExerciseSubmitIn": {
+        "properties": {
+          "anyway": {
+            "default": false,
+            "title": "Anyway",
+            "type": "boolean"
+          }
+        },
+        "title": "ExerciseSubmitIn",
         "type": "object"
       },
       "ExerciseTestGoal": {
@@ -5133,6 +5150,11 @@
             ],
             "title": "Hint"
           },
+          "hold": {
+            "default": false,
+            "title": "Hold",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -5145,6 +5167,11 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "lost": {
+            "default": false,
+            "title": "Lost",
+            "type": "boolean"
           },
           "met": {
             "title": "Met",
@@ -7320,6 +7347,22 @@
               }
             ],
             "title": "Comment"
+          },
+          "held": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "no",
+                  "error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held"
           },
           "hint_at": {
             "anyOf": [
@@ -16083,7 +16126,7 @@
     },
     "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/submit": {
       "post": {
-        "description": "Stop the clock. The view then has every goal's hint and explanation.",
+        "description": "Stop the clock. The view then has every goal's hint and explanation.\n\nThe lab is looked at once more first (``busy`` until done): goals not met yet,\nand met ones with ``hold``. If one isn't met, no longer holds (``lost``) or\ncouldn't be looked at again, nothing is submitted and the clock goes on, until\nit is sent with ``anyway``. A try with nothing to look at ends at once.",
         "operationId": "submit_exercise_api_v1_topologies__topology_id__exercises__exercise_id__submit_post",
         "parameters": [
           {
@@ -16121,6 +16164,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ExerciseSubmitIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

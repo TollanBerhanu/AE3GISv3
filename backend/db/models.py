@@ -297,7 +297,7 @@ class Exercise(Base):
     )
     title = Column(String, nullable=False)
     instructions = Column(Text, nullable=False, default="")
-    # [{id, title, kind, check, answers, hint, explanation, solution}] (api.schemas.ExerciseGoal)
+    # [{id, title, kind, check, hold, answers, hint, explanation, solution}] (api.schemas.ExerciseGoal)
     goals = Column(JSON, nullable=False)
     # {steps: [{node, command, keep}], traffic: [...]}: run when a student starts.
     setup = Column(JSON, nullable=True)

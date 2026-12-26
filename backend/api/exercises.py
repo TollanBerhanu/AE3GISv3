@@ -15,13 +15,14 @@ from sqlalchemy.orm import Session
 
 from api.access import can_own, owned_topology
 from api.deps import get_db, get_runner, get_settings
-from api.errors import Conflict, NotFound
+from api.errors import NotFound
 from api.schemas import (
     CheckResultOut,
     ExerciseAnswerIn,
     ExerciseDetail,
     ExerciseIn,
     ExerciseProgressOut,
+    ExerciseSubmitIn,
     ExerciseTestOut,
     ExerciseUpdate,
     ExerciseView,
@@ -142,20 +143,20 @@ def open_hint(
 
 
 @router.post(HERE + "/{exercise_id}/submit", response_model=ExerciseView)
-def submit_exercise(
+async def submit_exercise(
+    body: ExerciseSubmitIn | None = None,
     db: Session = Depends(get_db),
     runner: JobRunner = Depends(get_runner),
     topo: Topology = Depends(owned_topology),
     ex: Exercise = Depends(working_on),
 ):
-    """Stop the clock. The view then has every goal's hint and explanation."""
-    t = exercises.latest_try(db, ex, exercises.tryer(topo))
-    if t is None:
-        exercises.running_try(db, ex, exercises.tryer(topo))  # raises not_started
-    if runner.exercises.busy(ex.id, exercises.tryer(topo)):
-        # Its results would be lost.
-        raise Conflict("Your work is still being checked; submit in a moment", code="exercise_busy")
-    exercises.submit(db, ex, t)
+    """Stop the clock. The view then has every goal's hint and explanation.
+
+    The lab is looked at once more first (``busy`` until done): goals not met yet,
+    and met ones with ``hold``. If one isn't met, no longer holds (``lost``) or
+    couldn't be looked at again, nothing is submitted and the clock goes on, until
+    it is sent with ``anyway``. A try with nothing to look at ends at once."""
+    runner.exercises.submit(db, topo, ex, anyway=bool(body and body.anyway))
     return _view(db, runner, topo, ex)
 
 

@@ -154,11 +154,15 @@ class Student:
         assert r.status_code == status, r.text
         return r.json()
 
-    def do(self, path: str) -> dict:
+    def do(self, path: str, body: dict | None = None) -> dict:
         """Post and wait for what it started."""
-        self.post(path)
+        self.post(path, body)
         self.school.room.wait()
         return self.view()
+
+    def submit(self) -> dict:
+        """Whatever the last look at the lab finds."""
+        return self.do("/submit", {"anyway": True})
 
     def goals(self) -> dict[str, dict]:
         return {g["id"]: g for g in self.view()["goals"]}
@@ -234,7 +238,7 @@ def test_a_student_works_through_an_exercise(school, fake_engine):
     assert ana.goals()["g4"]["answer"] == "Anyone can read it"
     assert school.progress()["ana"]["first"]["goals"][3]["to_read"]
 
-    done = ana.post("/submit")
+    done = ana.submit()
     assert done["current_try"]["submitted_at"]
     assert ana.post("/submit")["current_try"] == done["current_try"]  # a second click
     # Now every explanation and hint shows, met or not.
@@ -262,12 +266,12 @@ def test_starting_over_keeps_the_first_try_and_the_latest(school):
     ana.do("/start")
     assert ana.do("/start")["current_try"]["number"] == 1  # a second click
     ana.do("/check")
-    ana.post("/submit")
+    ana.submit()
     for number in (2, 3):
         assert ana.do("/start")["current_try"]["number"] == number
         assert not any(g["met"] for g in ana.view()["goals"])
         if number == 2:
-            ana.post("/submit")
+            ana.submit()
     row = school.progress()["ana"]
     assert (row["first"]["number"], row["first"]["met"]) == (1, 1)
     assert (row["latest"]["number"], row["latest"]["submitted_at"]) == (3, None)
@@ -283,7 +287,7 @@ def test_a_time_limit_marks_and_never_locks(school, classroom_app):
     assert 118 <= ana.view()["current_try"]["over_by_s"] <= 125
     ana.do("/check")
     assert ana.goals()["g1"]["met"]
-    ana.post("/submit")
+    ana.submit()
     # The limit is the one it was submitted under.
     school.edit(lambda e: e.update(time_limit_min=60))
     assert ana.view()["current_try"]["over_by_s"] >= 118
@@ -392,6 +396,133 @@ def test_a_class_checks_together(quick, fake_engine):
         s.post("/check")
     quick.room.wait()
     assert all(s.goals()["g"]["met"] for s in class_)
+
+
+# ── goals that have to hold until Submit ────────────────────────────────
+
+
+@pytest.fixture
+def held(classroom, fake_engine) -> Student:
+    """A student who met both goals; the first has to hold until Submit."""
+    ex = plain()
+    ex["goals"][0]["hold"] = True
+    ex["goals"].append(
+        {**ex["goals"][0], "id": "once", "title": "Do it once", "hold": False}
+        | {"check": {"type": "command", "node": "hB", "command": "once"}}
+    )
+    school = School(classroom, fake_engine, ex)
+    ana = school.opened_by("ana")
+    ana.do("/start")
+    assert all(g["met"] for g in ana.do("/check")["goals"])
+    return ana
+
+
+def _result(ana: Student) -> tuple[int, str | None]:
+    row = ana.school.progress()["ana"]["first"]
+    return row["met"], row["goals"][0]["held"]
+
+
+def test_a_goal_that_holds_is_submitted_at_once(held, fake_engine):
+    fake_engine.calls.clear()
+    view = held.do("/submit")
+    assert view["current_try"]["submitted_at"]
+    assert [(g["hold"], g["met"], g["lost"]) for g in view["goals"]] == [
+        (True, True, False),
+        (False, True, False),
+    ]
+    assert ("exec", "do-it") in fake_engine.calls and ("exec", "once") not in fake_engine.calls
+    assert _result(held) == (2, "yes")
+
+
+def test_a_goal_broken_later_sends_the_student_back(held, fake_engine):
+    fake_engine.exec_results["do-it"] = (1, "")
+    fake_engine.exec_results["once"] = (1, "")  # stays met: it doesn't have to hold
+    view = held.do("/submit")
+    assert view["current_try"]["submitted_at"] is None  # the clock goes on
+    assert [(g["met"], g["lost"]) for g in view["goals"]] == [(False, True), (True, False)]
+    # Fixed, it is met again by an ordinary check, with the time it was first met.
+    first = view["goals"][0]["met_at"]
+    fake_engine.exec_results["do-it"] = (0, "")
+    goal = held.do("/check")["goals"][0]
+    assert (goal["met"], goal["lost"], goal["met_at"]) == (True, False, first)
+    assert held.do("/submit")["current_try"]["submitted_at"]
+
+
+def test_submitting_anyway_tells_the_instructor(held, fake_engine):
+    fake_engine.exec_results["do-it"] = (1, "")
+    # Straight to "anyway": the look is taken all the same.
+    view = held.submit()
+    assert view["current_try"]["submitted_at"] and view["goals"][0]["lost"]
+    assert _result(held) == (1, "no")
+    # The instructor may still count it, and take that back.
+    where = f"/api/v1/exercises/{held.school.ex}/progress/{held.school.room.ids['ana']}/goals/g"
+    for met, result in ((True, (2, "no")), (False, (1, "no"))):
+        body = {"number": 1, "met": met}
+        assert held.client.put(where, json=body, headers=held.school.tess).status_code == 204
+        assert _result(held) == result
+
+
+def test_a_goal_that_cannot_be_looked_at_again_is_not_lost(held, fake_engine):
+    held.lab("destroy")
+    view = held.do("/submit")
+    assert view["current_try"]["submitted_at"] is None
+    goal = view["goals"][0]
+    assert (goal["met"], goal["lost"], goal["outcome"]) == (True, False, "error")
+    assert goal["problem"] == "your lab isn't deployed"
+    held.deploy()
+    fake_engine.exec_results["do-it"] = (127, "")
+    assert held.submit()["current_try"]["submitted_at"]
+    assert _result(held) == (2, "error")
+
+
+def test_the_clock_stops_when_submit_is_pressed(held, fake_engine):
+    pressed = datetime.now(UTC)
+    held.school.room.app.state.settings.exercise_check_max_seconds = 0.4
+    fake_engine.exec_results["do-it"] = (None, "")
+    ended = datetime.fromisoformat(held.submit()["current_try"]["submitted_at"])
+    assert ended - pressed < timedelta(seconds=0.25)
+
+
+def test_the_switch_can_go_while_students_work(held, fake_engine):
+    fake_engine.exec_results["do-it"] = (1, "")
+    assert held.do("/submit")["goals"][0]["lost"]
+    held.school.edit(lambda e: e["goals"][0].update(hold=False))
+    goal = held.view()["goals"][0]
+    assert (goal["met"], goal["lost"]) == (True, False)
+
+
+def test_testing_catches_a_solution_that_breaks_an_earlier_goal(classroom, fake_engine):
+    ex = plain()
+    ex["goals"][0]["hold"] = True
+    ex["goals"].append(
+        {
+            "id": "breaks",
+            "title": "Break it",
+            "kind": "written",
+            "solution": [{"node": "hA", "command": "break"}],
+        }
+    )
+    school = School(classroom, fake_engine, ex)
+    base = _deployed(school)
+
+    def test() -> list[tuple[str, str]]:
+        r = school.client.post(f"{base}/exercise-test", json=ex, headers=school.tess)
+        assert r.status_code == 202, r.text
+        school.room.wait()
+        out = school.client.get(f"{base}/exercise-test", headers=school.tess).json()
+        return [(g["status"], g["message"]) for g in out["goals"]]
+
+    assert test()[0] == ("ok", "Met from the start, and has to stay so")
+    run = fake_engine.exec_stream
+
+    async def breaking(state, node, argv, **kw):
+        if "break" in argv[-1]:
+            fake_engine.exec_results["do-it"] = (1, "")
+        return await run(state, node, argv, **kw)
+
+    fake_engine.exec_stream = breaking
+    status, message = test()[0]
+    assert status == "failed" and "not any more" in message
 
 
 def test_without_a_lab_only_questions_can_start(classroom, fake_engine):
@@ -584,7 +715,7 @@ def test_the_instructor_reads_marks_and_comments(school):
     ana = school.opened_by("ana")
     ana.do("/start")
     ana.post("/goals/g4/answer", {"answer": "Clear text"})
-    ana.post("/submit")
+    ana.submit()
     url = f"/api/v1/exercises/{school.ex}/progress/{school.room.ids['ana']}"
 
     def review(goal: str, **body) -> int:
@@ -625,7 +756,7 @@ def test_only_goals_that_changed_are_checked_again(school):
     assert goals[0]["title"] == "Reworded"
 
     # What was submitted stays about the goals it was submitted for.
-    ana.post("/submit")
+    ana.submit()
     school.edit(lambda e: e.update(goals=e["goals"][1:2]))
     assert [g["title"] for g in ana.view()["goals"]][0] == "Reworded"
     row = school.progress()["ana"]["first"]
@@ -820,7 +951,7 @@ def test_the_tutor_waits_until_the_exercise_is_submitted(tmp_path, fake_engine):
             "/api/v1/agent/explain", json={"command": "id", **here}, headers=school.tess
         ).is_success
 
-        ana.post("/submit")
+        ana.submit()
         assert ask(here)[0] == 202 and explain() == 200
         school.edit(lambda e: e.update(tutor_allowed=True))
         ana.do("/start")

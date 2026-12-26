@@ -13,7 +13,13 @@ A try keeps one small dict per goal id (its *progress*)::
      "met_at": iso, "met_by": "check" | "answer" | "instructor",
      "tries": int, "outcome": "unmet" | "error", "reason": code, "checked_at": iso,
      "hint_at": iso, "answer": str, "answered_at": iso,
-     "comment": str, "reviewed_at": iso}
+     "comment": str, "reviewed_at": iso,
+     "held": "yes" | "no" | "error", "held_reason": code, "held_at": iso}
+
+A goal stays met once it is met. One with ``hold`` is checked again at Submit
+(``held``): "no" means it was met earlier but isn't true any more, so it no
+longer counts (``lost``); "error", that it could not be looked at again, so it
+still does.
 
 ``key`` covers what decides the goal (its kind, check and accepted answers), so
 rewording a goal keeps what was met, and changing how it is checked asks for a
@@ -41,6 +47,9 @@ REASONS: dict[str, str] = {
     "tools": "the network tools could not be started",
     "failed": "the check itself failed",
 }
+
+# When a goal is to be checked again at Submit and there is no lab to look at.
+REASONS["no_lab"] = "your lab isn't deployed"
 
 # Exit codes of a command that never really ran (not executable, not found), and
 # of one that was killed from outside.
@@ -124,26 +133,66 @@ def reached(output: str) -> bool | None:
 
 # ── reading a try ──────────────────────────────────────────────────────
 
+HELD = ("held", "held_reason", "held_at")
+STALE = ("met_at", "met_by", "outcome", "reason", "checked_at", *HELD)
+
 
 def current(goal: Json, progress: Json | None) -> Json:
     """A goal's progress as it counts for the goal as it is now: results
     recorded for an older check or other accepted answers no longer do."""
     p = dict(progress or {})
     if p.get("key") != (goal.get("key") or goal_key(goal)):
-        for stale in ("met_at", "met_by", "outcome", "reason", "checked_at"):
+        for stale in STALE:
             p.pop(stale, None)
     return p
 
 
+def lost(goal: Json, progress: Json | None) -> bool:
+    """Met earlier, but not true any more when it was checked again. What the
+    instructor marked met stays met."""
+    p = current(goal, progress)
+    return bool(
+        goal.get("hold")
+        and p.get("met_at")
+        and p.get("held") == "no"
+        and p.get("met_by") != "instructor"
+    )
+
+
 def met(goal: Json, progress: Json | None) -> bool:
-    return bool(current(goal, progress).get("met_at"))
+    return bool(current(goal, progress).get("met_at")) and not lost(goal, progress)
+
+
+def at_submit(goals: list[Json], progress: Json) -> list[Json]:
+    """The goals Submit looks at in the lab first: those not met, and the met ones
+    that have to hold."""
+    out = []
+    for g in goals:
+        if g.get("kind") != "check":
+            continue
+        p = progress.get(g["id"])
+        if not met(g, p) or (g.get("hold") and current(g, p).get("met_by") != "instructor"):
+            out.append(g)
+    return out
+
+
+def settled(goal: Json, progress: Json | None) -> bool:
+    """Whether Submit's look leaves nothing to tell the student about the goal."""
+    return met(goal, progress) and current(goal, progress).get("held") != "error"
 
 
 def snapshot(goals: list[Json]) -> list[Json]:
     """What a submitted try keeps of its goals, so a later edit doesn't change
     what it was about. Nothing secret: titles and kinds."""
     return [
-        {"id": g["id"], "title": g["title"], "kind": g["kind"], "key": goal_key(g)} for g in goals
+        {
+            "id": g["id"],
+            "title": g["title"],
+            "kind": g["kind"],
+            "key": goal_key(g),
+            "hold": bool(g.get("hold")),
+        }
+        for g in goals
     ]
 
 
