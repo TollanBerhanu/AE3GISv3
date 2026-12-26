@@ -305,7 +305,8 @@ class FakeDriver(FakeHelper):
     output every ``traffic_interval`` seconds until its duration ends or the
     driver is signalled. Client and server procs pair up by id
     (``<flow>.c`` / ``<flow>.s``). ``probe``: every target answers unless the
-    probing node is in ``unreachable``."""
+    probing node is in ``unreachable``. ``commands``: ``tc`` lines are kept in
+    ``FakeEngine.qdiscs``, or refused as a kernel without NetEm would."""
 
     def __init__(self, engine: FakeEngine, spec: HelperSpec) -> None:
         super().__init__(engine, spec)
@@ -320,9 +321,26 @@ class FakeDriver(FakeHelper):
     async def run(self) -> None:
         if self.spec_doc.get("mode") == "probe":
             await self._probe()
+        elif self.spec_doc.get("mode") == "commands":
+            self._commands()
         else:
             await self._run()
         self.exit(0)
+
+    def _commands(self) -> None:
+        for c in self.spec_doc.get("commands", []):
+            argv = c["argv"]
+            key = (self.engine.node_for_pid(int(c["pid"])) or "", arg(argv, "dev") or "")
+            code, output = 0, ""
+            if "netem" in argv:
+                if self.engine.no_netem:
+                    code, output = 2, "Error: Specified qdisc kind is unknown."
+                else:
+                    self.engine.qdiscs[key] = " ".join(argv)
+            elif self.engine.qdiscs.pop(key, None) is None:
+                code, output = 2, "Error: Cannot delete qdisc with handle of zero."
+            self.line({"k": "result", "p": c["id"], "code": code, "output": output})
+        self.line({"k": "done"})
 
     async def _probe(self) -> None:
         ok = failed = 0

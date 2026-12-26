@@ -4946,6 +4946,109 @@
         "title": "LabsReport",
         "type": "object"
       },
+      "LinkConditionsIn": {
+        "description": "A link's network conditions, each way. A field left out (or 0) is not\nlimited; ``domain.link_conditions`` checks the values.",
+        "properties": {
+          "delayMs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 to 10000.",
+            "title": "Delayms"
+          },
+          "jitterMs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most the delay.",
+            "title": "Jitterms"
+          },
+          "lossPct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 to 100.",
+            "title": "Losspct"
+          },
+          "rateMbit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0.001 to 10000.",
+            "title": "Ratembit"
+          }
+        },
+        "title": "LinkConditionsIn",
+        "type": "object"
+      },
+      "LinkConditionsOut": {
+        "properties": {
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "LinkConditionsOut",
+        "type": "object"
+      },
+      "LinkConditionsUpdate": {
+        "description": "Connection id -> its conditions, or null for none.",
+        "properties": {
+          "connections": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LinkConditionsIn"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "title": "Connections",
+            "type": "object"
+          }
+        },
+        "required": [
+          "connections"
+        ],
+        "title": "LinkConditionsUpdate",
+        "type": "object"
+      },
       "LinkEndpointOut": {
         "properties": {
           "interface": {
@@ -6393,6 +6496,14 @@
               }
             ],
             "title": "Deployed At"
+          },
+          "link_errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Link Errors",
+            "type": "object"
           },
           "nodes": {
             "items": {
@@ -12123,6 +12234,7 @@
         ]
       },
       "put": {
+        "description": "Save the design. A running lab keeps the old one until it is redeployed,\nexcept for link conditions, which it takes over at once.",
         "operationId": "update_topology_api_v1_topologies__topology_id__put",
         "parameters": [
           {
@@ -13238,6 +13350,75 @@
         "summary": "List Topology Jobs",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/link-conditions": {
+      "put": {
+        "description": "Save delay, jitter, loss and bandwidth for some links, leaving the rest of\nthe design as it is. A running lab gets them at once (follow ``job``; what\ncould not be applied is in ``/runtime``'s ``link_errors``). Ids that are not\na saved connection are skipped.",
+        "operationId": "set_link_conditions_api_v1_topologies__topology_id__link_conditions_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkConditionsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkConditionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Link Conditions",
+        "tags": [
+          "deployment"
         ]
       }
     },

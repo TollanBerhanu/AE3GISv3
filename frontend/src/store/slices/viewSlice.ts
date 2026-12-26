@@ -14,6 +14,7 @@ export const createViewSlice: SliceCreator<ViewSlice> = (set) => ({
   inspectorOpen: true,
   expanded: {},
   selection: { nodeIds: [], edgeIds: [] },
+  conditionsFocus: null,
   zoom: 1,
   purdueOpen: false,
   commandPaletteOpen: false,
@@ -26,6 +27,9 @@ export const createViewSlice: SliceCreator<ViewSlice> = (set) => ({
   libraryLayout: 'grid',
   librarySort: 'recent',
 
+  setConditionsFocus: (conditionsFocus) => set({ conditionsFocus }, false, 'setConditionsFocus'),
+  openLinkConditions: (id) =>
+    set({ selection: { nodeIds: [], edgeIds: [id] }, inspectorOpen: true, conditionsFocus: id }, false, 'openLinkConditions'),
   setZoom: (zoom) => set((s) => { if (Math.abs(s.zoom - zoom) > 0.004) s.zoom = zoom; }, false, 'setZoom'),
   setPurdueOpen: (purdueOpen) => set({ purdueOpen }, false, 'setPurdueOpen'),
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }, false, 'setCommandPaletteOpen'),

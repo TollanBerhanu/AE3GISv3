@@ -26,6 +26,8 @@ reports running. Test hooks:
   ``fail_listen``: nodes whose traffic servers never listen; ``unreachable``:
   nodes whose readiness probes fail; ``unstarted_clients``: how many of a
   run's last clients the driver never gets to start.
+- ``qdiscs``: (node id, interface) -> the ``tc`` line in effect there (link
+  conditions); ``no_netem``: the kernel refuses them all.
 
 A capture sidecar behaves like tcpdump: it streams a pcap and prints its
 totals when signalled. Helpers (``start_helper``: the collector and the netns
@@ -362,6 +364,8 @@ class FakeEngine:
         self.running_execs: list[FakeExec] = []
         self.fail_listen: set[str] = set()  # nodes whose traffic servers never listen
         self.unreachable: set[str] = set()  # nodes whose readiness probes fail
+        self.qdiscs: dict[tuple[str, str], str] = {}  # link conditions in effect
+        self.no_netem = False
         self.unstarted_clients = 0  # a run's last clients the fake driver never starts
         self._pids: dict[tuple[str, str], int] = {}
         # Saved state: snapshots committed (ref -> node id), images removed, and
@@ -400,6 +404,7 @@ class FakeEngine:
             raise self.fail_destroy
         await self.remove_sidecars(lab_hash=self._hash(state))
         self.calls.append(("destroy", self._hash(state)))
+        self.qdiscs = {k: v for k, v in self.qdiscs.items() if k[0] not in state.nodes}
         self.labs.pop(self._hash(state), None)
 
     async def status(self, state: EngineState) -> list[NodeStatus]:
@@ -712,6 +717,7 @@ class FakeEngine:
             "driver": FakeDriver,
             "probe": FakeDriver,
             "capture": FakeCapture,
+            "links": FakeDriver,
         }
         helper = kinds.get(spec.purpose, FakeHelper)(self, spec)
         self.helpers[helper.name] = helper

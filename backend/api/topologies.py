@@ -35,7 +35,7 @@ from domain import saved_state, validation
 from domain.export import containerlab, kathara, labspec
 from domain.generator import GeneratorError, GeneratorParams, check_catalog, generate
 from engine.base import DeploymentEngine
-from services import deployment, events, lessons, topologies
+from services import deployment, events, lessons, link_conditions, topologies
 from services.accounts import Identity
 from services.jobs import JobRunner
 
@@ -137,8 +137,11 @@ def update_topology(
     body: TopologyUpdate,
     if_match: str | None = Header(default=None, alias="If-Match"),
     db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
     topo: Topology = Depends(owned_topology),
 ):
+    """Save the design. A running lab keeps the old one until it is redeployed,
+    except for link conditions, which it takes over at once."""
     expected = body.version
     if expected is None and if_match:
         try:
@@ -150,6 +153,7 @@ def update_topology(
     topo, diags = topologies.update(
         db, topo, name=body.name, data=body.data, expected_version=expected
     )
+    link_conditions.start_sync(db, runner, topo)
     return record_out(db, topo, diags)
 
 

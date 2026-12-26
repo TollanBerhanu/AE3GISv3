@@ -277,11 +277,37 @@ class RuntimeOut(BaseModel):
     # Captures and traffic runs (they never block deploy or destroy).
     activity: list[ActivityOut] = []
     nodes: list[NodeState]
+    # Links running without the conditions the design gives them, and why, by
+    # connection id.
+    link_errors: dict[str, str] = {}
     # Set when the next deploy resumes nodes from a saved state.
     saved: SavedStateOut | None = None
     # While deployed: when the running lab's deploy finished. Anything run in
     # the lab before it (a tutorial's setup) was run in an earlier lab.
     deployed_at: datetime | None = None
+
+
+class LinkConditionsIn(BaseModel):
+    """A link's network conditions, each way. A field left out (or 0) is not
+    limited; ``domain.link_conditions`` checks the values."""
+
+    delayMs: float | None = Field(default=None, description="0 to 10000.")
+    jitterMs: float | None = Field(default=None, description="At most the delay.")
+    lossPct: float | None = Field(default=None, description="0 to 100.")
+    rateMbit: float | None = Field(default=None, description="0.001 to 10000.")
+
+
+class LinkConditionsUpdate(BaseModel):
+    """Connection id -> its conditions, or null for none."""
+
+    connections: dict[str, LinkConditionsIn | None] = Field(min_length=1)
+
+
+class LinkConditionsOut(BaseModel):
+    # The saved topology's version after the change.
+    version: int
+    # The job applying it to the running lab, if there is one.
+    job: JobOut | None = None
 
 
 class LinkEndpointOut(BaseModel):

@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand';
-import type { AttackPhase, Connection, Container, DatasetRecipe, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
+import type { AttackPhase, Connection, Container, DatasetRecipe, LinkConditions, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
 import type { Catalog } from '@/catalog/catalog';
 import type { Activity, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser } from '@/api/client';
 import type { LayoutMode } from '@/canvas/layout';
@@ -52,6 +52,8 @@ export interface TopologySlice {
   newTopology: (name?: string) => void;
   setTopologyMeta: (meta: { name?: string; description?: string }) => void;
   markClean: () => void;
+  /** Those link conditions were saved on their own: only other edits are still unsaved. */
+  markConditionsSaved: (changes: Record<string, LinkConditions | null>) => void;
   /** Take the server's copy of the open topology (e.g. the agent edited it) as
    *  one undoable step; the editor is clean afterwards. */
   applyRemoteTopology: (data: unknown) => void;
@@ -125,6 +127,8 @@ export interface DocumentSlice {
   deployStatus: DeployStatus;
   /** Live container state from the engine, keyed by container id. Never persisted in the topology. */
   containerStatus: Record<string, RuntimeStatus>;
+  /** Links of the running lab without the conditions the design gives them, and why, by connection id. */
+  linkErrors: Record<string, string>;
   /** The deploy/destroy job currently running on the backend, with its steps. */
   activeJob: Job | null;
   /** The most recent deploy/destroy job once it finished (for its log and steps). */
@@ -152,6 +156,7 @@ export interface DocumentSlice {
   setBackendInfo: (info: { id: string; name: string; status: string; version?: number }) => void;
   setVersion: (version: number) => void;
   setDeployStatus: (status: DeployStatus, error?: string | null) => void;
+  setLinkErrors: (errors: Record<string, string>) => void;
   setContainerStatuses: (statuses: Record<string, RuntimeStatus>) => void;
   clearContainerStatuses: () => void;
   setActiveJob: (job: Job | null) => void;
@@ -202,6 +207,8 @@ export interface ViewSlice {
   /** Ids drawn expanded in place (group nodes). Per session, not persisted. */
   expanded: Record<string, true>;
   selection: Selection;
+  /** The connection whose conditions the inspector should put the cursor in, once. */
+  conditionsFocus: string | null;
   /** Current canvas zoom (for the status bar). */
   zoom: number;
   purdueOpen: boolean;
@@ -222,6 +229,9 @@ export interface ViewSlice {
   /** How library sections are ordered (persisted). */
   librarySort: LibrarySort;
 
+  setConditionsFocus: (connectionId: string | null) => void;
+  /** Select a link and open the inspector at its conditions. */
+  openLinkConditions: (connectionId: string) => void;
   setZoom: (zoom: number) => void;
   setPurdueOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;

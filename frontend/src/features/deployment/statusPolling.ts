@@ -32,6 +32,7 @@ async function tick(topologyId: string) {
     const statuses: Record<string, RuntimeStatus> = {};
     for (const n of rt.nodes) statuses[n.id] = n.state === 'running' ? 'running' : n.state === 'paused' ? 'paused' : 'stopped';
     st.setContainerStatuses(statuses);
+    if (JSON.stringify(rt.link_errors ?? {}) !== JSON.stringify(st.linkErrors)) st.setLinkErrors(rt.link_errors ?? {});
     st.setDeployStatus(rt.status as typeof st.deployStatus, st.lastError);
     st.setActiveJob(rt.active_job ?? null);
     st.setActivity(rt.activity ?? []);
@@ -60,7 +61,9 @@ async function tick(topologyId: string) {
       } else if (finished?.status === 'cancelled') {
         toast.info(finished.kind === 'deploy' ? 'Deploy cancelled' : 'Destroy cancelled', { action: details });
       } else if (finished?.status === 'succeeded') {
-        if (finished.kind === 'deploy') toast.success('Deployed', { description: `${rt.nodes.length} nodes running` });
+        const linkErrors = Object.values(rt.link_errors ?? {});
+        if (finished.kind === 'deploy' && linkErrors.length) toast.warning('Deployed without link conditions', { description: linkErrors[0], duration: 10000, action: details });
+        else if (finished.kind === 'deploy') toast.success('Deployed', { description: `${rt.nodes.length} nodes running` });
         else if (finished.params?.save) toast.success('Saved & destroyed', { description: 'The next deploy resumes from the saved state.' });
         else toast.success('Destroyed', { description: 'All containers were removed.' });
       }

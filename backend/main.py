@@ -46,7 +46,7 @@ from db.models import Job
 from db.session import make_engine, make_session_factory
 from engine.base import DeploymentEngine
 from engine.fake import make_engine as make_deployment_engine
-from services import accounts, capture, lessons, reconcile
+from services import accounts, capture, lessons, link_conditions, reconcile
 from services import background as background_service
 from services import benchmark as benchmark_service
 from services import monitor as monitor_service
@@ -121,6 +121,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     benchmark_service.register(runner)
     scenario_service.register(runner)
     background_service.register(runner)
+    link_conditions.register(runner)
     dataset_recording.register(runner)
     dataset_build.register(runner)
     agent_runner.register(runner)

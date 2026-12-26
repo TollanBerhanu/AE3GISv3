@@ -1252,7 +1252,11 @@ export interface paths {
         };
         /** Get Topology */
         get: operations["get_topology_api_v1_topologies__topology_id__get"];
-        /** Update Topology */
+        /**
+         * Update Topology
+         * @description Save the design. A running lab keeps the old one until it is redeployed,
+         *     except for link conditions, which it takes over at once.
+         */
         put: operations["update_topology_api_v1_topologies__topology_id__put"];
         post?: never;
         /**
@@ -1513,6 +1517,29 @@ export interface paths {
         /** List Topology Jobs */
         get: operations["list_topology_jobs_api_v1_topologies__topology_id__jobs_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/link-conditions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Link Conditions
+         * @description Save delay, jitter, loss and bandwidth for some links, leaving the rest of
+         *     the design as it is. A running lab gets them at once (follow ``job``; what
+         *     could not be applied is in ``/runtime``'s ``link_errors``). Ids that are not
+         *     a saved connection are skipped.
+         */
+        put: operations["set_link_conditions_api_v1_topologies__topology_id__link_conditions_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4025,6 +4052,49 @@ export interface components {
             /** Stale */
             stale: components["schemas"]["StaleOut"][];
         };
+        /**
+         * LinkConditionsIn
+         * @description A link's network conditions, each way. A field left out (or 0) is not
+         *     limited; ``domain.link_conditions`` checks the values.
+         */
+        LinkConditionsIn: {
+            /**
+             * Delayms
+             * @description 0 to 10000.
+             */
+            delayMs?: number | null;
+            /**
+             * Jitterms
+             * @description At most the delay.
+             */
+            jitterMs?: number | null;
+            /**
+             * Losspct
+             * @description 0 to 100.
+             */
+            lossPct?: number | null;
+            /**
+             * Ratembit
+             * @description 0.001 to 10000.
+             */
+            rateMbit?: number | null;
+        };
+        /** LinkConditionsOut */
+        LinkConditionsOut: {
+            job?: components["schemas"]["JobOut"] | null;
+            /** Version */
+            version: number;
+        };
+        /**
+         * LinkConditionsUpdate
+         * @description Connection id -> its conditions, or null for none.
+         */
+        LinkConditionsUpdate: {
+            /** Connections */
+            connections: {
+                [key: string]: components["schemas"]["LinkConditionsIn"] | null;
+            };
+        };
         /** LinkEndpointOut */
         LinkEndpointOut: {
             /** Interface */
@@ -4572,6 +4642,13 @@ export interface components {
             activity: components["schemas"]["ActivityOut"][];
             /** Deployed At */
             deployed_at?: string | null;
+            /**
+             * Link Errors
+             * @default {}
+             */
+            link_errors: {
+                [key: string]: string;
+            };
             /** Nodes */
             nodes: components["schemas"]["NodeState"][];
             saved?: components["schemas"]["SavedStateOut"] | null;
@@ -8148,6 +8225,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_link_conditions_api_v1_topologies__topology_id__link_conditions_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkConditionsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkConditionsOut"];
                 };
             };
             /** @description Validation Error */
