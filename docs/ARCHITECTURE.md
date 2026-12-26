@@ -318,6 +318,9 @@ rather than matching message text.
 | `POST/GET /topologies/{id}/traffic/runs`, `GET /traffic/runs/{id}[/samples\|/export]` | Traffic runs: flows, patterns and everyday traffic (§5.7) |
 | `POST/GET /topologies/{id}/monitors`, `GET /monitors/{id}[/samples\|/export]` | Monitors: CPU, memory, network of nodes and host (§5.7) |
 | `POST /topologies/{id}/scenario/steps/run`, `…/scenario/phases/{phaseId}/run`, `GET /scenario/runs/{id}[/samples\|/export]` | Scenario runner: step through commands on nodes (§5.7) |
+| `GET/POST /topologies/{id}/exercises`, `GET .../{eid}`, `POST .../{eid}/start`, `/check`, `/submit`, `/goals/{gid}/answer`, `/goals/{gid}/hint` | Exercises: a student's try (§5.7d) |
+| `GET/PUT/DELETE /exercises/{eid}`, `GET .../progress`, `DELETE .../progress/{user}`, `PUT .../progress/{user}/goals/{gid}` | An exercise with its answers, and the class's progress (its author) (§5.7d) |
+| `POST /topologies/{id}/exercise-check`, `POST/GET .../exercise-test` | Try one goal's check, or the whole exercise, on the author's lab (§5.7d) |
 | `POST/GET /topologies/{id}/datasets/recordings`, `GET/DELETE /datasets/recordings/{id}` | Dataset recordings: capture groups + labelled activity (§5.7b) |
 | `POST /topologies/{id}/datasets/filters/check` | Compile and check a group's capture filter, and a display filter (§5.7b) |
 | `POST /datasets/recordings/{id}/builds`, `GET /datasets/builds/{id}[/download?group=&tables_only=]` | Build (again) into flows and features; the bundle, streamed (§5.7b) |
@@ -436,6 +439,8 @@ SQLite via Alembic (`db/migrations/`). The main tables:
   artifacts are files, see §5.3).
 - **`events`** — append-only log per topology; the UI reads it, and so can the
   agent (`get_lab_status`).
+- **`exercises`**, **`exercise_tries`** — goals with their checks and answers, and
+  what each student did with them (§5.7d).
 - **`agent_chats`**, **`agent_messages`** — the agent's conversations (§5.11).
 - **`users`**, **`sessions`**, **`classes`** — accounts (role, a student's
   `class_id`, `env_managed`, `must_change_password`), sign-ins (token hashes),
@@ -994,6 +999,51 @@ each way: a 40 ms delay adds about 80 ms to a ping.
 Exports: the lab spec has `conditions` on its links, Kathará startup files get
 the `tc` lines (for images that have `tc`), and the ContainerLab README lists
 the `containerlab tools netem set` commands.
+
+### 5.7d Exercises
+
+A tutorial shows the steps; an exercise names the goals and lets the student find
+the way. `domain/exercises.py` is the pure part, `services/exercises.py` the
+records, `services/exercise_runs.py` what runs in a lab.
+
+- **A goal** is met by a *check* (can one device reach another, or not, by ping or
+  a TCP port; or a command's exit code or output), by a *short answer* that
+  matches one of the accepted ones, or by a *person* reading a written answer.
+  Once met it stays met, so a goal like "the HMI still reaches the PLC" is met
+  as soon as it is checked, even before anything was changed ("Test this
+  exercise" says so).
+- **The answers never leave the server.** Exercises have their own tables: a
+  lesson copy, an export and the topology's JSON don't hold them. What a student
+  gets is built field by field (`student_view`): titles, what is met, a hint
+  they opened, an explanation once the goal is met or the exercise submitted.
+  Checks and setups are not jobs, since jobs, logs and events are readable by the
+  lab's owner; the live lab view leaves out their commands. One limit: a
+  command check runs *in* the device, so its command shows in the device's
+  process list for that moment. The text it is compared with stays on the server,
+  and reach checks run from the tools image, outside every device.
+- **A check that can't run is not a failed goal.** The lab is looked at before and
+  after (deploy time and each container's PID); if it changed, or a device is
+  down, a command is missing or took over 20 s, the goal says why it couldn't be
+  checked and stays as it was. A backend restart ends a check and leaves the try
+  untouched.
+- **A try** runs from Start to Submit on the server's clock. Going over the time
+  limit is recorded and locks nothing. The first try and the latest are kept;
+  they belong to the student and the exercise, not to the copy, so resetting or
+  unpublishing a lesson keeps them for the instructor. Deleting the
+  exercise, the topology or the account deletes them.
+- **Editing** an exercise students are working on applies at once. `goal_key`
+  fingerprints what decides a goal (its check or accepted answers): change that
+  and it is checked anew, reword it and it stays met. A submitted try keeps the
+  goals it was submitted with.
+- **The lab setup** runs when the student starts, before the clock, in their lab:
+  commands in order, commands kept running (marked `AE3GIS_EX`), and everyday
+  traffic, which is an ordinary, visible traffic run. A lab deployed again
+  is prepared again in the same try.
+- **The tutor** is refused on that copy (403 `tutor_paused`) while an exercise that
+  leaves it out is in progress. `get_exercises` gives it titles and what is
+  met, never the rest.
+- **Accounts off**: the one user writes them and works on them. Those tries go to
+  the admin when accounts are turned on.
 
 ### 5.8 Benchmarks
 
@@ -1603,6 +1653,16 @@ recipe is now, change each group's display filter, and change the tables.
 The agent drafts and records recipes too (§5.11): `draft_dataset` saves one
 and opens it here, `record_dataset` opens its recording in the dock.
 
+### 6.9 Exercises
+
+`features/exercises`, a lazy section of the right column (More → Exercises…, ⌘K,
+or the top bar's icon, which shows the running clock). The server holds a try;
+the `exercise` slice is its last word, so a reload or another tab loses nothing.
+`actions.ts` polls while a view says `busy`. `ExerciseWork` is what a student
+sees and `ExerciseEditor` the form (its draft stays in the store until saved,
+and leaving the editor asks first). `ProgressSheet` is the class. Exercises
+are exported to a file of their own from the section's ⋯ menu.
+
 ## 7. From topology to running containers
 
 The one flow worth understanding in detail.
@@ -1875,6 +1935,9 @@ Deferred features, with the seams already in place — see
 - **The agent** (§5.11, §6.7) is in: next, conversation compaction for very
   long chats, per-user token budgets, and pushing a tutor's hint into a
   student's terminal.
+- **Exercises** (§5.7d): a checkpoint of the student's lab at submission, values
+  that differ per student, a live view of the class, goals that must still hold
+  at Submit, and authoring through the agent.
 - More accounts: several classes per instructor (the `classes` table allows
   it), moving a student to another class, sharing lessons between staff, lab
   caps per class.

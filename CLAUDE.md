@@ -126,6 +126,11 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   output tail on the job; each starts as `env AE3GIS_BG=<job> sh -lc …` so the shell
   itself is marked and leftovers are found and killed (`marked`: by value or
   prefix); stopped in parallel; a tutorial's background traffic),
+  `exercises` + `exercise_runs` (goals students meet in their own lab, ARCHITECTURE
+  §5.7d: `exercises` = writing them, tries, what a student may see, the class's
+  progress; `exercise_runs` = checks, the lab setup, "Try it now" and "Test this
+  exercise", in memory and **never jobs**, because students read jobs, logs and
+  events),
   `datasets/` (ARCHITECTURE §5.7b: `recording` plays a recipe sent inline, or a
   stored one by id (`stored_recipe`, the agent's way):
   every group's capture points through one helper (`capture`: the netns
@@ -156,7 +161,7 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   `agent/` (see The agent below), `api_tokens` (staff tokens for external agents:
   a `sessions` row with `purpose` `api`).
 - `db/` — SQLAlchemy models (`Topology`, `Job`, `Event`, `Registry`, `User`,
-  `UserSession`, `AppSetting`, `AgentChat`, `AgentMessage`) and **Alembic**
+  `UserSession`, `AppSetting`, `AgentChat`, `AgentMessage`, `Exercise`, `ExerciseTry`) and **Alembic**
   migrations run at startup (`db/migrations`). Add a migration for any schema
   change; `0001` is a baseline that tolerates pre-migration databases.
 - `engine/` — the seam. `DeploymentEngine` takes a `LabPlan` and returns an
@@ -329,7 +334,10 @@ account columns `owner_id` (the owning user; NULL only with accounts off),
 `class_id`, `env_managed`, `must_change_password`, and `Class` (a staff
 member's join code and sign-up switch). Status lifecycle: `idle → deploying → deployed → destroying → idle`,
 any failure → `error` (destroy from `error` cleans up). `jobs` and `events`
-tables record every long operation.
+tables record every long operation. Exercises are the one thing about a topology
+that is **not** in its JSON: students can read that, and an exercise holds the
+answers (`exercises`, `exercise_tries`; a student's view (`ExerciseView`) never carries a check, an
+accepted answer or an unopened hint).
 
 ### Frontend (`frontend/src`, feature-based)
 - **Design system.** Tailwind v4 + Radix primitives in `ui/` (Button, Dialog,
@@ -372,7 +380,9 @@ tables record every long operation.
   busy; not saved, not undoable), `pulse` (the live lab view: `linkTraffic`,
   `nodeProcesses`, fed by `features/pulse/pulse.ts` while the Tutorials or
   Datasets panel is open on a deployed lab), `dataset` (the Datasets section open,
-  its recipe tabs; it and Tutorials share the right column, one at a time),
+  its recipe tabs), `exercise` (the Exercises section open, the open topology's
+  exercises as the server last said, the one being written; Tutorials, Datasets and
+  Exercises share the right column, one at a time),
   `agent` (the agent panel open, its chat, the editor
   lock `agentLock`; chats and live runs are `features/agent/agentStore.ts`'s own
   store), `activity` (running
@@ -482,7 +492,10 @@ tables record every long operation.
   (one tagged scenario run) and background traffic rows (from nodes → to nodes;
   a command with `{to}` = each destination's IP, everyday traffic, or iperf3) behind one switch;
   state is read back from tagged runs + `/runtime` (`deployed_at`, activity),
-  never kept in the browser). Benchmarks
+  never kept in the browser). Exercises: `features/exercises` (ARCHITECTURE
+  §6.9; `useExercises` keeps them current, `model.ts` is the pure part):
+  Start, goals, Check my work, Submit, a clock that also shows in the top bar;
+  the author's form and the class's progress. Benchmarks
   have no UI on main: run and read them headless (`./bench.sh`).
   Datasets: `features/datasets` (ARCHITECTURE §6.8; staff): recipes in
   `topology.datasets`, stored as the API's `DatasetRecipe` (undoable,
@@ -569,6 +582,11 @@ tables record every long operation.
   run job), `scenario/runs/{id}[/samples|/export]`;
   `topologies/{id}/background/runs` (202 + a run of commands kept running; stop via
   `jobs/{id}/stop`), `background/runs/{id}`;
+  `topologies/{id}/exercises` (list; POST: staff, own topology), `…/{eid}` (a try as
+  its student sees it; `busy` while something runs: poll), `…/{eid}/start|check|submit`,
+  `…/{eid}/goals/{gid}/answer|hint`; `exercises/{eid}` (GET/PUT/DELETE, the author's),
+  `…/progress` (the class), `…/progress/{user}[/goals/{gid}]` (clear; met + comment);
+  `topologies/{id}/exercise-check` (one goal now), `…/exercise-test` (solutions, then checks);
   `topologies/{id}/webui/{node}/{path}` (GET/POST: relay a node's own web UI, §ARCHITECTURE 5.9);
   WebSockets `topologies/ws/{id}/captures/{job}`, `…/traffic/{job}`,
   `…/monitors/{job}`, `…/scenario/{job}` and `topologies/ws/{id}/pulse` (the live lab
@@ -646,10 +664,14 @@ capability (staff: author, publish, class, images; admins add
 New routes must resolve the caller (`tests/test_route_auth.py`). The agent acts
 as its user: a run re-resolves them at start, MCP resolves every request's
 bearer; a class's `tutor_enabled` (off by default) gives its students the
-read-only tutor.
+read-only tutor. Exercises: written and read whole by whoever owns the topology
+(staff); a student works on the exercises of their lesson copy's lesson, and the
+tutor answers 403 `tutor_paused` there while one that leaves it out is in progress.
 
 ## Deferred (rebuild on the engine abstraction later)
 Firewall editor, live classroom sessions (pushing steps to every student's terminal),
+exercises: a checkpoint of the lab at submission, values that differ per student, a
+live class view (the tries hold what each needs), authoring them through the agent,
 several classes per instructor / moving students between classes / lessons shared between staff, a full web-UI proxy (node web UIs are
 viewable via an exec relay, see ARCHITECTURE §5.9; a port-publishing proxy for
 complex apps is still deferred),
