@@ -21,6 +21,7 @@ import { ChatView } from './ChatView';
 import { Composer } from './Composer';
 import { AgentMark } from './AgentMark';
 import { ConnectAgentDialog } from './ConnectAgentDialog';
+import { INSTRUCTOR_READS } from './notice';
 import { useOwnerChats, useOwnerChatsLoader } from './useOwnerChats';
 
 /** A short label on a chip, and the full prompt it puts in the message box. */
@@ -34,8 +35,6 @@ const TUTOR_STARTERS: [string, string][] = [
   ['Explain this lab', 'Explain how this topology is wired'],
   ['Why can’t I ping?', 'Why might my host fail to ping the server?'],
 ];
-
-const INSTRUCTOR_READS = 'Your instructor can read your chats with the tutor.';
 
 /** The agent sidebar: a chat (or the list of chats), and the composer. */
 export function AgentPanel() {

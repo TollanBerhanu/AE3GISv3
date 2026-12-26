@@ -74,6 +74,7 @@ export type AgentChat = S['AgentChatOut'];
 export type AgentChatDetail = S['AgentChatDetail'];
 export type AgentMessage = S['AgentMessageOut'];
 export type AgentContext = S['AgentContext'];
+export type AgentStepContext = S['AgentStepContext'];
 export type AgentSendResult = S['AgentSendOut'];
 export type AgentApproval = S['AgentApprovalOut'];
 export type ApiToken = S['ApiTokenOut'];
@@ -598,6 +599,11 @@ export function deleteAgentChat(chatId: string): Promise<void> {
 }
 export function sendAgentMessage(chatId: string, text: string, context?: AgentContext): Promise<AgentSendResult> {
   return request(`${V1}/agent/chats/${encodeURIComponent(chatId)}/messages`, json({ text, context }));
+}
+/** What a tutorial's command and its options do (Markdown). `before`: the
+ *  commands already typed into the same terminal, oldest first. */
+export function explainCommand(command: string, before: string[]): Promise<string> {
+  return request<S['AgentExplainOut']>(`${V1}/agent/explain`, json({ command, before })).then((r) => r.explanation);
 }
 export function decideAgentApproval(chatId: string, callId: string, approve: boolean): Promise<void> {
   return request(

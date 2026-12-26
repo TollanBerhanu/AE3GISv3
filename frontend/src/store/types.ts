@@ -37,8 +37,9 @@ export interface AddContainerInput {
   config?: Record<string, unknown>;
 }
 export interface AddConnectionInput { from: string; to: string; label?: string }
-/** Editable fields of a tutorial cell; each kind takes its own (source | containerId, command). */
-export interface TutorialCellPatch { source?: string; containerId?: string; command?: string }
+/** Editable fields of a tutorial cell; each kind takes its own (source | containerId, command,
+ *  explanation: a new command drops the old one's, an empty text removes it). */
+export interface TutorialCellPatch { source?: string; containerId?: string; command?: string; explanation?: string }
 export interface NodeMove { id: string; position: Position }
 
 export interface TopologySlice {
@@ -301,6 +302,12 @@ export interface TutorialSlice {
   tutorialProgress: Record<string, Record<string, number>>;
   /** How each command run this session is doing: tutorial id → cell id → status. */
   cellStatus: Record<string, Record<string, CellStatus>>;
+  /** Explanations a student asked the tutor for (cell id → the command and its
+   *  text): theirs, for this session. An author's are saved with the cell. */
+  tutorExplanations: Record<string, { command: string; text: string }>;
+  /** The tutor chat opened by a question under a step (cell id → chat id), shown
+   *  there for this session. The chat itself is saved like any other. */
+  stepChats: Record<string, string>;
   /** Nodes whose terminal is running a command right now (by container id). */
   busyTerminals: Record<string, true>;
   setTutorialsOpen: (open: boolean) => void;
@@ -311,6 +318,8 @@ export interface TutorialSlice {
   setTutorialEditing: (tutorialId: string, editing: boolean) => void;
   markCellRun: (tutorialId: string, cellId: string, at?: number) => void;
   setCellStatus: (tutorialId: string, cellId: string, status: CellStatus) => void;
+  setTutorExplanation: (cellId: string, explanation: { command: string; text: string }) => void;
+  setStepChat: (cellId: string, chatId: string) => void;
   setTerminalBusy: (containerId: string, busy: boolean) => void;
   resetTutorialProgress: (tutorialId: string) => void;
   /** Close every tab and forget progress (another topology was opened). */
