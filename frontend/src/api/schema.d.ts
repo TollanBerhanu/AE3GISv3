@@ -2795,6 +2795,10 @@ export interface components {
          *       each run, each device cycling through the targets in its own order.
          *     - ``traffic``: iperf3 from the devices of ``on`` to those of ``to``
          *       (round-robin), ``protocol`` at ``bitrate`` per flow.
+         *     - ``everyday``: ordinary requests from the devices of ``on`` to the
+         *       services running on those of ``to`` (every pair): ``service`` web pages,
+         *       dns lookups or modbus reads, at a ``pace``, with random gaps that the
+         *       same ``seed`` repeats.
          *     - ``wait``: ``seconds`` of nothing.
          *
          *     It starts ``after`` the previous item ends (the items still running till
@@ -2825,13 +2829,19 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "command" | "traffic" | "wait";
+            kind: "command" | "traffic" | "everyday" | "wait";
             /**
              * Label
              * @default
              */
             label: string;
             on?: components["schemas"]["DatasetTargets"];
+            /**
+             * Pace
+             * @default normal
+             * @enum {string}
+             */
+            pace: "quiet" | "normal" | "busy";
             /**
              * Protocol
              * @default tcp
@@ -2842,6 +2852,17 @@ export interface components {
             repeat_s?: number | null;
             /** Seconds */
             seconds?: number | null;
+            /**
+             * Seed
+             * @default 1
+             */
+            seed: number;
+            /**
+             * Service
+             * @default web
+             * @enum {string}
+             */
+            service: "web" | "dns" | "modbus";
             /**
              * Start
              * @default after
@@ -3507,6 +3528,65 @@ export interface components {
             ts: string;
             /** Type */
             type: string;
+        };
+        /**
+         * EverydayPairOut
+         * @description One sender and receiver of everyday traffic, so far.
+         */
+        EverydayPairOut: {
+            /** Answered */
+            answered: number;
+            /** Bytes */
+            bytes: number;
+            /** Client */
+            client: string;
+            /** Id */
+            id: string;
+            /** Ms */
+            ms?: number | null;
+            /** Port */
+            port: number;
+            /** Problem */
+            problem?: string | null;
+            /** Requests */
+            requests: number;
+            /** Server */
+            server: string;
+            /**
+             * Service
+             * @enum {string}
+             */
+            service: "web" | "dns" | "modbus";
+        };
+        /**
+         * EverydayTraffic
+         * @description Ordinary requests from ``senders`` to the services that really run on
+         *     ``receivers`` (every sender to every receiver but itself): ``web`` pages,
+         *     ``dns`` lookups or ``modbus`` reads (never writes), at random moments the
+         *     way people and SCADA masters make them. Nothing is started on a receiver;
+         *     one that does not answer is reported. Node sets are selectors, as in a
+         *     ``TrafficPattern``.
+         */
+        EverydayTraffic: {
+            /** Id */
+            id: string;
+            /**
+             * Pace
+             * @default normal
+             * @enum {string}
+             */
+            pace: "quiet" | "normal" | "busy";
+            /** Receivers */
+            receivers: "all" | string[] | components["schemas"]["NodeSelector"];
+            /** Seed */
+            seed?: number | null;
+            /** Senders */
+            senders: "all" | string[] | components["schemas"]["NodeSelector"];
+            /**
+             * Service
+             * @enum {string}
+             */
+            service: "web" | "dns" | "modbus";
         };
         /** FlowSampleOut */
         FlowSampleOut: {
@@ -5018,6 +5098,18 @@ export interface components {
         TrafficRunOut: {
             /** Duration S */
             duration_s: number | null;
+            /**
+             * Everyday
+             * @default []
+             */
+            everyday: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Everyday Pairs
+             * @default []
+             */
+            everyday_pairs: components["schemas"]["EverydayPairOut"][];
             /** Flow Count */
             flow_count: number;
             /** Flows */
@@ -5063,6 +5155,8 @@ export interface components {
              * @default 30
              */
             duration_s: number | null;
+            /** Everyday */
+            everyday?: components["schemas"]["EverydayTraffic"][];
             /** Flows */
             flows?: components["schemas"]["Iperf3Flow"][];
             /**
