@@ -2174,7 +2174,7 @@
         "type": "object"
       },
       "DatasetActivity": {
-        "description": "One item of the recording's timeline.\n\n- ``command``: runs on every device of ``on``; ``{target}`` in it is the\n  address of a device of ``to``: without ``repeat_s`` the command runs\n  once per target, in order; with it, again ``repeat_s`` seconds after\n  each run, each device cycling through the targets in its own order.\n- ``traffic``: iperf3 from the devices of ``on`` to those of ``to``\n  (round-robin), ``protocol`` at ``bitrate`` per flow.\n- ``wait``: ``seconds`` of nothing.\n\nIt starts ``after`` the previous item ends (the items still running till\nthe end never hold it back) or ``with`` it, and stops when it ``exit``s\n(a repeating command never does), ``after`` ``seconds``, or at the\n``end`` of the recording. Its traffic gets ``label``: what its devices\nstart while it runs, what a host it reaches over ssh starts, what the\ndevices of ``also`` start.",
+        "description": "One item of the recording's timeline.\n\n- ``command``: runs on every device of ``on``; ``{target}`` in it is the\n  address of a device of ``to``: without ``repeat_s`` the command runs\n  once per target, in order; with it, again ``repeat_s`` seconds after\n  each run, each device cycling through the targets in its own order.\n- ``traffic``: iperf3 from the devices of ``on`` to those of ``to``\n  (round-robin), ``protocol`` at ``bitrate`` per flow.\n- ``everyday``: ordinary requests from the devices of ``on`` to the\n  services running on those of ``to`` (every pair): ``service`` web pages,\n  dns lookups or modbus reads, at a ``pace``, with random gaps that the\n  same ``seed`` repeats.\n- ``wait``: ``seconds`` of nothing.\n\nIt starts ``after`` the previous item ends (the items still running till\nthe end never hold it back) or ``with`` it, and stops when it ``exit``s\n(a repeating command never does), ``after`` ``seconds``, or at the\n``end`` of the recording. Its traffic gets ``label``: what its devices\nstart while it runs, what a host it reaches over ssh starts, what the\ndevices of ``also`` start.",
         "properties": {
           "also": {
             "$ref": "#/components/schemas/DatasetTargets"
@@ -2201,6 +2201,7 @@
             "enum": [
               "command",
               "traffic",
+              "everyday",
               "wait"
             ],
             "title": "Kind",
@@ -2214,6 +2215,16 @@
           },
           "on": {
             "$ref": "#/components/schemas/DatasetTargets"
+          },
+          "pace": {
+            "default": "normal",
+            "enum": [
+              "quiet",
+              "normal",
+              "busy"
+            ],
+            "title": "Pace",
+            "type": "string"
           },
           "protocol": {
             "default": "tcp",
@@ -2249,6 +2260,23 @@
               }
             ],
             "title": "Seconds"
+          },
+          "seed": {
+            "default": 1,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "service": {
+            "default": "web",
+            "enum": [
+              "web",
+              "dns",
+              "modbus"
+            ],
+            "title": "Service",
+            "type": "string"
           },
           "start": {
             "default": "after",
@@ -3680,6 +3708,168 @@
           "message"
         ],
         "title": "EventOut",
+        "type": "object"
+      },
+      "EverydayPairOut": {
+        "description": "One sender and receiver of everyday traffic, so far.",
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "client": {
+            "title": "Client",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ms"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "server": {
+            "title": "Server",
+            "type": "string"
+          },
+          "service": {
+            "enum": [
+              "web",
+              "dns",
+              "modbus"
+            ],
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "client",
+          "server",
+          "service",
+          "port",
+          "requests",
+          "answered",
+          "bytes"
+        ],
+        "title": "EverydayPairOut",
+        "type": "object"
+      },
+      "EverydayTraffic": {
+        "description": "Ordinary requests from ``senders`` to the services that really run on\n``receivers`` (every sender to every receiver but itself): ``web`` pages,\n``dns`` lookups or ``modbus`` reads (never writes), at random moments the\nway people and SCADA masters make them. Nothing is started on a receiver;\none that does not answer is reported. Node sets are selectors, as in a\n``TrafficPattern``.",
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,16}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "pace": {
+            "default": "normal",
+            "enum": [
+              "quiet",
+              "normal",
+              "busy"
+            ],
+            "title": "Pace",
+            "type": "string"
+          },
+          "receivers": {
+            "anyOf": [
+              {
+                "const": "all",
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/NodeSelector"
+              }
+            ],
+            "title": "Receivers"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "senders": {
+            "anyOf": [
+              {
+                "const": "all",
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/NodeSelector"
+              }
+            ],
+            "title": "Senders"
+          },
+          "service": {
+            "enum": [
+              "web",
+              "dns",
+              "modbus"
+            ],
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "senders",
+          "receivers",
+          "service"
+        ],
+        "title": "EverydayTraffic",
         "type": "object"
       },
       "FlowSampleOut": {
@@ -7768,6 +7958,23 @@
             ],
             "title": "Duration S"
           },
+          "everyday": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Everyday",
+            "type": "array"
+          },
+          "everyday_pairs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EverydayPairOut"
+            },
+            "title": "Everyday Pairs",
+            "type": "array"
+          },
           "flow_count": {
             "title": "Flow Count",
             "type": "integer"
@@ -7868,6 +8075,14 @@
             ],
             "default": 30,
             "title": "Duration S"
+          },
+          "everyday": {
+            "items": {
+              "$ref": "#/components/schemas/EverydayTraffic"
+            },
+            "maxItems": 64,
+            "title": "Everyday",
+            "type": "array"
           },
           "flows": {
             "items": {

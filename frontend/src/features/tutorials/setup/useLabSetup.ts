@@ -9,6 +9,7 @@ import { useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { startPolling } from '@/features/deployment/statusPolling';
 import type { Tutorial } from '@/types/topology';
+import { silentReceivers } from '@/features/traffic/everyday';
 import { toast } from '@/ui';
 import { expandTraffic, rowOf, setupTag, stepsRequest, trafficTag, TRAFFIC_LABEL, type SetupNode } from './model';
 
@@ -28,6 +29,8 @@ export interface RowLive {
   ended?: { exit: number | null; output: string };
   /** What its commands printed last (the first that printed anything). */
   output?: string;
+  /** Everyday traffic: who does not answer, and why. */
+  silent?: string;
 }
 
 export interface LabSetupView {
@@ -104,7 +107,7 @@ export function useLabSetup(tutorial: Tutorial, nodes: ReadonlyMap<string, Setup
     return () => { on = false; if (timer) clearTimeout(timer); };
   }, [runId, runLive, hasResults]);
 
-  // ── Background traffic: the background run and the iperf3 run, from /runtime. ──
+  // ── Background traffic: the background run and the traffic run, from /runtime. ──
   const bgJob = activity.find((a) => a.kind === 'background')?.job_id;
   const trafficJob = activity.find((a) => a.kind === 'traffic' && a.label.startsWith(TRAFFIC_LABEL))?.job_id;
   useEffect(() => {
@@ -120,6 +123,23 @@ export function useLabSetup(tutorial: Tutorial, nodes: ReadonlyMap<string, Setup
     void tick();
     return () => { on = false; if (timer) clearTimeout(timer); };
   }, [bgJob]);
+  // Everyday rows say who does not answer: read their run while it is on.
+  const hasEveryday = !!tutorial.setup?.traffic?.some((r) => r.kind === 'everyday');
+  const [pairs, setPairs] = useState<api.EverydayPair[]>([]);
+  useEffect(() => {
+    setPairs([]);
+    if (!trafficJob || !hasEveryday) return;
+    let on = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = async () => {
+      const next = await api.getTrafficRun(trafficJob).catch(() => null);
+      if (!on) return;
+      if (next) setPairs(next.everyday_pairs ?? []);
+      timer = setTimeout(() => void tick(), TRAFFIC_POLL_MS);
+    };
+    void tick();
+    return () => { on = false; if (timer) clearTimeout(timer); };
+  }, [trafficJob, hasEveryday]);
 
   const isOn = !!bgJob || !!trafficJob;
   // "Starting"/"stopping" until /runtime agrees (or it clearly never will).
@@ -142,10 +162,16 @@ export function useLabSetup(tutorial: Tutorial, nodes: ReadonlyMap<string, Setup
       if (item.output) row.output ??= item.output;
     }
     if (trafficJob) {
-      (tutorial.setup?.traffic ?? []).forEach((r, i) => { if (r.kind === 'iperf3') out[i] ??= { running: 1, total: 1 }; });
+      (tutorial.setup?.traffic ?? []).forEach((r, i) => {
+        if (r.kind === 'iperf3') out[i] ??= { running: 1, total: 1 };
+        if (r.kind === 'everyday') {
+          const silent = silentReceivers(pairs.filter((p) => rowOf(p.id) === i), (id) => nodes.get(id)?.name ?? id);
+          out[i] ??= { running: 1, total: 1, silent: silent.join('; ') || undefined };
+        }
+      });
     }
     return out;
-  }, [isOn, mine, bgRun, trafficJob, tutorial.setup]);
+  }, [isOn, mine, bgRun, trafficJob, tutorial.setup, pairs, nodes]);
 
   const setTraffic = useCallback(async (on: boolean) => {
     const id = useAppStore.getState().backendId;
@@ -159,16 +185,17 @@ export function useLabSetup(tutorial: Tutorial, nodes: ReadonlyMap<string, Setup
       startPolling(id);
       return;
     }
-    const { items, patterns, problems } = expandTraffic(tutorial.setup, nodes);
-    if (!items.length && !patterns.length) {
+    const { items, patterns, everyday, problems } = expandTraffic(tutorial.setup, nodes);
+    const load = patterns.length + everyday.length > 0;
+    if (!items.length && !load) {
       toast.error('No background traffic to start', { description: Object.values(problems)[0] });
       return;
     }
     setPending('starting');
     try {
       if (items.length) await api.startBackgroundRun(id, { items, label: TRAFFIC_LABEL, tag: trafficTag(tutorial.id) });
-      if (patterns.length) await api.startTrafficRun(id, {
-        patterns, flows: [], duration_s: null, interval_s: 1, ramp_s: 0, notes: '',
+      if (load) await api.startTrafficRun(id, {
+        patterns, everyday, flows: [], duration_s: null, interval_s: 1, ramp_s: 0, notes: '',
         label: `${TRAFFIC_LABEL}: ${tutorial.title}`.slice(0, 80),
       });
     } catch (err) {

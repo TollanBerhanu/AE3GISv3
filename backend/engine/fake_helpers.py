@@ -364,7 +364,8 @@ class FakeDriver(FakeHelper):
     async def _run(self) -> None:
         procs = self.spec_doc.get("procs", [])
         servers = {p["id"]: p for p in procs if p.get("role") == "server"}
-        clients = [p for p in procs if p.get("role") != "server"]
+        clients = [p for p in procs if p.get("role") != "server" and p["id"] != "everyday"]
+        daily = [p for p in procs if p["id"] == "everyday"]
         failed: list[str] = []
         for s in servers.values():
             self.line({"k": "started", "p": s["id"], "t": round(time.time(), 3), "attempt": 1})
@@ -387,6 +388,7 @@ class FakeDriver(FakeHelper):
             asyncio.ensure_future(self._client(c, servers.get(c["id"][:-2] + ".s"), failed, share))
             for c in clients
         ]
+        tasks += [asyncio.ensure_future(self._everyday(p)) for p in daily]
         await asyncio.sleep(0)  # each client emits "started"
         self.line(
             {
@@ -450,6 +452,39 @@ class FakeDriver(FakeHelper):
         self.out(sid, tools.iperf_end(args, float(i), client=False, interrupted=False))
         self.line({"k": "exit", "p": cid, "code": 0, "t": now()})
         self.line({"k": "exit", "p": sid, "code": 0, "t": now()})
+
+    async def _everyday(self, proc: dict[str, Any]) -> None:
+        """What ``ae3gis-everyday`` prints: one request per pair and
+        ``traffic_interval``, answered unless the receiver is in ``fail_listen``."""
+        spec = self.spec_doc["everyday"]
+        self.line({"k": "started", "p": proc["id"], "t": round(time.time(), 3), "attempt": 1})
+        dead = {
+            i.ip
+            for lab in self.engine.labs.values()
+            for node in (lab.plan.nodes if lab.plan else [])
+            for i in node.interfaces
+            if node.id in self.engine.fail_listen
+        }
+        n = tick = 0
+        while not spec["duration_s"] or tick < spec["duration_s"]:
+            tick += 1
+            for f in spec["flows"]:
+                n, port, t = n + 1, 42000 + n % 20000, time.time()
+                src = [self.engine.node_address(int(f["pid"])) or "0.0.0.0", port]
+                proto = "udp" if f["service"] == "dns" else "tcp"
+                ok = f["address"] not in dead
+                req = {"e": "req", "f": f["id"], "t": t, "what": f["service"], "ok": ok}
+                req |= {"ms": 1.5, "bytes": 300, "note": "ok"} if ok else {"why": "refused"}
+                for row in (
+                    {"e": "conn", "f": f["id"], "n": n, "proto": proto, "src": src,
+                     "dst": [f["address"], f["port"]], "start": t},
+                    req,
+                    {"e": "closed", "f": f["id"], "n": n, "end": time.time()},
+                ):  # fmt: skip
+                    self.out(proc["id"], json.dumps(row).encode())
+            if await self.sleep(max(self.engine.traffic_interval, 0.01)):
+                break
+        self.line({"k": "exit", "p": proc["id"], "code": 0, "t": round(time.time(), 3)})
 
 
 class FakeCapture(FakeHelper):

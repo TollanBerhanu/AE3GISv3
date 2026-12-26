@@ -183,17 +183,21 @@ export interface TutorialSetupStep {
 /** Background traffic a tutorial keeps running: every `from` node sends to
  *  every `to` node. `command` rows run a command line on each `from` node (once
  *  per destination, with `{to}` replaced by its IP; once in all when `to` is
- *  empty); `iperf3` rows are throughput flows. */
+ *  empty); `everyday` rows are ordinary requests at random moments to the
+ *  services running on the `to` nodes; `iperf3` rows are throughput flows. */
 export interface TutorialTraffic {
   id: string;
   label?: string;
-  kind: 'command' | 'iperf3';
+  kind: 'command' | 'everyday' | 'iperf3';
   from: string[];
   to: string[];
   command?: string;
   protocol?: 'tcp' | 'udp';
   /** iperf3 target rate per flow, e.g. "1M". */
   bitrate?: string;
+  /** What an `everyday` row asks for, and how often. */
+  service?: 'web' | 'dns' | 'modbus';
+  pace?: 'quiet' | 'normal' | 'busy';
   [key: string]: unknown;
 }
 
@@ -223,7 +227,7 @@ export type DatasetStep = Full<NonNullable<RawRecipe['steps']>[number]>;
 type RawActivity = NonNullable<RawRecipe['activity']>[number];
 /** Devices by id, every member of capture groups, every host of subnets. */
 export type DatasetTargets = Full<NonNullable<RawActivity['on']>>;
-/** One item of the recording's timeline: a command, iperf3 traffic or a wait. */
+/** One item of the recording's timeline: a command, iperf3 or everyday traffic, or a wait. */
 export type DatasetActivity = Omit<Full<RawActivity>, 'on' | 'to' | 'also'> & { on: DatasetTargets; to: DatasetTargets; also: DatasetTargets };
 type RawRule = NonNullable<RawRecipe['rules']>[number];
 export type DatasetRule = Omit<Full<RawRule>, 'a' | 'b'> & { a: DatasetTargets; b: DatasetTargets };

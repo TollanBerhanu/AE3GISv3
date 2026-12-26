@@ -653,11 +653,34 @@ class TrafficPattern(BaseModel):
         return self
 
 
+EverydayService = Literal["web", "dns", "modbus"]
+EverydayPace = Literal["quiet", "normal", "busy"]
+
+
+class EverydayTraffic(BaseModel):
+    """Ordinary requests from ``senders`` to the services that really run on
+    ``receivers`` (every sender to every receiver but itself): ``web`` pages,
+    ``dns`` lookups or ``modbus`` reads (never writes), at random moments the
+    way people and SCADA masters make them. Nothing is started on a receiver;
+    one that does not answer is reported. Node sets are selectors, as in a
+    ``TrafficPattern``."""
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,16}$")
+    senders: Literal["all"] | list[str] | NodeSelector
+    receivers: Literal["all"] | list[str] | NodeSelector
+    service: EverydayService
+    pace: EverydayPace = "normal"
+    # The same seed repeats the same pattern; null: a new one every run (told
+    # in the run's ``everyday``).
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+
+
 class TrafficRunRequest(BaseModel):
     label: str = Field(default="", max_length=80)
     notes: str = Field(default="", max_length=2000)
     flows: list[Iperf3Flow] = Field(default_factory=list, max_length=64)
     patterns: list[TrafficPattern] = Field(default_factory=list, max_length=16)
+    everyday: list[EverydayTraffic] = Field(default_factory=list, max_length=64)
     # Seconds; null runs until stopped (capped by the server's limit).
     duration_s: int | None = Field(default=30, ge=1)
     # iperf3 report interval (the samples' resolution).
@@ -665,13 +688,12 @@ class TrafficRunRequest(BaseModel):
     # Clients start spread over this many seconds (servers first, all at once).
     ramp_s: float = Field(default=0.0, ge=0, le=600)
 
-    @field_validator("patterns")
-    @classmethod
-    def _unique_patterns(cls, v: list[TrafficPattern]) -> list[TrafficPattern]:
-        ids = [p.id for p in v]
+    @model_validator(mode="after")
+    def _unique_ids(self):
+        ids = [p.id for p in [*self.patterns, *self.everyday]]
         if len(ids) != len(set(ids)):
-            raise ValueError("pattern ids must be unique")
-        return v
+            raise ValueError("pattern and everyday ids must be unique")
+        return self
 
 
 class FlowSampleOut(BaseModel):
@@ -706,6 +728,22 @@ class TrafficSamplesOut(BaseModel):
     totals: list[TrafficTotalsOut]
 
 
+class EverydayPairOut(BaseModel):
+    """One sender and receiver of everyday traffic, so far."""
+
+    id: str
+    client: str  # node id
+    server: str  # node id
+    service: EverydayService
+    port: int
+    requests: int
+    answered: int
+    bytes: int  # of the answers
+    ms: float | None = None  # median time to an answer
+    # Why the last request had no answer, in words; null when it had one.
+    problem: str | None = None
+
+
 class TrafficRunOut(BaseModel):
     id: str  # the run's job id
     topology_id: str
@@ -716,6 +754,10 @@ class TrafficRunOut(BaseModel):
     flows: list[dict[str, Any]]
     flow_count: int
     patterns: list[dict[str, Any]] = []
+    # The everyday traffic asked for ({id, service, pace, seed…}), and how each
+    # pair is doing (live while running, at most 200; empty in listings).
+    everyday: list[dict[str, Any]] = []
+    everyday_pairs: list[EverydayPairOut] = []
     duration_s: int | None
     interval_s: float
     ramp_s: float = 0.0
@@ -1637,6 +1679,10 @@ class DatasetActivity(BaseModel):
       each run, each device cycling through the targets in its own order.
     - ``traffic``: iperf3 from the devices of ``on`` to those of ``to``
       (round-robin), ``protocol`` at ``bitrate`` per flow.
+    - ``everyday``: ordinary requests from the devices of ``on`` to the
+      services running on those of ``to`` (every pair): ``service`` web pages,
+      dns lookups or modbus reads, at a ``pace``, with random gaps that the
+      same ``seed`` repeats.
     - ``wait``: ``seconds`` of nothing.
 
     It starts ``after`` the previous item ends (the items still running till
@@ -1647,7 +1693,7 @@ class DatasetActivity(BaseModel):
     devices of ``also`` start."""
 
     id: ItemId = ""
-    kind: Literal["command", "traffic", "wait"]
+    kind: Literal["command", "traffic", "everyday", "wait"]
     on: DatasetTargets = Field(default_factory=DatasetTargets)
     to: DatasetTargets = Field(default_factory=DatasetTargets)
     command: str = Field(default="", max_length=4000)
@@ -1657,6 +1703,9 @@ class DatasetActivity(BaseModel):
     seconds: float | None = Field(default=None, gt=0, le=172800)
     protocol: Literal["tcp", "udp"] = "tcp"
     bitrate: str = Field(default="1M", pattern=r"^\d+(\.\d+)?[KMGkmg]?$")
+    service: EverydayService = "web"
+    pace: EverydayPace = "normal"
+    seed: int = Field(default=1, ge=0, le=2**31 - 1)
     label: Label = ""
     also: DatasetTargets = Field(default_factory=DatasetTargets)
 
