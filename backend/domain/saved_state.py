@@ -3,8 +3,9 @@ resumes it.
 
 Saving commits each node's container (its whole filesystem: edited configs,
 files, installed packages) to a local image under ``ae3gis.local/snapshot/``;
-the next deploy runs that image in place of the catalog one. Live state is not
-saved — processes, shells, and the kernel's network state. Addressing and
+the next deploy runs that image in place of the catalog one. Files on the
+node's Docker volumes (a PostgreSQL node's databases) are part of the image too
+(``engine.docker_volumes``). Live state is not saved — processes, shells, and the kernel's network state. Addressing and
 routes come back from the plan's startup commands as usual; ``iptables`` rules
 are dumped to a file before the commit (``PREPARE_SCRIPT``) and restored at
 boot (``RESTORE_COMMAND``).
@@ -49,6 +50,14 @@ PREPARE_SCRIPT = (
     f"find {_PID_DIRS} -maxdepth 2 -name '*.pid' -type f 2>/dev/null | "
     f'while read -r f; do mv -f "$f" "$f{_ASIDE}"; done; '
     "sync 2>/dev/null; true"
+)
+
+# The same exec, given the node's volumes as arguments, prints those that are empty.
+# Only what was listed and found empty counts: anything else gets saved.
+EMPTY_VOLUMES_SCRIPT = (
+    'for d in "$@"; do '
+    'if f=$(ls -A "$d" 2>/dev/null) && [ -z "$f" ]; then echo "$d"; fi; '
+    "done; true"
 )
 
 # Run in each node right after its commit: its pid files come back.
