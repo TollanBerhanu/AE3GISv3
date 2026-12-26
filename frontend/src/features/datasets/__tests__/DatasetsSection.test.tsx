@@ -284,4 +284,22 @@ describe('DatasetsSection', () => {
     expect(within(footer()).getByRole('button', { name: 'Deploy' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Record' })).toBeDisabled();
   });
+
+  it('adds everyday traffic, with the seed out of the way', async () => {
+    setup();
+    createRecipe();
+    renderSection();
+    const happens = screen.getByRole('region', { name: 'Activity' });
+    fireEvent.keyDown(within(happens).getByRole('button', { name: /^Add$/ }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Everyday traffic/ }));
+    const item = () => recipes()[0].activity[0];
+    expect(item()).toMatchObject({ kind: 'everyday', stop: 'end', service: 'web', pace: 'normal', seed: 1 });
+    expect(within(happens).queryByLabelText('Seed')).toBeNull();
+    fireEvent.click(within(happens).getByRole('radio', { name: 'Modbus' }));
+    fireEvent.click(within(happens).getByRole('radio', { name: 'Busy' }));
+    expect(item()).toMatchObject({ service: 'modbus', pace: 'busy' });
+    expect(within(happens).getByText('Modbus polling · busy')).toBeInTheDocument();
+    fireEvent.click(within(happens).getByRole('button', { name: /More options/ }));
+    expect(within(happens).getByLabelText('Seed')).toHaveValue(1);
+  });
 });
