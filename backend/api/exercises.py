@@ -1,0 +1,289 @@
+"""Exercises on a topology: writing them, working on them, and the class's progress.
+
+Two halves that never meet: what a student may call answers with ``ExerciseView``
+(built by ``services.exercises.student_view``, which leaves out checks, answers,
+solutions, unopened hints and unearned explanations); everything that shows those
+is behind ``authored``: staff, on a topology of their own.
+
+A setup or a check runs in the background: the view says ``busy`` until it is done.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Response
+from sqlalchemy.orm import Session
+
+from api.access import can_own, owned_topology
+from api.deps import get_db, get_runner, get_settings
+from api.errors import Conflict, NotFound
+from api.schemas import (
+    CheckResultOut,
+    ExerciseAnswerIn,
+    ExerciseDetail,
+    ExerciseIn,
+    ExerciseProgressOut,
+    ExerciseTestOut,
+    ExerciseUpdate,
+    ExerciseView,
+    GoalReviewIn,
+    TryGoalIn,
+)
+from auth import current_identity, require_staff
+from config import Settings
+from db.models import Exercise, Topology
+from services import exercises
+from services.accounts import Identity
+from services.jobs import JobRunner
+
+router = APIRouter(prefix="/api/v1", tags=["exercises"])
+
+HERE = "/topologies/{topology_id}/exercises"
+
+
+# ── working on them ─────────────────────────────────────────────────
+
+
+@router.get(HERE, response_model=list[ExerciseView])
+def list_exercises(
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    topo: Topology = Depends(owned_topology),
+):
+    """The topology's exercises (a lesson copy's: the lesson's), with its owner's
+    current try at each."""
+    return exercises.student_views(db, runner, topo)
+
+
+def working_on(
+    exercise_id: str,
+    db: Session = Depends(get_db),
+    identity: Identity = Depends(current_identity),
+    topo: Topology = Depends(owned_topology),
+) -> Exercise:
+    """The exercise, for the one person who works on it here: the topology's owner."""
+    exercises.check_tryer(identity, topo)
+    return exercises.get_for(db, topo, exercise_id)
+
+
+def _view(db: Session, runner: JobRunner, topo: Topology, ex: Exercise) -> dict:
+    db.expire_all()
+    found = exercises.student_views(db, runner, topo, [ex.id])
+    if not found:
+        raise NotFound("Exercise")
+    return found[0]
+
+
+@router.get(HERE + "/{exercise_id}", response_model=ExerciseView)
+def get_exercise(
+    exercise_id: str,
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    topo: Topology = Depends(owned_topology),
+):
+    return _view(db, runner, topo, exercises.get_for(db, topo, exercise_id))
+
+
+@router.post(HERE + "/{exercise_id}/start", response_model=ExerciseView)
+async def start_exercise(
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    topo: Topology = Depends(owned_topology),
+    ex: Exercise = Depends(working_on),
+):
+    """Start the clock, or, after submitting, a new try (the first one is kept). An
+    exercise with a lab setup runs that first (``busy``), and runs it again when the
+    lab was deployed since. 409 ``bad_state`` when it needs a lab that isn't up."""
+    runner.exercises.start(db, topo, ex)
+    return _view(db, runner, topo, ex)
+
+
+@router.post(HERE + "/{exercise_id}/check", response_model=ExerciseView)
+async def check_exercise(
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    topo: Topology = Depends(owned_topology),
+    ex: Exercise = Depends(working_on),
+):
+    """Check every lab goal that isn't met yet (``busy`` until done; another click
+    joins it). A goal once met stays met. One that could not be checked says so
+    (``outcome`` ``error``) and doesn't count as a try."""
+    runner.exercises.check(db, topo, ex)
+    return _view(db, runner, topo, ex)
+
+
+@router.post(HERE + "/{exercise_id}/goals/{goal_id}/answer", response_model=ExerciseView)
+def answer_goal(
+    goal_id: str,
+    body: ExerciseAnswerIn,
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    topo: Topology = Depends(owned_topology),
+    ex: Exercise = Depends(working_on),
+):
+    """Answer a question: a short answer is compared at once, a written one is kept
+    for the instructor (and can be changed until they mark it met)."""
+    t = exercises.running_try(db, ex, exercises.tryer(topo))
+    exercises.answer(db, ex, t, goal_id, body.answer)
+    return _view(db, runner, topo, ex)
+
+
+@router.post(HERE + "/{exercise_id}/goals/{goal_id}/hint", response_model=ExerciseView)
+def open_hint(
+    goal_id: str,
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    topo: Topology = Depends(owned_topology),
+    ex: Exercise = Depends(working_on),
+):
+    """Open a goal's hint; the instructor sees that it was."""
+    t = exercises.running_try(db, ex, exercises.tryer(topo))
+    exercises.open_hint(db, ex, t, goal_id)
+    return _view(db, runner, topo, ex)
+
+
+@router.post(HERE + "/{exercise_id}/submit", response_model=ExerciseView)
+def submit_exercise(
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    topo: Topology = Depends(owned_topology),
+    ex: Exercise = Depends(working_on),
+):
+    """Stop the clock. The view then has every goal's hint and explanation."""
+    t = exercises.latest_try(db, ex, exercises.tryer(topo))
+    if t is None:
+        exercises.running_try(db, ex, exercises.tryer(topo))  # raises not_started
+    if runner.exercises.busy(ex.id, exercises.tryer(topo)):
+        # Its results would be lost.
+        raise Conflict("Your work is still being checked; submit in a moment", code="exercise_busy")
+    exercises.submit(db, ex, t)
+    return _view(db, runner, topo, ex)
+
+
+# ── writing them (staff, on their own topology) ─────────────────────
+
+
+def authored(
+    db: Session = Depends(get_db),
+    _: Identity = Depends(require_staff),
+    topo: Topology = Depends(owned_topology),
+) -> Topology:
+    return exercises.check_authored(db, topo)
+
+
+@router.post(HERE, response_model=ExerciseDetail, status_code=201)
+def create_exercise(
+    body: ExerciseIn,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    topo: Topology = Depends(authored),
+):
+    """A new exercise. On a published lesson its students see it at once. 409
+    ``not_authorable`` on a student's topology."""
+    ex = exercises.create(db, topo, body.model_dump(), limit=settings.exercise_max_per_topology)
+    return exercises.author_view(ex)
+
+
+@router.post("/topologies/{topology_id}/exercise-check", response_model=CheckResultOut)
+async def try_goal(
+    body: TryGoalIn,
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    topo: Topology = Depends(authored),
+):
+    """Run one goal's check now, saved or not, on your own running lab."""
+    if body.goal.check is None:
+        raise NotFound("Check")
+    return await runner.exercises.try_goal(db, topo, body.goal.model_dump())
+
+
+@router.post(
+    "/topologies/{topology_id}/exercise-test", response_model=ExerciseTestOut, status_code=202
+)
+async def test_exercise(
+    body: ExerciseIn,
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    topo: Topology = Depends(authored),
+):
+    """Prove that every goal can be met, on your own running lab (which it
+    changes): the setup, then goal by goal the solution and its check. Read it back
+    with GET until ``running`` is false."""
+    return runner.exercises.test(db, topo, body.model_dump())
+
+
+@router.get("/topologies/{topology_id}/exercise-test", response_model=ExerciseTestOut | None)
+def get_test(runner: JobRunner = Depends(get_runner), topo: Topology = Depends(authored)):
+    """The topology's last test (null: none since the server started)."""
+    return runner.exercises.test_state(topo.id)
+
+
+def _own_exercise(
+    exercise_id: str,
+    db: Session = Depends(get_db),
+    identity: Identity = Depends(require_staff),
+) -> Exercise:
+    """A staff member's exercise: whoever may edit its topology."""
+    ex = db.get(Exercise, exercise_id)
+    topo = db.get(Topology, ex.topology_id) if ex else None
+    if topo is None or not can_own(db, identity, topo):
+        raise NotFound("Exercise")
+    return ex
+
+
+@router.get("/exercises/{exercise_id}", response_model=ExerciseDetail)
+def get_detail(ex: Exercise = Depends(_own_exercise)):
+    """The whole exercise, answers and all."""
+    return exercises.author_view(ex)
+
+
+@router.put("/exercises/{exercise_id}", response_model=ExerciseDetail)
+def update_exercise(
+    body: ExerciseUpdate,
+    db: Session = Depends(get_db),
+    ex: Exercise = Depends(_own_exercise),
+):
+    """Save it; students see it at once. What they met stays met, except goals
+    whose check or accepted answers changed. 409 ``version_conflict``."""
+    data = body.model_dump(exclude={"version"})
+    return exercises.author_view(exercises.update(db, ex, data, expected=body.version))
+
+
+@router.delete("/exercises/{exercise_id}", status_code=204)
+def delete_exercise(db: Session = Depends(get_db), ex: Exercise = Depends(_own_exercise)):
+    """Delete it with every student's tries."""
+    exercises.delete(db, ex)
+    return Response(status_code=204)
+
+
+# ── how the class is doing ──────────────────────────────────────────
+
+
+@router.get("/exercises/{exercise_id}/progress", response_model=ExerciseProgressOut)
+def get_progress(db: Session = Depends(get_db), ex: Exercise = Depends(_own_exercise)):
+    """Every student of the class: goals met, when, tries, hints opened, answers."""
+    return exercises.class_progress(db, db.get(Topology, ex.topology_id), ex)
+
+
+@router.put("/exercises/{exercise_id}/progress/{user_id}/goals/{goal_id}", status_code=204)
+def review_goal(
+    user_id: str,
+    goal_id: str,
+    body: GoalReviewIn,
+    db: Session = Depends(get_db),
+    ex: Exercise = Depends(_own_exercise),
+):
+    """Mark a student's goal met (or not) and leave them a comment."""
+    student = exercises.student_of(db, db.get(Topology, ex.topology_id), user_id)
+    exercises.review(db, ex, student, body.number, goal_id, met=body.met, comment=body.comment)
+    return Response(status_code=204)
+
+
+@router.delete("/exercises/{exercise_id}/progress/{user_id}", status_code=204)
+def clear_progress(
+    user_id: str, db: Session = Depends(get_db), ex: Exercise = Depends(_own_exercise)
+):
+    """Forget a student's tries, so they start from nothing."""
+    exercises.clear_tries(
+        db, ex, exercises.student_of(db, db.get(Topology, ex.topology_id), user_id)
+    )
+    return Response(status_code=204)

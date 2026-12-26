@@ -1,0 +1,682 @@
+"""Exercises: writing them, a student's tries, and who sees what.
+
+An exercise belongs to a staff member's topology. A student works on it in
+their lesson copy: ``home`` leads from the copy to the topology whose exercises
+it has. Their tries belong to the exercise and to them (``ExerciseTry``), so
+resetting the copy, or unpublishing the lesson (which removes the copy), keeps
+them. They go with the exercise, its topology or the student's account.
+
+**What a student sees** is ``student_view`` and nothing else: titles,
+instructions, whether a goal has a hint, a hint they opened, the explanation of
+a goal they met (of every goal once they submitted), and their own answers.
+Checks, accepted answers, solutions, the lab setup, unopened hints and
+unearned explanations never leave the server for a student. They are in no
+topology JSON (so in no record, export or copy), no job, event or log, and the
+agent's tools read ``agent_view``, which has less than the student's.
+
+**A try** runs from Start to Submit; the first and the latest one are kept.
+Everything that changes one goes through ``_edit``, which re-reads the row under
+a lock: a check that finishes while the student opens a hint loses neither.
+
+Runs in the lab (setup, checks, "Try it now", "Test this exercise") are
+``services.exercise_runs``.
+"""
+
+from __future__ import annotations
+
+import copy
+import threading
+from collections import defaultdict
+from collections.abc import Callable
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import delete as sql_delete
+from sqlalchemy import select
+from sqlalchemy import update as sql_update
+from sqlalchemy.orm import Session
+
+from api.errors import Conflict, Forbidden, NotFound
+from db.models import STAFF_ROLES, Exercise, ExerciseTry, Topology, User, utcnow
+from domain import exercises as domain
+from services import jobs
+from services.accounts import Identity, student_ids_of, teacher_of
+
+if TYPE_CHECKING:
+    from services.jobs import JobRunner
+
+Json = dict[str, Any]
+
+# Whoever has no account (accounts off).
+NOBODY = ""
+
+# Tries are read, changed and written back whole; requests (threads) and checks
+# (the loop) both do it.
+_LOCK = threading.Lock()
+
+
+# ── whose exercises, whose tries ────────────────────────────────────
+
+
+def home(db: Session, topo: Topology) -> Topology | None:
+    """The topology whose exercises ``topo`` has: its lesson for a student's
+    lesson copy (None once that is no longer published), else itself."""
+    if topo.source_id is None:
+        return topo
+    source = db.get(Topology, topo.source_id)
+    return source if source is not None and source.published else None
+
+
+def tryer(topo: Topology) -> str:
+    """Whose tries a topology shows: its owner's."""
+    return topo.owner_id or NOBODY
+
+
+def for_topology(db: Session, topo: Topology) -> list[Exercise]:
+    source = home(db, topo)
+    if source is None:
+        return []
+    return list(
+        db.scalars(
+            select(Exercise)
+            .where(Exercise.topology_id == source.id)
+            .order_by(Exercise.created_at, Exercise.id)
+        )
+    )
+
+
+def get_for(db: Session, topo: Topology, exercise_id: str) -> Exercise:
+    """An exercise of the topology (or of the lesson it is a copy of)."""
+    found = next((e for e in for_topology(db, topo) if e.id == exercise_id), None)
+    if found is None:
+        raise NotFound("Exercise")
+    return found
+
+
+def check_tryer(identity: Identity, topo: Topology) -> None:
+    """Only the topology's owner works on its exercises; staff reading a
+    student's copy see the student's try and leave it alone."""
+    if identity.user_id is not None and identity.user_id != topo.owner_id:
+        raise Forbidden("Only the student can work on their exercise", code="not_owner")
+
+
+def check_authored(db: Session, topo: Topology) -> Topology:
+    """Exercises are written on a staff member's own topology (the caller is
+    staff and may edit it: ``api.access.owned_topology`` + ``require_staff``)."""
+    owner = db.get(User, topo.owner_id) if topo.owner_id else None
+    if topo.source_id or (owner is not None and owner.role not in STAFF_ROLES):
+        raise Conflict(
+            "Exercises belong to an instructor's own topology, not to a student's",
+            code="not_authorable",
+        )
+    return topo
+
+
+# ── writing ─────────────────────────────────────────────────────────
+
+
+def author_view(ex: Exercise) -> Json:
+    """Everything, for whoever writes it."""
+    return {
+        "id": ex.id,
+        "topology_id": ex.topology_id,
+        "title": ex.title,
+        "instructions": ex.instructions or "",
+        "goals": ex.goals or [],
+        "setup": ex.setup or {"steps": [], "traffic": []},
+        "time_limit_min": ex.time_limit_min,
+        "tutor_allowed": bool(ex.tutor_allowed),
+        "version": ex.version,
+        "created_at": ex.created_at,
+        "updated_at": ex.updated_at,
+    }
+
+
+FIELDS = ("title", "instructions", "goals", "setup", "time_limit_min", "tutor_allowed")
+
+
+def create(db: Session, topo: Topology, body: Json, *, limit: int) -> Exercise:
+    if len(for_topology(db, topo)) >= limit:
+        raise Conflict(
+            f"A topology can have {limit} exercises; delete one first", code="exercise_limit"
+        )
+    ex = Exercise(topology_id=topo.id, version=1, **{k: body[k] for k in FIELDS})
+    db.add(ex)
+    db.commit()
+    db.refresh(ex)
+    return ex
+
+
+def update(db: Session, ex: Exercise, body: Json, *, expected: int | None) -> Exercise:
+    """Save it. Students see it at once; what they met stays met unless the way
+    that goal is checked changed (``domain.exercises.goal_key``)."""
+    with _LOCK:
+        db.refresh(ex)
+        if expected is not None and expected != ex.version:
+            raise Conflict(
+                "This exercise was changed elsewhere; reopen it before saving",
+                code="version_conflict",
+                current_version=ex.version,
+            )
+        for k in FIELDS:
+            setattr(ex, k, body[k])
+        ex.version += 1
+        db.commit()
+    db.refresh(ex)
+    return ex
+
+
+def delete(db: Session, ex: Exercise) -> None:
+    """With every student's tries at it."""
+    db.delete(ex)
+    db.commit()
+
+
+def copy_all(db: Session, source_id: str, target_id: str) -> None:
+    """A staff member's duplicate of a topology gets its exercises, without
+    anyone's tries. Goal ids stay: they mean nothing outside their exercise."""
+    for ex in db.scalars(
+        select(Exercise).where(Exercise.topology_id == source_id).order_by(Exercise.created_at)
+    ):
+        db.add(
+            Exercise(
+                topology_id=target_id,
+                version=1,
+                created_at=ex.created_at,  # their order
+                **{k: copy.deepcopy(getattr(ex, k)) for k in FIELDS},
+            )
+        )
+    db.commit()
+
+
+# ── tries ───────────────────────────────────────────────────────────
+
+
+def tries_of(db: Session, exercise_ids: list[str], user_id: str) -> dict[str, list[ExerciseTry]]:
+    out: dict[str, list[ExerciseTry]] = defaultdict(list)
+    for t in db.scalars(
+        select(ExerciseTry)
+        .where(ExerciseTry.exercise_id.in_(exercise_ids), ExerciseTry.user_id == user_id)
+        .order_by(ExerciseTry.number)
+    ):
+        out[t.exercise_id].append(t)
+    return out
+
+
+def latest_try(db: Session, ex: Exercise, user_id: str) -> ExerciseTry | None:
+    return db.scalars(
+        select(ExerciseTry)
+        .where(ExerciseTry.exercise_id == ex.id, ExerciseTry.user_id == user_id)
+        .order_by(ExerciseTry.number.desc())
+    ).first()
+
+
+def running_try(db: Session, ex: Exercise, user_id: str) -> ExerciseTry:
+    t = latest_try(db, ex, user_id)
+    if t is None:
+        raise Conflict("Start the exercise first", code="not_started")
+    if t.submitted_at is not None:
+        raise Conflict("You have submitted this exercise", code="submitted")
+    return t
+
+
+def begin(db: Session, ex: Exercise, user_id: str, *, setup_at: datetime | None) -> ExerciseTry:
+    """A new try, its clock starting now; the one in progress if there is one
+    (a second click). Of the finished ones only the first is kept beside it."""
+    with _LOCK:
+        db.expire_all()
+        last = latest_try(db, ex, user_id)
+        if last is not None and last.submitted_at is None:
+            if setup_at is not None:
+                last.setup_at = setup_at
+            db.commit()
+            return last
+        db.execute(
+            sql_delete(ExerciseTry).where(
+                ExerciseTry.exercise_id == ex.id,
+                ExerciseTry.user_id == user_id,
+                ExerciseTry.number > 1,
+            )
+        )
+        t = ExerciseTry(
+            exercise_id=ex.id,
+            user_id=user_id,
+            number=(last.number if last else 0) + 1,
+            started_at=utcnow(),
+            setup_at=setup_at,
+            progress={},
+        )
+        db.add(t)
+        db.commit()
+        db.refresh(t)
+        return t
+
+
+def _edit(db: Session, try_id: str, change: Callable[[ExerciseTry, Json], None]) -> bool:
+    """Read the try afresh, change its progress, write it back. False: it is gone."""
+    with _LOCK:
+        db.expire_all()
+        t = db.get(ExerciseTry, try_id)
+        if t is None:
+            return False
+        progress = copy.deepcopy(t.progress or {})
+        change(t, progress)
+        t.progress = progress
+        db.commit()
+        return True
+
+
+def _still_running(t: ExerciseTry) -> None:
+    if t.submitted_at is not None:
+        raise Conflict("You have submitted this exercise", code="submitted")
+
+
+def _goal(ex: Exercise, goal_id: str, kinds: tuple[str, ...] | None = None) -> Json:
+    goal = next((g for g in ex.goals or [] if g["id"] == goal_id), None)
+    if goal is None or (kinds and goal["kind"] not in kinds):
+        raise NotFound("Goal")
+    return goal
+
+
+def record_checks(
+    db: Session, exercise_id: str, try_id: str, goals: list[Json], found: dict[str, Json]
+) -> None:
+    """What a check of ``goals`` (as they were when it started) found: goal id ->
+    ``{"status": "met" | "unmet" | "error", "reason": …}``. Dropped for a try
+    submitted meanwhile. The result carries the key of the goal it checked, so it
+    doesn't count for one that was edited meanwhile."""
+    now = utcnow().isoformat()
+
+    def change(t: ExerciseTry, progress: Json) -> None:
+        if t.submitted_at is not None:
+            return
+        for goal in goals:
+            res = found.get(goal["id"])
+            if res is None:
+                continue
+            p = domain.current(goal, progress.get(goal["id"]))
+            if p.get("met_at"):
+                continue
+            p.update(key=domain.goal_key(goal), checked_at=now)
+            p.pop("outcome", None)
+            p.pop("reason", None)
+            if res["status"] == "met":
+                p.update(met_at=now, met_by="check", tries=p.get("tries", 0) + 1)
+            elif res["status"] == "unmet":
+                p.update(outcome="unmet", tries=p.get("tries", 0) + 1)
+            else:  # it could not run: not a try, and never a failed goal
+                p.update(outcome="error", reason=res.get("reason") or "failed")
+            progress[goal["id"]] = p
+
+    _edit(db, try_id, change)
+
+
+def answer(db: Session, ex: Exercise, t: ExerciseTry, goal_id: str, text: str) -> None:
+    """A short answer is compared at once; a written one waits for a person."""
+    goal = _goal(ex, goal_id, ("answer", "written"))
+    text = text.strip()
+    now = utcnow().isoformat()
+
+    def change(row: ExerciseTry, progress: Json) -> None:
+        _still_running(row)
+        p = domain.current(goal, progress.get(goal_id))
+        if p.get("met_at"):
+            raise Conflict("This goal is already met", code="goal_met")
+        p.update(key=domain.goal_key(goal), answer=text, answered_at=now)
+        if goal["kind"] == "answer":
+            p["tries"] = p.get("tries", 0) + 1
+            if domain.accepts(goal.get("answers") or [], text):
+                p.pop("outcome", None)
+                p.update(met_at=now, met_by="answer")
+            else:
+                p["outcome"] = "unmet"
+        progress[goal_id] = p
+
+    _edit(db, t.id, change)
+
+
+def open_hint(db: Session, ex: Exercise, t: ExerciseTry, goal_id: str) -> None:
+    goal = _goal(ex, goal_id)
+    if not (goal.get("hint") or "").strip():
+        raise NotFound("Hint")
+
+    def change(row: ExerciseTry, progress: Json) -> None:
+        _still_running(row)
+        progress.setdefault(goal_id, {}).setdefault("hint_at", utcnow().isoformat())
+
+    _edit(db, t.id, change)
+
+
+def submit(db: Session, ex: Exercise, t: ExerciseTry) -> None:
+    """Stop the clock and keep the goals as they are now. A second click is the same."""
+
+    def change(row: ExerciseTry, progress: Json) -> None:
+        if row.submitted_at is not None:
+            return
+        row.submitted_at = utcnow()
+        row.goals = domain.snapshot(ex.goals or [])
+        row.time_limit_min = ex.time_limit_min
+
+    _edit(db, t.id, change)
+
+
+def review(
+    db: Session,
+    ex: Exercise,
+    user_id: str,
+    number: int,
+    goal_id: str,
+    *,
+    met: bool | None,
+    comment: str | None,
+) -> None:
+    """The instructor marks a goal met (or not) and leaves a comment."""
+    t = db.scalar(
+        select(ExerciseTry).where(
+            ExerciseTry.exercise_id == ex.id,
+            ExerciseTry.user_id == user_id,
+            ExerciseTry.number == number,
+        )
+    )
+    if t is None:
+        raise NotFound("Try")
+    goal = next((g for g in _goals_of(ex, t) if g["id"] == goal_id), None)
+    if goal is None:
+        raise NotFound("Goal")
+    now = utcnow().isoformat()
+
+    def change(row: ExerciseTry, progress: Json) -> None:
+        p = domain.current(goal, progress.get(goal_id))
+        p.update(key=goal.get("key") or domain.goal_key(goal), reviewed_at=now)
+        if comment is not None:
+            p["comment"] = comment.strip()
+        if met is True and not p.get("met_at"):
+            p.pop("outcome", None)
+            p.pop("reason", None)
+            p.update(met_at=now, met_by="instructor")
+        elif met is False:
+            p.pop("met_at", None)
+            p.pop("met_by", None)
+        progress[goal_id] = p
+
+    _edit(db, t.id, change)
+
+
+def _goals_of(ex: Exercise, t: ExerciseTry | None) -> list[Json]:
+    """The goals a try is about: as submitted, else as they are now."""
+    if t is not None and t.submitted_at is not None and t.goals is not None:
+        return t.goals
+    return ex.goals or []
+
+
+# ── what a student sees ─────────────────────────────────────────────
+
+
+def student_view(
+    ex: Exercise,
+    tries: list[ExerciseTry],
+    *,
+    busy: Json | None = None,
+    problem: str | None = None,
+    deployed_at: datetime | None = None,
+) -> Json:
+    """The exercise as whoever works on it sees it: never a check, an accepted
+    answer, a solution or the setup's commands. ``deployed_at``: since when the
+    lab on screen is up (None: it is not)."""
+    t = tries[-1] if tries else None
+    submitted = t is not None and t.submitted_at is not None
+    now_by_id = {g["id"]: g for g in ex.goals or []}
+    goals = []
+    for g in _goals_of(ex, t):
+        now = now_by_id.get(g["id"], {})
+        p = domain.current(g, (t.progress or {}).get(g["id"])) if t else {}
+        met = bool(p.get("met_at"))
+        hint = (now.get("hint") or "").strip()
+        goals.append(
+            {
+                "id": g["id"],
+                "title": g["title"],
+                "kind": g["kind"],
+                "has_hint": bool(hint),
+                "hint": hint if hint and (p.get("hint_at") or submitted) else None,
+                "explanation": ((now.get("explanation") or "").strip() or None)
+                if met or submitted
+                else None,
+                "met": met,
+                "met_at": p.get("met_at"),
+                "outcome": p.get("outcome"),
+                "problem": domain.REASONS.get(p.get("reason", ""), domain.REASONS["failed"])
+                if p.get("outcome") == "error"
+                else None,
+                "answer": p.get("answer"),
+                "comment": p.get("comment") or None,
+            }
+        )
+    limit = t.time_limit_min if submitted else ex.time_limit_min
+    current = None
+    if t is not None:
+        current = {
+            "number": t.number,
+            "started_at": t.started_at,
+            "submitted_at": t.submitted_at,
+            "over_by_s": domain.over_by(t.started_at, t.submitted_at or utcnow(), limit),
+        }
+    # The setup runs again on a lab deployed since it last ran.
+    stale = bool(
+        t is not None
+        and not submitted
+        and domain.has_setup(ex.setup)
+        and deployed_at is not None
+        and (t.setup_at is None or t.setup_at < deployed_at)
+    )
+    return {
+        "id": ex.id,
+        "title": ex.title,
+        "instructions": ex.instructions or "",
+        "time_limit_min": limit,
+        "tutor_allowed": bool(ex.tutor_allowed),
+        "needs_lab": domain.needs_lab(ex.goals or [], ex.setup),
+        "has_setup": domain.has_setup(ex.setup),
+        "needs_setup_again": stale,
+        "goals": goals,
+        "current_try": current,
+        "busy": busy,
+        "problem": problem,
+        "now": utcnow(),
+    }
+
+
+def student_views(
+    db: Session, runner: JobRunner, topo: Topology, exercise_ids: list[str] | None = None
+) -> list[Json]:
+    found = [e for e in for_topology(db, topo) if exercise_ids is None or e.id in exercise_ids]
+    who = tryer(topo)
+    tries = tries_of(db, [e.id for e in found], who)
+    up = jobs.last_deploy_finished(db, topo.id) if topo.status == "deployed" else None
+    runs = runner.exercises
+    return [
+        student_view(
+            e,
+            tries.get(e.id, []),
+            busy=runs.busy(e.id, who) if runs else None,
+            problem=runs.problem(e.id, who) if runs else None,
+            deployed_at=up,
+        )
+        for e in found
+    ]
+
+
+def agent_view(views: list[Json]) -> list[Json]:
+    """What the agent and the tutor get: the goals and whether they are met.
+    Not even hints the student opened, or the explanations they earned."""
+    return [
+        {
+            "id": v["id"],
+            "title": v["title"],
+            "instructions": v["instructions"],
+            "started": v["current_try"] is not None,
+            "submitted": bool(v["current_try"] and v["current_try"]["submitted_at"]),
+            "goals": [{k: g[k] for k in ("title", "kind", "met")} for g in v["goals"]],
+        }
+        for v in views
+    ]
+
+
+# ── the tutor while a student is working ────────────────────────────
+
+
+def tutor_pause(db: Session, identity: Identity, topology_id: str | None) -> Exercise | None:
+    """The exercise a student is working on (started, not submitted) that doesn't
+    allow the AI tutor: on this topology, or with None on any."""
+    if not identity.is_student or not identity.user_id:
+        return None
+    rows = db.execute(
+        select(Exercise, Topology.id)
+        .join(ExerciseTry, ExerciseTry.exercise_id == Exercise.id)
+        .join(Topology, Topology.source_id == Exercise.topology_id)
+        .where(
+            ExerciseTry.user_id == identity.user_id,
+            ExerciseTry.submitted_at.is_(None),
+            Exercise.tutor_allowed.is_(False),
+            Topology.owner_id == identity.user_id,
+            Topology.retired_at.is_(None),
+        )
+    ).all()
+    return next((ex for ex, tid in rows if topology_id is None or tid == topology_id), None)
+
+
+def refuse_tutor(db: Session, identity: Identity, topology_id: str | None) -> None:
+    ex = tutor_pause(db, identity, topology_id)
+    if ex is not None:
+        raise Forbidden(
+            f"The tutor is off while you work on “{ex.title}”. It's back once you submit it",
+            code="tutor_paused",
+            exercise_id=ex.id,
+        )
+
+
+# ── what the instructor sees ────────────────────────────────────────
+
+
+def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
+    goals = _goals_of(ex, t)
+    rows, done = [], []
+    for g in goals:
+        p = domain.current(g, (t.progress or {}).get(g["id"]))
+        # A person's mark says nothing about when the student got there: a
+        # written answer counts from when it was handed in, others not at all.
+        by_person = p.get("met_by") == "instructor"
+        at = p.get("answered_at") if g["kind"] == "written" else p.get("met_at")
+        if by_person and g["kind"] != "written":
+            at = None
+        done.append((g["id"], domain.parse(at)))
+        rows.append(
+            {
+                "id": g["id"],
+                "title": g["title"],
+                "kind": g["kind"],
+                "met": bool(p.get("met_at")),
+                "met_at": p.get("met_at"),
+                "met_by": p.get("met_by"),
+                "outcome": p.get("outcome"),
+                "problem": p.get("reason") if p.get("outcome") == "error" else None,
+                "tries": p.get("tries", 0),
+                "hint_at": p.get("hint_at"),
+                "answer": p.get("answer"),
+                "answered_at": p.get("answered_at"),
+                "comment": p.get("comment") or None,
+                "to_read": g["kind"] == "written"
+                and bool(p.get("answer"))
+                and not p.get("met_at")
+                and (p.get("reviewed_at") or "") < (p.get("answered_at") or ""),
+            }
+        )
+    took = domain.goal_times(t.started_at, done)
+    for row in rows:
+        row["took_s"] = took.get(row["id"])
+    limit = t.time_limit_min if t.submitted_at is not None else ex.time_limit_min
+    last = max((at for _, at in done if at is not None), default=None)
+    end = t.submitted_at or last
+    return {
+        "number": t.number,
+        "started_at": t.started_at,
+        "submitted_at": t.submitted_at,
+        "over_by_s": domain.over_by(t.started_at, t.submitted_at or utcnow(), limit),
+        "time_s": max(0, round((end - t.started_at).total_seconds())) if end else None,
+        "met": sum(r["met"] for r in rows),
+        "total": len(rows),
+        "goals": rows,
+    }
+
+
+def class_progress(db: Session, topo: Topology, ex: Exercise) -> Json:
+    """Every student of the class the topology is taught to, with their first
+    try and, if they started over, their latest."""
+    students = (
+        db.execute(
+            select(User.id, User.username)
+            .where(User.id.in_(student_ids_of(topo.owner_id)))
+            .order_by(User.username)
+        ).all()
+        if topo.owner_id
+        else []
+    )
+    ids = {uid for uid, _ in students}
+    tries: dict[str, list[ExerciseTry]] = defaultdict(list)
+    for t in db.scalars(
+        select(ExerciseTry).where(ExerciseTry.exercise_id == ex.id).order_by(ExerciseTry.number)
+    ):
+        if t.user_id in ids:
+            tries[t.user_id].append(t)
+    return {
+        "id": ex.id,
+        "title": ex.title,
+        "time_limit_min": ex.time_limit_min,
+        "goals": [{"id": g["id"], "title": g["title"], "kind": g["kind"]} for g in ex.goals or []],
+        "students": [
+            {
+                "id": uid,
+                "username": name,
+                "first": _try_out(ex, tries[uid][0]) if tries.get(uid) else None,
+                "latest": _try_out(ex, tries[uid][-1]) if len(tries.get(uid, [])) > 1 else None,
+            }
+            for uid, name in students
+        ],
+    }
+
+
+def student_of(db: Session, topo: Topology, user_id: str) -> str:
+    """A student of the class the topology is taught to (404 for anyone else)."""
+    if topo.owner_id is None or teacher_of(db, user_id) != topo.owner_id:
+        raise NotFound("Student")
+    return user_id
+
+
+def clear_tries(db: Session, ex: Exercise, user_id: str) -> None:
+    with _LOCK:
+        db.execute(
+            sql_delete(ExerciseTry).where(
+                ExerciseTry.exercise_id == ex.id, ExerciseTry.user_id == user_id
+            )
+        )
+        db.commit()
+
+
+# ── accounts coming and going ───────────────────────────────────────
+
+
+def forget_user(db: Session, user_id: str) -> None:
+    """The account is being removed (the caller commits)."""
+    db.execute(sql_delete(ExerciseTry).where(ExerciseTry.user_id == user_id))
+
+
+def adopt_tries(db: Session, user_id: str) -> None:
+    """Accounts were switched on: self-practice becomes the admin's, like the
+    topologies it was done on (the caller commits)."""
+    theirs = select(ExerciseTry.exercise_id).where(ExerciseTry.user_id == user_id)
+    db.execute(
+        sql_update(ExerciseTry)
+        .where(ExerciseTry.user_id == NOBODY, ExerciseTry.exercise_id.not_in(theirs))
+        .values(user_id=user_id)
+        .execution_options(synchronize_session=False)
+    )

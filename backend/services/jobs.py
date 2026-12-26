@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from config import Settings
     from services.artifacts import ArtifactStore
     from services.checkpoints import Checkpoints
+    from services.exercise_runs import ExerciseRuns
     from services.images import ImageManager
     from services.live import LiveHub
 
@@ -197,6 +198,8 @@ class JobRunner:
         # Named checkpoints (services.checkpoints), set by the app too: destroys
         # let it remove the snapshot images nothing refers to any more.
         self.checkpoints: Checkpoints | None = None
+        # Exercise runs in progress (services.exercise_runs), set by the app.
+        self.exercises: ExerciseRuns | None = None
         # The live lab view (services.pulse.PulseService), set by its ``register``.
         self.pulse: Any = None
         self._handlers: dict[str, Handler] = {}

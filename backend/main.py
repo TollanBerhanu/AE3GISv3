@@ -27,6 +27,7 @@ from api import (
     classroom,
     datasets,
     deployment,
+    exercises,
     images,
     jobs,
     monitors,
@@ -61,6 +62,7 @@ from services.checkpoints import Checkpoints
 from services.datasets import build as dataset_build
 from services.datasets import recording as dataset_recording
 from services.deployment import register_handlers
+from services.exercise_runs import ExerciseRuns
 from services.images import ImageManager
 from services.joblogs import JobLogStore
 from services.jobs import JobRunner, recover_stale_jobs
@@ -132,6 +134,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
         settings.checkpoints_dir, runner, limit=settings.max_checkpoints
     )
     runner.checkpoints.register()
+    runner.exercises = ExerciseRuns(runner)
     image_manager = ImageManager(settings, runner, Sources(settings, node_catalog.sources()))
     image_manager.register()
     runner.images = image_manager
@@ -186,6 +189,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
             if retired := lessons.resume(runner, engine):
                 log.info("Settling %d retired lesson cop(ies)", retired)
         yield
+        runner.exercises.cancel_all()
         # Long builds are cancelled rather than awaited, so a restart (or a dev
         # reload) does not hang on them; everything else finishes.
         await runner.shutdown(cancel_kinds=SHUTDOWN_CANCEL_KINDS, stop_kinds=SHUTDOWN_STOP_KINDS)
@@ -229,6 +233,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
         traffic.router,
         scenario.router,
         background.router,
+        exercises.router,
         datasets.router,
         pulse_api.router,
         webui.router,
