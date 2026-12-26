@@ -583,7 +583,7 @@ accepted answer or an unopened hint).
   `topologies/{id}/background/runs` (202 + a run of commands kept running; stop via
   `jobs/{id}/stop`), `background/runs/{id}`;
   `topologies/{id}/exercises` (list; POST: staff, own topology), `…/{eid}` (a try as
-  its student sees it; `busy` while something runs: poll), `…/{eid}/start|check|submit`,
+  its student sees it; `busy` while something runs: poll), `…/{eid}/start|check|submit` (submit looks at the lab once more; `anyway`),
   `…/{eid}/goals/{gid}/answer|hint`; `exercises/{eid}` (GET/PUT/DELETE, the author's),
   `…/progress` (the class), `…/progress/{user}[/goals/{gid}]` (clear; met + comment);
   `topologies/{id}/exercise-check` (one goal now), `…/exercise-test` (solutions, then checks);

@@ -1009,9 +1009,15 @@ records, `services/exercise_runs.py` what runs in a lab.
 - **A goal** is met by a *check* (can one device reach another, or not, by ping or
   a TCP port; or a command's exit code or output), by a *short answer* that
   matches one of the accepted ones, or by a *person* reading a written answer.
-  Once met it stays met, so a goal like "the HMI still reaches the PLC" is met
-  as soon as it is checked, even before anything was changed ("Test this
-  exercise" says so).
+  Once met it stays met.
+- **`hold` goals are checked again at Submit** (a check goal's switch, for
+  something the student mustn't break on the way). `submit` always looks at the lab
+  first: goals not met yet, and met ones with `hold`. If one isn't met, is no
+  longer true (`held: "no"`, shown as `lost`, not counted) or couldn't be looked
+  at (`"error"`, still counted, and the instructor sees it), the try goes on
+  until the student fixes it or submits `anyway`, which looks again too, so no
+  call gets around it. The clock stops at the press, not when the look is over. "Test
+  this exercise" checks these goals again after every solution ran.
 - **The answers never leave the server.** Exercises have their own tables: a
   lesson copy, an export and the topology's JSON don't hold them. What a student
   gets is built field by field (`student_view`): titles, what is met, a hint
@@ -1661,7 +1667,9 @@ the `exercise` slice is its last word, so a reload or another tab loses nothing.
 `actions.ts` polls while a view says `busy`. `ExerciseWork` is what a student
 sees and `ExerciseEditor` the form (its draft stays in the store until saved,
 and leaving the editor asks first). `ProgressSheet` is the class. Exercises
-are exported to a file of their own from the section's ⋯ menu.
+are exported to a file of their own from the section's ⋯ menu. The form shows what
+every exercise needs; a goal's hint, explanation and solution are in its ⋯ menu until
+they exist, and the time limit, tutor and lab preparation under More options.
 
 ## 7. From topology to running containers
 
@@ -1936,8 +1944,8 @@ Deferred features, with the seams already in place — see
   long chats, per-user token budgets, and pushing a tutor's hint into a
   student's terminal.
 - **Exercises** (§5.7d): a checkpoint of the student's lab at submission, values
-  that differ per student, a live view of the class, goals that must still hold
-  at Submit, and authoring through the agent.
+  that differ per student, a live view of the class, and authoring through the
+  agent.
 - More accounts: several classes per instructor (the `classes` table allows
   it), moving a student to another class, sharing lessons between staff, lab
   caps per class.
