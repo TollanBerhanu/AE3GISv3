@@ -27,6 +27,8 @@ import socket
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from docker.errors import NotFound
+
 from domain.images import LABEL_FINGERPRINT
 from domain.plan import LabPlan
 from domain.saved_state import EMPTY_VOLUMES_SCRIPT, FINISH_SCRIPT, PREPARE_SCRIPT
@@ -383,13 +385,16 @@ class KatharaEngine:
 
     async def inspect_images(self, refs: list[str]) -> dict[str, ImageInfo | None]:
         def _inspect() -> dict[str, ImageInfo | None]:
-            by_tag: dict[str, Any] = {}
-            for img in self._docker().images.list():
-                for t in img.tags or []:
-                    by_tag[t] = img
+            client = self._docker()
+            # Summaries: ``images.list`` inspects every image on the host, and fails
+            # when one goes meanwhile (another lab's save makes and removes some).
+            ids = {t: s["Id"] for s in client.api.images() for t in s.get("RepoTags") or []}
             out: dict[str, ImageInfo | None] = {}
             for ref in refs:
-                img = by_tag.get(normalize_ref(ref))
+                img = None
+                if image_id := ids.get(normalize_ref(ref)):
+                    with contextlib.suppress(NotFound):
+                        img = client.images.get(image_id)
                 out[ref] = (
                     ImageInfo(
                         ref=ref,

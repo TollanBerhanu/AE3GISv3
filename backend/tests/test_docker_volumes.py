@@ -10,6 +10,7 @@ import tarfile
 from types import SimpleNamespace
 
 import pytest
+from docker.errors import NotFound
 
 from domain.saved_state import EMPTY_VOLUMES_SCRIPT
 from engine.base import EngineState
@@ -228,3 +229,25 @@ def test_only_volumes_seen_to_be_empty_count_as_empty(tmp_path):
         ["sh", "-c", EMPTY_VOLUMES_SCRIPT, "sh", *paths], capture_output=True, text=True
     )
     assert out.returncode == 0 and out.stdout.splitlines() == [str(tmp_path / "empty")]
+
+
+def test_images_going_while_they_are_looked_up_do_not_matter(monkeypatch):
+    # Another lab's save removes its own images at any moment.
+    class Images:
+        def images(self):
+            return [
+                {"Id": "a", "RepoTags": ["httpd:alpine"]},
+                {"Id": "b", "RepoTags": [f"{REPO}:db-t1.tmp"]},
+                {"Id": "c", "RepoTags": None},
+            ]
+
+        def get(self, image_id):
+            if image_id != "a":
+                raise NotFound("No such image")
+            return SimpleNamespace(id="a", labels={}, attrs={"Architecture": "arm64"})
+
+    engine = KatharaEngine()
+    monkeypatch.setattr(engine, "_docker", lambda: SimpleNamespace(api=Images(), images=Images()))
+    out = asyncio.run(engine.inspect_images(["httpd:alpine", f"{REPO}:db-t1.tmp", "missing"]))
+    assert out["httpd:alpine"].arch == "arm64"
+    assert out[f"{REPO}:db-t1.tmp"] is None and out["missing"] is None
