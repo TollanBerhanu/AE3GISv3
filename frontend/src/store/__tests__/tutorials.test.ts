@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clearHistory, redo, undo, useAppStore } from '../index';
 import type { TopologyData, TutorialCommandCell } from '@/types/topology';
-import { isTutorialUnsaved, nextCell, progressOf } from '@/features/tutorials/model';
+import { commandsBefore, isTutorialUnsaved, nextCell, progressOf } from '@/features/tutorials/model';
 
 const S = () => useAppStore.getState();
 const tutorials = () => (S().topology as TopologyData).tutorials ?? [];
@@ -66,6 +66,21 @@ describe('tutorial authoring (topology slice)', () => {
     expect(tutorials().map((t) => t.id)).toEqual([id, copy]);
   });
 
+  it('drops an explanation with the command it explains; undo brings both back', () => {
+    const id = S().addTutorial();
+    const cmd = S().addTutorialCell(id, 'command', undefined, { containerId: 'h1', command: 'id' })!;
+    const cell = () => tutorials()[0].cells[0] as TutorialCommandCell;
+    S().updateTutorialCell(id, cmd, { explanation: 'Shows who you are.' });
+    S().updateTutorialCell(id, cmd, { containerId: 'h2', command: 'id' }); // same command: still true
+    expect(cell().explanation).toBe('Shows who you are.');
+    S().updateTutorialCell(id, cmd, { command: 'whoami' });
+    expect(cell()).toEqual({ id: cmd, kind: 'command', containerId: 'h2', command: 'whoami' });
+    undo();
+    expect(cell()).toMatchObject({ command: 'id', explanation: 'Shows who you are.' });
+    S().updateTutorialCell(id, cmd, { explanation: '' });
+    expect(cell()).not.toHaveProperty('explanation');
+  });
+
   it('keeps cells whose node was deleted, and unknown fields round-trip', () => {
     const node = hostIn();
     const id = S().addTutorial();
@@ -118,6 +133,19 @@ describe('tutorial UI (tutorial slice)', () => {
 });
 
 describe('tutorial model', () => {
+  it('lists the commands typed before a step on the same node', () => {
+    const id = S().addTutorial();
+    const add = (containerId: string, command: string) => S().addTutorialCell(id, 'command', undefined, { containerId, command })!;
+    add('h1', 'ssh root@10.0.5.20');
+    add('h2', 'tcpdump');
+    add('h1', ' ');
+    add('h1', 'ls');
+    const last = add('h1', 'cat notes');
+    const cell = (cellId: string) => tutorials()[0].cells.find((c) => c.id === cellId) as TutorialCommandCell;
+    expect(commandsBefore(tutorials()[0], cell(last))).toEqual(['ssh root@10.0.5.20', 'ls']);
+    expect(commandsBefore(tutorials()[0], tutorials()[0].cells[0] as TutorialCommandCell)).toEqual([]);
+  });
+
   it('counts progress and finds the next step after the latest run', () => {
     const id = S().addTutorial();
     S().addTutorialCell(id, 'markdown');

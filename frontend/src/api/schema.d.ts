@@ -96,6 +96,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explain
+         * @description What a tutorial's command and its options do, for whoever has the agent or
+         *     the tutor. Nothing is stored: an instructor saves the text with the step.
+         */
+        post: operations["explain_api_v1_agent_explain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/status": {
         parameters: {
             query?: never;
@@ -2061,6 +2082,7 @@ export interface components {
             } | null;
             /** Selection */
             selection?: string[];
+            step?: components["schemas"]["AgentStepContext"] | null;
             /** Topology Id */
             topology_id?: string | null;
             /** Topology Name */
@@ -2070,6 +2092,21 @@ export interface components {
         AgentDecisionIn: {
             /** Approve */
             approve: boolean;
+        };
+        /**
+         * AgentExplainIn
+         * @description A tutorial's command to explain, sent inline: it may not be saved yet.
+         */
+        AgentExplainIn: {
+            /** Before */
+            before?: string[];
+            /** Command */
+            command: string;
+        };
+        /** AgentExplainOut */
+        AgentExplainOut: {
+            /** Explanation */
+            explanation: string;
         };
         /** AgentMessageOut */
         AgentMessageOut: {
@@ -2122,6 +2159,18 @@ export interface components {
             provider?: string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * AgentStepContext
+         * @description The tutorial step a question was asked under.
+         */
+        AgentStepContext: {
+            /** Before */
+            before?: string[];
+            /** Command */
+            command: string;
+            /** Explanation */
+            explanation?: string | null;
         };
         /** ApiTokenCreated */
         ApiTokenCreated: {
@@ -5401,6 +5450,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentSendOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    explain_api_v1_agent_explain_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentExplainIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentExplainOut"];
                 };
             };
             /** @description Validation Error */

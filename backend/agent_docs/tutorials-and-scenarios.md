@@ -7,6 +7,9 @@ Both live inside the topology and are edited with `edit_topology`.
   no raw HTML) and `command` cells (`containerId` + `command`). In the Tutorials
   panel, Run types a command cell into that device's normal terminal, so later cells
   run inside what earlier ones started (an `ssh` session, a Python REPL).
+- A command cell may carry an `explanation` (Markdown: what the command does, then a
+  line per option), shown to students under the step. The instructor generates and
+  reviews it in the editor. Changing a cell's `command` removes its explanation.
 - `setup` = what **Configure lab** runs headless before the tutorial: `steps`
   (`{containerId, command}` in order, `set_tutorial_setup`) and background traffic.
 - Ops: `add_tutorial {title}`, `add_cell {tutorial, kind, source | device+command,
