@@ -650,6 +650,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exercises/{exercise_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Detail
+         * @description The whole exercise, answers and all.
+         */
+        get: operations["get_detail_api_v1_exercises__exercise_id__get"];
+        /**
+         * Update Exercise
+         * @description Save it; students see it at once. What they met stays met, except goals
+         *     whose check or accepted answers changed. 409 ``version_conflict``.
+         */
+        put: operations["update_exercise_api_v1_exercises__exercise_id__put"];
+        post?: never;
+        /**
+         * Delete Exercise
+         * @description Delete it with every student's tries.
+         */
+        delete: operations["delete_exercise_api_v1_exercises__exercise_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Progress
+         * @description Every student of the class: goals met, when, tries, hints opened, answers.
+         */
+        get: operations["get_progress_api_v1_exercises__exercise_id__progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/progress/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Clear Progress
+         * @description Forget a student's tries, so they start from nothing.
+         */
+        delete: operations["clear_progress_api_v1_exercises__exercise_id__progress__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/progress/{user_id}/goals/{goal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Review Goal
+         * @description Mark a student's goal met (or not) and leave them a comment.
+         */
+        put: operations["review_goal_api_v1_exercises__exercise_id__progress__user_id__goals__goal_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/images": {
         parameters: {
             query?: never;
@@ -1530,6 +1619,200 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/topologies/{topology_id}/exercise-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try Goal
+         * @description Run one goal's check now, saved or not, on your own running lab.
+         */
+        post: operations["try_goal_api_v1_topologies__topology_id__exercise_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercise-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Test
+         * @description The topology's last test (null: none since the server started).
+         */
+        get: operations["get_test_api_v1_topologies__topology_id__exercise_test_get"];
+        put?: never;
+        /**
+         * Test Exercise
+         * @description Prove that every goal can be met, on your own running lab (which it
+         *     changes): the setup, then goal by goal the solution and its check. Read it back
+         *     with GET until ``running`` is false.
+         */
+        post: operations["test_exercise_api_v1_topologies__topology_id__exercise_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Exercises
+         * @description The topology's exercises (a lesson copy's: the lesson's), with its owner's
+         *     current try at each.
+         */
+        get: operations["list_exercises_api_v1_topologies__topology_id__exercises_get"];
+        put?: never;
+        /**
+         * Create Exercise
+         * @description A new exercise. On a published lesson its students see it at once. 409
+         *     ``not_authorable`` on a student's topology.
+         */
+        post: operations["create_exercise_api_v1_topologies__topology_id__exercises_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Exercise */
+        get: operations["get_exercise_api_v1_topologies__topology_id__exercises__exercise_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Exercise
+         * @description Check every lab goal that isn't met yet (``busy`` until done; another click
+         *     joins it). A goal once met stays met. One that could not be checked says so
+         *     (``outcome`` ``error``) and doesn't count as a try.
+         */
+        post: operations["check_exercise_api_v1_topologies__topology_id__exercises__exercise_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/goals/{goal_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Goal
+         * @description Answer a question: a short answer is compared at once, a written one is kept
+         *     for the instructor (and can be changed until they mark it met).
+         */
+        post: operations["answer_goal_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/goals/{goal_id}/hint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Hint
+         * @description Open a goal's hint; the instructor sees that it was.
+         */
+        post: operations["open_hint_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__hint_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Exercise
+         * @description Start the clock, or, after submitting, a new try (the first one is kept). An
+         *     exercise with a lab setup runs that first (``busy``), and runs it again when the
+         *     lab was deployed since. 409 ``bad_state`` when it needs a lab that isn't up.
+         */
+        post: operations["start_exercise_api_v1_topologies__topology_id__exercises__exercise_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Exercise
+         * @description Stop the clock. The view then has every goal's hint and explanation.
+         */
+        post: operations["submit_exercise_api_v1_topologies__topology_id__exercises__exercise_id__submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/topologies/{topology_id}/export": {
         parameters: {
             query?: never;
@@ -2194,6 +2477,8 @@ export interface components {
             before?: string[];
             /** Command */
             command: string;
+            /** Topology Id */
+            topology_id?: string | null;
         };
         /** AgentExplainOut */
         AgentExplainOut: {
@@ -2263,6 +2548,8 @@ export interface components {
             command: string;
             /** Explanation */
             explanation?: string | null;
+            /** Topology Id */
+            topology_id?: string | null;
         };
         /** ApiTokenCreated */
         ApiTokenCreated: {
@@ -2891,6 +3178,31 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** CheckResultOut */
+        CheckResultOut: {
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Exit Code */
+            exit_code?: number | null;
+            /**
+             * Output
+             * @default
+             */
+            output: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "met" | "unmet" | "error";
+        };
         /** CheckpointIn */
         CheckpointIn: {
             /** Name */
@@ -2937,6 +3249,27 @@ export interface components {
              * @default false
              */
             tutor_enabled: boolean;
+        };
+        /**
+         * CommandCheck
+         * @description ``command`` on ``node`` succeeds, or, with ``contains``, prints that text
+         *     (ignoring case and extra spaces). Only the command enters the node.
+         */
+        CommandCheck: {
+            /** Command */
+            command: string;
+            /**
+             * Contains
+             * @default
+             */
+            contains: string;
+            /** Node */
+            node: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "command";
         };
         /** ContextOut */
         ContextOut: {
@@ -3752,6 +4085,246 @@ export interface components {
              */
             service: "web" | "dns" | "modbus";
         };
+        /** ExerciseAnswerIn */
+        ExerciseAnswerIn: {
+            /** Answer */
+            answer: string;
+        };
+        /** ExerciseBusy */
+        ExerciseBusy: {
+            /**
+             * What
+             * @enum {string}
+             */
+            what: "setup" | "check";
+        };
+        /**
+         * ExerciseDetail
+         * @description The whole exercise, answers and all: for whoever writes it.
+         */
+        ExerciseDetail: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Goals */
+            goals: components["schemas"]["ExerciseGoal"][];
+            /** Id */
+            id: string;
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            setup?: components["schemas"]["ExerciseSetup"];
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+            /** Topology Id */
+            topology_id: string;
+            /**
+             * Tutor Allowed
+             * @default false
+             */
+            tutor_allowed: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** ExerciseGoal */
+        ExerciseGoal: {
+            /** Answers */
+            answers?: string[];
+            /** Check */
+            check?: (components["schemas"]["ReachCheck"] | components["schemas"]["CommandCheck"]) | null;
+            /**
+             * Explanation
+             * @default
+             */
+            explanation: string;
+            /**
+             * Hint
+             * @default
+             */
+            hint: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "written";
+            /** Solution */
+            solution?: components["schemas"]["NodeCommand"][];
+            /** Title */
+            title: string;
+        };
+        /** ExerciseIn */
+        ExerciseIn: {
+            /** Goals */
+            goals: components["schemas"]["ExerciseGoal"][];
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            setup?: components["schemas"]["ExerciseSetup"];
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Tutor Allowed
+             * @default false
+             */
+            tutor_allowed: boolean;
+        };
+        /** ExerciseProgressOut */
+        ExerciseProgressOut: {
+            /** Goals */
+            goals: components["schemas"]["GoalTitle"][];
+            /** Id */
+            id: string;
+            /** Students */
+            students: components["schemas"]["StudentProgress"][];
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ExerciseSetup
+         * @description What happens in the lab when a student starts, unseen by them.
+         */
+        ExerciseSetup: {
+            /** Steps */
+            steps?: components["schemas"]["SetupCommand"][];
+            /** Traffic */
+            traffic?: components["schemas"]["ExerciseTraffic"][];
+        };
+        /** ExerciseTestGoal */
+        ExerciseTestGoal: {
+            /** Id */
+            id: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Output
+             * @default
+             */
+            output: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "running" | "ok" | "already" | "failed" | "error" | "skipped";
+        };
+        /** ExerciseTestOut */
+        ExerciseTestOut: {
+            /** Finished At */
+            finished_at?: string | null;
+            /** Goals */
+            goals: components["schemas"]["ExerciseTestGoal"][];
+            /** Problem */
+            problem?: string | null;
+            /** Running */
+            running: boolean;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /**
+         * ExerciseTraffic
+         * @description Everyday traffic while the exercise runs (see ``EverydayTraffic``).
+         */
+        ExerciseTraffic: {
+            /**
+             * Pace
+             * @default normal
+             * @enum {string}
+             */
+            pace: "quiet" | "normal" | "busy";
+            /** Receivers */
+            receivers: string[];
+            /** Senders */
+            senders: string[];
+            /**
+             * Service
+             * @default web
+             * @enum {string}
+             */
+            service: "web" | "dns" | "modbus";
+        };
+        /** ExerciseUpdate */
+        ExerciseUpdate: {
+            /** Goals */
+            goals: components["schemas"]["ExerciseGoal"][];
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            setup?: components["schemas"]["ExerciseSetup"];
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Tutor Allowed
+             * @default false
+             */
+            tutor_allowed: boolean;
+            /** Version */
+            version?: number | null;
+        };
+        /**
+         * ExerciseView
+         * @description An exercise as whoever works on it sees it. Never what is checked, the
+         *     accepted answers, a solution or the lab setup's commands.
+         */
+        ExerciseView: {
+            busy?: components["schemas"]["ExerciseBusy"] | null;
+            current_try?: components["schemas"]["TryView"] | null;
+            /** Goals */
+            goals: components["schemas"]["GoalView"][];
+            /** Has Setup */
+            has_setup: boolean;
+            /** Id */
+            id: string;
+            /** Instructions */
+            instructions: string;
+            /** Needs Lab */
+            needs_lab: boolean;
+            /**
+             * Needs Setup Again
+             * @default false
+             */
+            needs_setup_again: boolean;
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            /** Problem */
+            problem?: string | null;
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+            /** Tutor Allowed */
+            tutor_allowed: boolean;
+        };
         /** FlowSampleOut */
         FlowSampleOut: {
             /** Bps */
@@ -3927,6 +4500,61 @@ export interface components {
             ref: string;
             /** Url */
             url: string;
+        };
+        /** GoalReviewIn */
+        GoalReviewIn: {
+            /** Comment */
+            comment?: string | null;
+            /** Met */
+            met?: boolean | null;
+            /** Number */
+            number: number;
+        };
+        /** GoalTitle */
+        GoalTitle: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "written";
+            /** Title */
+            title: string;
+        };
+        /**
+         * GoalView
+         * @description A goal as a student sees it. ``hint`` once they opened it, ``explanation``
+         *     once they met it (both, for every goal, once they submitted).
+         */
+        GoalView: {
+            /** Answer */
+            answer?: string | null;
+            /** Comment */
+            comment?: string | null;
+            /** Explanation */
+            explanation?: string | null;
+            /** Has Hint */
+            has_hint: boolean;
+            /** Hint */
+            hint?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "written";
+            /** Met */
+            met: boolean;
+            /** Met At */
+            met_at?: string | null;
+            /** Outcome */
+            outcome?: ("unmet" | "error") | null;
+            /** Problem */
+            problem?: string | null;
+            /** Title */
+            title: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -4464,6 +5092,13 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** NodeCommand */
+        NodeCommand: {
+            /** Command */
+            command: string;
+            /** Node */
+            node: string;
+        };
         /**
          * NodeSelector
          * @description Nodes by id and/or by type, subnet or role; ``exclude`` applies last.
@@ -4670,6 +5305,73 @@ export interface components {
              */
             site_count: number;
         };
+        /** ProgressGoal */
+        ProgressGoal: {
+            /** Answer */
+            answer?: string | null;
+            /** Answered At */
+            answered_at?: string | null;
+            /** Comment */
+            comment?: string | null;
+            /** Hint At */
+            hint_at?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "written";
+            /** Met */
+            met: boolean;
+            /** Met At */
+            met_at?: string | null;
+            /** Met By */
+            met_by?: ("check" | "answer" | "instructor") | null;
+            /** Outcome */
+            outcome?: ("unmet" | "error") | null;
+            /** Problem */
+            problem?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * To Read
+             * @default false
+             */
+            to_read: boolean;
+            /** Took S */
+            took_s?: number | null;
+            /**
+             * Tries
+             * @default 0
+             */
+            tries: number;
+        };
+        /** ProgressTry */
+        ProgressTry: {
+            /** Goals */
+            goals: components["schemas"]["ProgressGoal"][];
+            /** Met */
+            met: number;
+            /** Number */
+            number: number;
+            /**
+             * Over By S
+             * @default 0
+             */
+            over_by_s: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Time S */
+            time_s?: number | null;
+            /** Total */
+            total: number;
+        };
         /** PublishIn */
         PublishIn: {
             /** Published */
@@ -4694,6 +5396,28 @@ export interface components {
             routers?: components["schemas"]["PoolEntry"][] | null;
             /** Switches */
             switches?: components["schemas"]["PoolEntry"][] | null;
+        };
+        /**
+         * ReachCheck
+         * @description ``node`` can reach ``to`` (``blocked``: can't): on a TCP port, or by ping.
+         */
+        ReachCheck: {
+            /**
+             * Blocked
+             * @default false
+             */
+            blocked: boolean;
+            /** Node */
+            node: string;
+            /** Port */
+            port?: number | null;
+            /** To */
+            to: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "reach";
         };
         /** ReconcileResult */
         ReconcileResult: {
@@ -4994,6 +5718,18 @@ export interface components {
             token: string;
             user: components["schemas"]["UserOut"];
         };
+        /** SetupCommand */
+        SetupCommand: {
+            /** Command */
+            command: string;
+            /**
+             * Keep
+             * @default false
+             */
+            keep: boolean;
+            /** Node */
+            node: string;
+        };
         /** SignupIn */
         SignupIn: {
             /** Join Code */
@@ -5122,6 +5858,15 @@ export interface components {
             last_seen_at?: string | null;
             /** Topology Count */
             topology_count: number;
+            /** Username */
+            username: string;
+        };
+        /** StudentProgress */
+        StudentProgress: {
+            first?: components["schemas"]["ProgressTry"] | null;
+            /** Id */
+            id: string;
+            latest?: components["schemas"]["ProgressTry"] | null;
             /** Username */
             username: string;
         };
@@ -5416,6 +6161,27 @@ export interface components {
             offered_bps?: number | null;
             /** T */
             t: number;
+        };
+        /** TryGoalIn */
+        TryGoalIn: {
+            goal: components["schemas"]["ExerciseGoal"];
+        };
+        /** TryView */
+        TryView: {
+            /** Number */
+            number: number;
+            /**
+             * Over By S
+             * @default 0
+             */
+            over_by_s: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Submitted At */
+            submitted_at?: string | null;
         };
         /** UserOut */
         UserOut: {
@@ -6722,6 +7488,209 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DatasetBuildOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_detail_api_v1_exercises__exercise_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_exercise_api_v1_exercises__exercise_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExerciseUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_exercise_api_v1_exercises__exercise_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_progress_api_v1_exercises__exercise_id__progress_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseProgressOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_progress_api_v1_exercises__exercise_id__progress__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                user_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_goal_api_v1_exercises__exercise_id__progress__user_id__goals__goal_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                user_id: string;
+                goal_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -8445,6 +9414,393 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    try_goal_api_v1_topologies__topology_id__exercise_check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TryGoalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResultOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_test_api_v1_topologies__topology_id__exercise_test_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseTestOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_exercise_api_v1_topologies__topology_id__exercise_test_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExerciseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_exercises_api_v1_topologies__topology_id__exercises_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_exercise_api_v1_topologies__topology_id__exercises_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExerciseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_exercise_api_v1_topologies__topology_id__exercises__exercise_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_exercise_api_v1_topologies__topology_id__exercises__exercise_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_goal_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__answer_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+                topology_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExerciseAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_hint_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__hint_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+                topology_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_exercise_api_v1_topologies__topology_id__exercises__exercise_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_exercise_api_v1_topologies__topology_id__exercises__exercise_id__submit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
                 };
             };
             /** @description Validation Error */

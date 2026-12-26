@@ -12,11 +12,14 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
   stepChats: {},
   busyTerminals: {},
 
-  // Tutorials and Datasets share the right column: opening one closes the other.
+  // Tutorials, Datasets and Exercises share the right column: opening one closes the others.
   setTutorialsOpen: (tutorialsOpen) =>
     set((s) => {
       s.tutorialsOpen = tutorialsOpen;
-      if (tutorialsOpen) s.datasetsOpen = false;
+      if (tutorialsOpen) {
+        s.datasetsOpen = false;
+        s.exercisesOpen = false;
+      }
     }, false, 'setTutorialsOpen'),
 
   openTutorial: (tutorialId, options) =>
@@ -25,6 +28,7 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
       s.activeTutorialId = tutorialId;
       s.tutorialsOpen = true;
       s.datasetsOpen = false;
+      s.exercisesOpen = false;
       if (options?.edit) s.editingTutorials[tutorialId] = true;
     }, false, 'openTutorial'),
 

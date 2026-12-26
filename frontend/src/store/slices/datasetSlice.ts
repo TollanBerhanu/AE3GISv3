@@ -1,7 +1,7 @@
 import type { DatasetSlice, SliceCreator } from '../types';
 
 /** The Datasets section: open recipe tabs (the recipes themselves live in the topology).
- *  It shares the right column with Tutorials: opening one closes the other. */
+ *  It shares the right column with Tutorials and Exercises: opening one closes the others. */
 export const createDatasetSlice: SliceCreator<DatasetSlice> = (set) => ({
   datasetsOpen: false,
   openRecipeIds: [],
@@ -13,8 +13,10 @@ export const createDatasetSlice: SliceCreator<DatasetSlice> = (set) => ({
   setDatasetsOpen: (open) =>
     set((s) => {
       s.datasetsOpen = open;
-      if (open) s.tutorialsOpen = false;
-      else {
+      if (open) {
+        s.tutorialsOpen = false;
+        s.exercisesOpen = false;
+      } else {
         s.activeGroupId = null;
         s.previewGroupId = null;
       }
@@ -30,6 +32,7 @@ export const createDatasetSlice: SliceCreator<DatasetSlice> = (set) => ({
       s.activeRecipeId = recipeId;
       s.datasetsOpen = true;
       s.tutorialsOpen = false;
+      s.exercisesOpen = false;
     }, false, 'openRecipe'),
 
   closeRecipe: (recipeId) =>
