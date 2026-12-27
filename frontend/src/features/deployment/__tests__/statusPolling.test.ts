@@ -8,6 +8,7 @@ vi.mock('@/api/client', async (orig) => {
 vi.mock('../actions', () => ({ refreshFromServer: vi.fn() }));
 
 import * as api from '@/api/client';
+import { toast } from '@/ui';
 import { refreshFromServer } from '../actions';
 import { startPolling, stopPolling } from '../statusPolling';
 
@@ -36,5 +37,25 @@ describe('status polling', () => {
     // Our version stays until the record is actually taken, so a save with
     // unsaved edits still reports the conflict.
     expect(S().version).toBe(1);
+  });
+
+  it('says nothing when a submitted lab was copied, and that it wasn’t when it wasn’t', async () => {
+    const [success, warning] = [vi.spyOn(toast, 'success'), vi.spyOn(toast, 'warning')];
+    const copy = async (status: string) => {
+      const job = { id: `j-${status}`, kind: 'submission', status: 'running', steps: [] };
+      const runtime = { topology_id: 'topo-1', status: 'deployed', version: 1, activity: [], nodes: [], saved: null, deployed_at: null };
+      vi.mocked(api.getRuntime).mockResolvedValueOnce({ ...runtime, active_job: job } as unknown as api.Runtime);
+      startPolling('topo-1');
+      await vi.waitFor(() => expect(S().activeJob?.id).toBe(job.id));
+      vi.mocked(api.getRuntime).mockResolvedValue({ ...runtime, active_job: null } as unknown as api.Runtime);
+      vi.mocked(api.getJob).mockResolvedValue({ ...job, status, error: status === 'failed' ? 'disk full' : null } as unknown as api.Job);
+      startPolling('topo-1');
+      await vi.waitFor(() => expect(S().lastJob?.id).toBe(job.id));
+    };
+    await copy('succeeded');
+    expect(success).not.toHaveBeenCalled();
+    expect(warning).not.toHaveBeenCalled();
+    await copy('failed');
+    await vi.waitFor(() => expect(warning).toHaveBeenCalledWith(expect.stringContaining('didn’t get a copy'), expect.anything()));
   });
 });

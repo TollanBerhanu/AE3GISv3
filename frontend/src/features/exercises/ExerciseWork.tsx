@@ -15,7 +15,12 @@ import { useExerciseRole } from './useExercises';
  *  one button to check them all, and Submit. Its author gets Edit and the class here too. */
 export function ExerciseWork({ view, author }: { view: ExerciseView; author: boolean }) {
   const { works, owner } = useExerciseRole();
-  const { deployed, accounts } = useAppShallow((s) => ({ deployed: s.deployStatus === 'deployed', accounts: !!s.authRequired }));
+  const { deployed, accounts, handsIn, stopped } = useAppShallow((s) => ({
+    deployed: s.deployStatus === 'deployed',
+    accounts: !!s.authRequired,
+    handsIn: s.user?.role === 'student',
+    stopped: !!s.savedState,
+  }));
   const [submitting, setSubmitting] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -116,7 +121,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         </footer>
       ) : null}
 
-      {submitting ? <SubmitDialog view={view} deployed={deployed} accounts={accounts} onClose={() => setSubmitting(false)} /> : null}
+      {submitting ? <SubmitDialog view={view} deployed={deployed} accounts={accounts} lab={!handsIn ? null : deployed || stopped ? 'copied' : view.needs_lab ? 'missing' : null} onClose={() => setSubmitting(false)} /> : null}
       <Dialog
         open={restarting}
         onOpenChange={setRestarting}
@@ -154,7 +159,14 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
 }
 
 /** Asks once, looks at the lab a last time, and comes back only if there is something to say. */
-function SubmitDialog({ view, deployed, accounts, onClose }: { view: ExerciseView; deployed: boolean; accounts: boolean; onClose: () => void }) {
+function SubmitDialog({ view, deployed, accounts, lab, onClose }: {
+  view: ExerciseView;
+  deployed: boolean;
+  accounts: boolean;
+  /** Whether the instructor gets a copy of the lab (null: nothing to say). */
+  lab: 'copied' | 'missing' | null;
+  onClose: () => void;
+}) {
   const [pressed, setPressed] = useState(false);
   const [sending, setSending] = useState(false);
   const { unmet, lost, unseen, held } = atSubmit(view.goals);
@@ -198,7 +210,10 @@ function SubmitDialog({ view, deployed, accounts, onClose }: { view: ExerciseVie
     >
       <div className="space-y-1.5 text-xs text-fg-muted" aria-live="polite">
         {checking ? null : lines.filter(Boolean).map((line) => <p key={line} className="text-fg">{line}</p>)}
-        <p>This stops the clock and shows the explanations.</p>
+        <p>
+          This stops the clock and shows the explanations.
+          {lab === 'copied' ? ' Your instructor gets a copy of your lab.' : lab !== 'missing' ? '' : blind ? ' Your instructor gets no copy of your lab.' : ' Your lab isn’t deployed, so your instructor gets no copy of it.'}
+        </p>
       </div>
     </Dialog>
   );

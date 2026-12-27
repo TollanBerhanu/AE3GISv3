@@ -2,6 +2,7 @@
 // the panel, the top bar and ⌘K. The server holds everything: a try, its clock
 // and its goals survive a reload, and a setup or check is polled until it is done.
 import * as api from '@/api/client';
+import { startPolling } from '@/features/deployment/statusPolling';
 import { useAppStore } from '@/store';
 import { toast } from '@/ui';
 import { cleaned, draftDirty, fromFile, inputOf, newExercise, toFile } from './model';
@@ -74,7 +75,11 @@ export const checkWork = (id: string) => act(id, api.checkExercise, "Couldn't ch
  *  (`anyway` skips that question). Whether it is submitted; null when the call failed. */
 export async function submitExercise(id: string, anyway: boolean): Promise<boolean | null> {
   if (!(await act(id, (t, e) => api.submitExercise(t, e, anyway), "Couldn't submit"))) return null;
-  return !!useAppStore.getState().exercises.find((e) => e.id === id)?.current_try?.submitted_at;
+  const st = useAppStore.getState();
+  const submitted = !!st.exercises.find((e) => e.id === id)?.current_try?.submitted_at;
+  // The lab is being copied for the instructor: look now, not at the next slow poll.
+  if (submitted && st.backendId && st.deployStatus === 'deployed') startPolling(st.backendId);
+  return submitted;
 }
 export const openHint = (id: string, goalId: string) => act(id, (t, e) => api.openGoalHint(t, e, goalId), "Couldn't open the hint");
 export const answerGoal = (id: string, goalId: string, answer: string) =>

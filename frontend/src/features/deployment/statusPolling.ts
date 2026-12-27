@@ -65,6 +65,9 @@ async function tick(topologyId: string) {
       if (finished && (finished.kind === 'checkpoint' || finished.kind === 'restore')) {
         reportCheckpointJob(finished, details);
         if (finished.kind === 'restore' && finished.status === 'succeeded') void takeRestoredDesign(topologyId);
+      } else if (finished?.kind === 'submission') {
+        // The copy of a submitted lab: only news when there is none.
+        if (finished.status !== 'succeeded') toast.warning('Your instructor didn’t get a copy of your lab', { description: 'It couldn’t be saved. Your work is submitted all the same.', duration: 10000, action: details });
       } else if (finished?.status === 'failed') {
         useAppStore.getState().setDeployStatus(rt.status as typeof st.deployStatus, finished.error ?? 'Job failed');
         toast.error(finished.kind === 'deploy' ? 'Deploy failed' : 'Destroy failed', { description: finished.error ?? undefined, duration: 10000, action: details });

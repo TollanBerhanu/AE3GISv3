@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation } from 'react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import * as api from '@/api/client';
 import type { ExerciseDetail, ExerciseView, GoalView } from '@/api/client';
@@ -27,8 +28,9 @@ const view = (over: Partial<ExerciseView> = {}): ExerciseView => ({
 function show(exercises: ExerciseView[], open: string | null = null) {
   vi.spyOn(api, 'listExercises').mockResolvedValue(exercises);
   act(() => { S().setExercises('t1', exercises); S().setActiveExercise(open); });
-  return render(<TooltipProvider><ExercisesButton /><ExercisesSection onSave={vi.fn()} /></TooltipProvider>);
+  return render(<MemoryRouter><TooltipProvider><ExercisesButton /><ExercisesSection onSave={vi.fn()} /><Where /></TooltipProvider></MemoryRouter>);
 }
+const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
 const as = (user: typeof INSTRUCTOR | typeof STUDENT, over: object = {}) => useAppStore.setState({
   authRequired: true, user: user as never, owner: user as never, sourceId: user.role === 'student' ? 'src' : null, ...over,
 });
@@ -165,6 +167,23 @@ describe('a student', () => {
     expect(submit).toHaveBeenCalledWith('t1', 'e1', true);
   });
 
+  it('knows whether the instructor gets a copy of the lab', async () => {
+    const ask = async (over: object) => {
+      act(() => { useAppStore.setState({ deployStatus: 'deployed', savedState: null, ...over }); });
+      const { unmount } = show([view({ current_try: TRY, goals: [goal({ met: true })] })], 'e1');
+      fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+      const text = (await screen.findByRole('dialog')).textContent;
+      unmount();
+      return text;
+    };
+    expect(await ask({})).toContain('Your instructor gets a copy of your lab.');
+    // Saved and destroyed: that is the lab they hand in.
+    expect(await ask({ deployStatus: 'idle', savedState: { created_at: NOW, nodes: 3 } })).toContain('gets a copy');
+    expect(await ask({ deployStatus: 'idle' })).toContain('so your instructor gets no copy of it');
+    // Practising on one's own: nobody to hand it to.
+    expect(await ask({ authRequired: false, user: null, owner: null })).not.toContain('instructor');
+  });
+
   it('is told the lab has to be prepared again after a new deploy', () => {
     show([view({ current_try: TRY, needs_setup_again: true })], 'e1');
     expect(screen.getByText(/This is a new lab/)).toBeInTheDocument();
@@ -299,6 +318,33 @@ describe('the author', () => {
     expect(review).toHaveBeenCalledWith('e1', 'u2', 'g1', { number: 1, met: true, comment: 'Good' });
     await waitFor(() => expect(within(sheet).queryByText('1 to read')).not.toBeInTheDocument());
   });
+});
+
+it('the class opens a lab as it was submitted, or sees why there is none', async () => {
+  as(INSTRUCTOR);
+  const done = (lab: object | null) => ({ number: 1, started_at: TRY.started_at, submitted_at: NOW, over_by_s: 0, time_s: 60, met: 0, total: 0, goals: [], lab: lab as never });
+  const student = (id: string, lab: object | null) => ({ id, username: id, latest: null, first: done(lab) });
+  vi.spyOn(api, 'getExerciseProgress').mockResolvedValue({
+    id: 'e1', title: 'Segment it', time_limit_min: null, goals: [],
+    students: [student('ana', { status: 'saved', saved_at: NOW }), student('bob', { status: 'none' }), student('cy1', { status: 'saving' }), student('dan', { status: 'failed', error: 'disk full' }), student('eve', null)],
+  });
+  const open = vi.spyOn(api, 'openSubmittedLab').mockResolvedValue({ id: 't9' } as never);
+  show([view()], 'e1');
+  fireEvent.click(screen.getByRole('button', { name: 'Class' }));
+  const sheet = await screen.findByRole('dialog');
+  const look = async (name: string) => { fireEvent.click(await within(sheet).findByRole('button', { name: `${name}’s work` })); };
+  await look('bob');
+  expect(within(sheet).getByText('No lab was running')).toBeInTheDocument();
+  await look('cy1');
+  expect(within(sheet).getByText('Saving their lab…')).toBeInTheDocument();
+  await look('dan');
+  expect(within(sheet).getByText('Their lab couldn’t be saved')).toHaveAttribute('title', 'disk full');
+  await look('eve');
+  expect(within(sheet).queryByRole('button', { name: 'Open lab' })).not.toBeInTheDocument();
+  await look('ana');
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Open lab' }));
+  await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/t/t9'));
+  expect(open).toHaveBeenCalledWith('e1', 'ana', 1);
 });
 
 it('needs a saved topology', () => {
