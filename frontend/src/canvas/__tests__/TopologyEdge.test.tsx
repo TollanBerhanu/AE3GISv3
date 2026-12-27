@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { TooltipProvider } from '@/ui';
 import type { TrafficDir } from '@/store';
+import type { Line } from '../edges/geometry';
 import { shifted } from '../edges/routing';
 import { TopologyEdge } from '../edges/TopologyEdge';
 
@@ -11,8 +12,8 @@ vi.mock('@xyflow/react', async (importOriginal) => ({
   useInternalNode: (id: string) => ({ width: 100, height: 40, internals: { positionAbsolute: { x: id === 'a' ? 0 : 300, y: 0 } } }),
 }));
 
-function lines(traffic?: TrafficDir) {
-  const props = { id: 'c1', source: 'a', target: 'b', data: { variant: 'link', kind: 'container', connectionId: 'c1', active: true, traffic } } as never;
+function lines(traffic?: TrafficDir, variant = 'link') {
+  const props = { id: 'c1', source: 'a', target: 'b', data: { variant, kind: 'container', connectionId: 'c1', active: true, traffic } } as never;
   const { container } = render(<TooltipProvider><svg><TopologyEdge {...props as object as Parameters<typeof TopologyEdge>[0]} /></svg></TooltipProvider>);
   return [...container.querySelectorAll('.react-flow__edge-path')].map((p) => ({
     path: p.getAttribute('d'), moving: p.classList.contains('edge-traffic'), back: p.classList.contains('edge-traffic-rev'),
@@ -34,8 +35,14 @@ describe('a link on the canvas', () => {
     ]);
   });
 
+  it('keeps clear of what it crosses when it leaves its subnet', () => {
+    const [clear, ...rest] = lines('fwd', 'wan');
+    expect(clear).toEqual({ path: 'M100,20 L300,20', moving: false, back: false });
+    expect(rest).toHaveLength(1);
+  });
+
   it('keeps the two lines apart at any angle', () => {
-    const line = [{ x: 0, y: 0 }, { x: 30, y: 40 }];
+    const line: Line = [{ x: 0, y: 0 }, { x: 30, y: 40 }];
     const [a, b] = [shifted(line, 2), shifted(line, -2)];
     expect(Math.hypot(a[0].x - b[0].x, a[0].y - b[0].y)).toBeCloseTo(4);
     expect(Math.hypot(a[1].x - a[0].x, a[1].y - a[0].y)).toBeCloseTo(50);
