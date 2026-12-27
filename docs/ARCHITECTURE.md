@@ -1075,7 +1075,11 @@ records, `services/exercise_runs.py` what runs in a lab.
   lab left running, its traffic too, whichever exercise it was. A lab has one traffic
   run at a time, so a run someone started themselves is theirs to stop: the exercise
   (or its test) is refused until then (409 `traffic_active`), never started without
-  its traffic.
+  its traffic. One exercise at a time prepares a lab (409 `job_active`). An exercise
+  still in progress whose traffic or kept commands ended that way, or whose traffic run
+  is over for another reason (stopped by hand, its time limit, a restart), says that
+  the lab has to be prepared again (`needs_setup_again`); that starts only what ended,
+  since the other commands would undo the student's work or fail the second time.
 - **The tutor** is refused on that copy (403 `tutor_paused`) while an exercise that
   leaves it out is in progress. `get_exercises` gives it titles and what is
   met, never the rest.
