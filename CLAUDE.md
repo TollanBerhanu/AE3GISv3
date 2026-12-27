@@ -130,7 +130,9 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   §5.7d: `exercises` = writing them, tries, what a student may see, the class's
   progress; `exercise_runs` = checks, the lab setup, "Try it now" and "Test this
   exercise", in memory and **never jobs**, because students read jobs, logs and
-  events),
+  events), `submissions` (the lab kept at Submit, per try, as files in `data/submissions/`
+  with images of its own; `prune` after anything that deletes tries; opening one makes the
+  instructor their own topology of it, ARCHITECTURE §5.7d),
   `datasets/` (ARCHITECTURE §5.7b: `recording` plays a recipe sent inline, or a
   stored one by id (`stored_recipe`, the agent's way):
   every group's capture points through one helper (`capture`: the netns
@@ -217,7 +219,8 @@ list_sidecars/remove_sidecars/node_runtime_info/environment for captures, and
 start_helper/node_pids/list_containers for monitors, traffic and benchmarks,
 exec_detached/data_mount for dataset recordings (a command in many nodes with
 nothing attached; the backend's data volume, mounted writable into a helper),
-snapshot_nodes/snapshot_refs/remove_images for saved lab state and checkpoints;
+snapshot_nodes/snapshot_refs/tag_images/remove_images for saved lab state, checkpoints and
+submitted labs;
 `engine/docker_volumes.py` puts a node's volumes, e.g. its databases, in the image).
 Routers never
 import an engine; services get it from `app.state`. Re-homing a deferred
@@ -585,7 +588,8 @@ accepted answer or an unopened hint).
   `topologies/{id}/exercises` (list; POST: staff, own topology), `…/{eid}` (a try as
   its student sees it; `busy` while something runs: poll), `…/{eid}/start|check|submit` (submit looks at the lab once more; `anyway`),
   `…/{eid}/goals/{gid}/answer|hint`; `exercises/{eid}` (GET/PUT/DELETE, the author's),
-  `…/progress` (the class), `…/progress/{user}[/goals/{gid}]` (clear; met + comment);
+  `…/progress` (the class), `…/progress/{user}[/goals/{gid}]` (clear; met + comment),
+  `…/progress/{user}/tries/{n}/lab` (the submitted lab as a topology of the caller's own);
   `topologies/{id}/exercise-check` (one goal now), `…/exercise-test` (solutions, then checks);
   `topologies/{id}/webui/{node}/{path}` (GET/POST: relay a node's own web UI, §ARCHITECTURE 5.9);
   WebSockets `topologies/ws/{id}/captures/{job}`, `…/traffic/{job}`,
@@ -670,7 +674,7 @@ tutor answers 403 `tutor_paused` there while one that leaves it out is in progre
 
 ## Deferred (rebuild on the engine abstraction later)
 Firewall editor, live classroom sessions (pushing steps to every student's terminal),
-exercises: a checkpoint of the lab at submission, values that differ per student, a
+exercises: values that differ per student, a
 live class view (the tries hold what each needs), authoring them through the agent,
 several classes per instructor / moving students between classes / lessons shared between staff, a full web-UI proxy (node web UIs are
 viewable via an exec relay, see ARCHITECTURE §5.9; a port-publishing proxy for
