@@ -30,7 +30,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
+import time
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -57,6 +60,9 @@ MARKER = "AE3GIS_EX"
 MATCH_CAP = 1_000_000  # bytes of a command's output searched
 SHOW_CAP = 4_000  # characters of it an instructor gets to read
 TRAFFIC_LABEL = "Everyday traffic"
+# A process counts as the setup's this long after it ended (its start is known to
+# about a second).
+SETUP_GRACE_S = 1.0
 
 
 @dataclass
@@ -109,6 +115,10 @@ class ExerciseRuns:
         self._problems: dict[Key, str] = {}
         # An instructor's test of an exercise, by topology (the last one stays).
         self._tests: dict[str, Json] = {}
+        # Topology -> node -> until when what started there is a lab setup's (unix
+        # seconds): the live lab view leaves it out. In memory: after a restart it
+        # goes by ``hidden_commands`` alone.
+        self.set_up_until: dict[str, dict[str, float]] = {}
         self._tasks: set[asyncio.Task] = set()
         self._gate: asyncio.Semaphore | None = None
 
@@ -406,6 +416,15 @@ class ExerciseRuns:
 
     async def _set_up(self, topology_id: str, exercise_id: str, setup: Json) -> Result | None:
         """Run a lab setup; the first command that did not work, else None."""
+        until = self.set_up_until.setdefault(topology_id, {})
+        nodes = {s["node"] for s in setup.get("steps") or []}
+        until.update(dict.fromkeys(nodes, math.inf))
+        try:
+            return await self._run_setup(topology_id, exercise_id, setup)
+        finally:
+            until.update(dict.fromkeys(nodes, time.time() + SETUP_GRACE_S))
+
+    async def _run_setup(self, topology_id: str, exercise_id: str, setup: Json) -> Result | None:
         lab = await self._lab(topology_id)
         if lab is None:
             return Result("error", "changed", "The lab isn't up")
@@ -479,17 +498,19 @@ class ExerciseRuns:
                 if s.get("keep")
             }
 
-    def hidden_commands(self, db: Session, topo: Topology) -> frozenset[str]:
-        """What exercises run in this lab, as command lines (``domain.traces``): left
-        out of the live lab view, which would name the attacker a student is to find."""
-        out: set[str] = set()
+    def hidden_commands(self, db: Session, topo: Topology) -> dict[str, frozenset[str]]:
+        """What exercises run in this lab, node id -> command lines (``domain.traces``):
+        left out of the live lab view, which would name the attacker a student is to
+        find, or what a goal's check looks at."""
+        out: defaultdict[str, set[str]] = defaultdict(set)
         for ex in exercises.for_topology(db, topo):
             for s in (ex.setup or {}).get("steps") or []:
-                out |= domain.traces(s["command"])
+                out[s["node"]] |= domain.traces(s["command"])
             for g in ex.goals or []:
-                if (g.get("check") or {}).get("type") == "command":
-                    out |= domain.traces(g["check"]["command"])
-        return frozenset(out)
+                check = g.get("check") or {}
+                if check.get("type") == "command":
+                    out[check["node"]] |= domain.traces(check["command"])
+        return {node: frozenset(found) for node, found in out.items()}
 
     def check(self, db: Session, topo: Topology, ex: Exercise) -> None:
         """Check every goal the server can check and that isn't met yet. While one

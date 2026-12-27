@@ -32,6 +32,7 @@ import hashlib
 import json
 import re
 import shlex
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -142,6 +143,10 @@ _OPERATORS = "();<>|&\n"
 # Words before a program that aren't in its command line once it runs.
 _LEADING = {"nohup", "setsid", "exec", "time", "do", "then", "else", "while", "until", "if", "!"}
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
+# Where the shell fills something in (``$HOST``, a glob): a program's command line
+# is known up to there. ``OPEN`` ends such a trace.
+_FILLED_IN = re.compile(r"[$`*?~{\[]")
+OPEN = "\0"
 
 
 def _flat(text: str) -> str:
@@ -153,6 +158,13 @@ def traces(command: str) -> set[str]:
     it), and each program in it as the shell starts it, without quotes,
     redirections and ``&`` (what a shell leaves behind, or replaces itself with)."""
     out = {_flat(command)}
+
+    def add(program: list[str]) -> None:
+        line = _flat(" ".join(program))
+        known = _FILLED_IN.split(line, maxsplit=1)[0]
+        if known:
+            out.add(line if known == line else known + OPEN)
+
     words: list[str] = []
     fd: int | None = None  # where a word may be a redirection's number (``2>``)
     target = False  # the next word is a redirection's file
@@ -169,9 +181,9 @@ def traces(command: str) -> set[str]:
                     fd = len(words) - 1
                 target = True
                 continue
-            out.add(_flat(" ".join(words)))
+            add(words)
             if fd is not None:
-                out.add(_flat(" ".join(words[:fd] + words[fd + 1 :])))
+                add(words[:fd] + words[fd + 1 :])
             words, fd, target = [], None, False
         elif target:
             target = False
@@ -180,10 +192,36 @@ def traces(command: str) -> set[str]:
     return out - {""}
 
 
+def _bare(line: str) -> str:
+    """A command line with its program's name only, not where it is."""
+    program, space, rest = line.partition(" ")
+    return program.rsplit("/", 1)[-1] + space + rest
+
+
+def _as_script(line: str) -> list[str]:
+    """What was typed, if this is a script the kernel started through the
+    interpreter in its first line: ``python3 /usr/bin/scan.py -x`` → ``scan.py -x``."""
+    words = line.split(" ")
+    at = 2 if len(words) > 2 and words[1].startswith("-") else 1
+    return [_bare(" ".join(words[at:]))] if len(words) > at and "/" in words[at] else []
+
+
 def hides(hidden: frozenset[str], args: str) -> bool:
     """Whether a process's command line, cut or not, is one of these ``traces``."""
-    line = _flat(args)
-    return line in hidden or (len(args) >= CUT_FROM and any(h.startswith(line) for h in hidden))
+    line, cut = _flat(args), len(args) >= CUT_FROM
+
+    def one_of(line: str, traces: Iterable[str]) -> bool:
+        for trace in traces:
+            known = trace.removesuffix(OPEN)
+            if line == trace or (cut and known.startswith(line)):
+                return True
+            if known != trace and f"{line} ".startswith(known):
+                return True
+        return False
+
+    return one_of(line, hidden) or any(
+        one_of(typed, map(_bare, hidden)) for typed in _as_script(line)
+    )
 
 
 # ── reading a try ──────────────────────────────────────────────────────
