@@ -1543,7 +1543,8 @@ edge variants differ by colour and width only.
 line between its two cards, passing under any card on the way. One between subnets
 or sites that would lie on top of another link is moved 12 px or so aside, since
 otherwise traffic on one would look like traffic on both; several links between the
-same two cards run side by side the same way. Where links cross, those between
+same two cards run side by side the same way. Links between subnets and sites have
+the accent colour, those inside a subnet are grey. Where links cross, those between
 subnets and sites keep a little room clear around them, so the other one is seen to
 pass under. A label sits where it covers no card, as near the middle as can be, and
 is drawn larger on a map zoomed out (`labelScale`).
