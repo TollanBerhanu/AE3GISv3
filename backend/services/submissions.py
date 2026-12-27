@@ -3,8 +3,9 @@
 Submitting never waits for it, and never fails because of it: the try ends first,
 then a ``submission`` job saves the lab the way a checkpoint does, while it keeps
 running. As the topology's own job it keeps the student from destroying or
-redeploying the lab for those seconds, and starting over waits for it too (its
-lab setup would change what is being copied). A lab that isn't running at Submit but was
+redeploying the lab for those seconds, and starting over waits for it too, as does
+starting another exercise with a lab setup (it would change what is being copied,
+or fail on a node that is paused for it). A lab that isn't running at Submit but was
 kept by "save & destroy" is handed in as it was saved.
 
 **The copy belongs to the try,** not to the student's topology: its images have a
@@ -61,8 +62,8 @@ class Submissions:
     def __init__(self, directory: Path, runner: JobRunner) -> None:
         self.directory = directory
         self.runner = runner
-        # Tries whose lab is being saved by this process.
-        self._active: set[str] = set()
+        # Tries whose lab is being saved by this process -> the topology it is.
+        self._active: dict[str, str] = {}
         self._gate: asyncio.Semaphore | None = None
         self._opening: asyncio.Lock | None = None
 
@@ -107,6 +108,10 @@ class Submissions:
     def saving(self, try_id: str) -> bool:
         return try_id in self._active
 
+    def copying(self, topology_id: str) -> bool:
+        """Whether a try handed in from this lab still waits for its copy."""
+        return topology_id in self._active.values()
+
     # ── saving ──
     def take(self, db: Session, topology_id: str, t: ExerciseTry) -> None:
         """A try was just submitted: save its lab, in the background (on the loop)."""
@@ -118,7 +123,7 @@ class Submissions:
         except OSError:  # a full disk: the submission counts all the same
             log.exception("Submission %s: the lab could not be saved", t.id)
             return
-        self._active.add(t.id)
+        self._active[t.id] = topology_id
         self.runner.spawn(self._take(topology_id, t.id), name=f"submission:{t.id}")
 
     async def _take(self, topology_id: str, try_id: str) -> None:
@@ -187,7 +192,7 @@ class Submissions:
     async def _settle(self, try_id: str) -> None:
         """The save is over: from here on the copy goes with its try, which may be
         gone already (``prune`` left it alone meanwhile)."""
-        self._active.discard(try_id)
+        self._active.pop(try_id, None)
         with self.runner.session_factory() as db:
             gone = db.get(ExerciseTry, try_id) is None
         if gone:
@@ -211,7 +216,7 @@ class Submissions:
             return
         with self.runner.session_factory() as db:
             gone = ids - set(db.scalars(select(ExerciseTry.id)))
-        for try_id in gone - self._active:
+        for try_id in gone - set(self._active):
             await self._remove(try_id)
 
     def schedule_prune(self) -> None:

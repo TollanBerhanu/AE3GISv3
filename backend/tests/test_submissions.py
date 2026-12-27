@@ -199,6 +199,44 @@ def test_the_lab_waits_for_its_copy(school, fake_engine, monkeypatch):
     assert not copies(school) and not records(school)
 
 
+def test_the_next_exercise_waits_for_the_copy_when_it_changes_the_lab(
+    school, fake_engine, monkeypatch
+):
+    """Its preparation would be in the copy, or fail on a node paused for it."""
+    setup = {"steps": [{"node": "hA", "command": "break-it"}], "traffic": []}
+    fake_engine.exec_results["break-it"] = (0, "")
+    changes = school.create(plain(setup=setup))["id"]
+    looks = school.create(plain())["id"]
+    ana = school.opened_by("ana")
+    ana.do("/start")
+    gate, snapshot = asyncio.Event(), fake_engine.snapshot_nodes
+
+    async def slow(*args):
+        await gate.wait()
+        return await snapshot(*args)
+
+    monkeypatch.setattr(fake_engine, "snapshot_nodes", slow)
+    ana.post("/submit", {"anyway": True})
+    for _ in range(200):
+        if ana.view()["current_try"]["submitted_at"]:
+            break
+
+    def start(ex: str):
+        url = f"/api/v1/topologies/{ana.id}/exercises/{ex}/start"
+        return school.client.post(url, headers=ana.headers)
+
+    try:
+        r = start(changes)
+        assert r.status_code == 409 and "being copied" in r.json()["detail"]
+        assert start(looks).status_code == 200
+    finally:
+        school.client.portal.call(gate.set)
+    school.room.wait()
+    assert lab_of(school)["status"] == "saved"
+    assert start(changes).status_code == 200
+    school.room.wait()
+
+
 def test_a_save_cut_off_by_a_restart_says_so(school):
     hand_in(school.opened_by("ana"))
     (path,) = records(school)

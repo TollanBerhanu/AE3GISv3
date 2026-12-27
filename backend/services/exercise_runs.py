@@ -101,6 +101,13 @@ class Lab:
         return ip.split("/")[0] or None
 
 
+def _still_copying() -> Conflict:
+    return Conflict(
+        "Your lab is still being copied for your instructor; try again in a moment",
+        code="job_active",
+    )
+
+
 class ExerciseRuns:
     def __init__(self, runner: JobRunner) -> None:
         self.runner = runner
@@ -363,10 +370,7 @@ class ExerciseRuns:
             return
         last = exercises.latest_try(db, ex, who)
         if last is not None and self.runner.submissions.saving(last.id):
-            raise Conflict(
-                "Your lab is still being copied for your instructor; try again in a moment",
-                code="job_active",
-            )
+            raise _still_copying()
         if domain.needs_lab(ex.goals or [], ex.setup):
             self.require_lab(db, topo)
         if not domain.has_setup(ex.setup):
@@ -380,6 +384,8 @@ class ExerciseRuns:
             and (up is None or last.setup_at >= up)
         ):
             return  # in progress, on a lab that is set up
+        if self.runner.submissions.copying(topo.id):  # for another exercise's try
+            raise _still_copying()
         self._busy[key] = {"what": "setup"}
         self._problems.pop(key, None)
         self._spawn(self._start(topo.id, ex.id, key), f"exercise-setup:{ex.id}")
