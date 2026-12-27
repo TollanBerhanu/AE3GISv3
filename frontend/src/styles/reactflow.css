@@ -92,7 +92,8 @@
 }
 
 /* A link is solid; one carrying traffic is dashed and crawls the way the
-   traffic flows (the live lab view). Reduced motion keeps the dashes, still. */
+   traffic flows (the live lab view), as two thin lines when it flows both ways.
+   Reduced motion keeps the dashes, still. */
 @keyframes ae-dash {
   to { stroke-dashoffset: -20; }
 }

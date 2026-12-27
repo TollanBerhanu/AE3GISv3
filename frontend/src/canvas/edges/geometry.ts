@@ -38,6 +38,16 @@ export interface FloatingEdgeParams {
   ty: number;
 }
 
+/** The same line moved `by` to the right of its direction (down, on a line drawn
+ *  left to right): traffic keeps right, so each way has a lane of its own. */
+export function lane({ sx, sy, tx, ty }: FloatingEdgeParams, by: number): FloatingEdgeParams {
+  const length = Math.hypot(tx - sx, ty - sy);
+  if (!length) return { sx, sy, tx, ty };
+  const dx = (-(ty - sy) / length) * by;
+  const dy = ((tx - sx) / length) * by;
+  return { sx: sx + dx, sy: sy + dy, tx: tx + dx, ty: ty + dy };
+}
+
 /** Endpoints on the borders of both nodes along the line between their centres. */
 export function floatingEdgeParams(source: InternalNode, target: InternalNode): FloatingEdgeParams {
   const sb = boxOf(source);
