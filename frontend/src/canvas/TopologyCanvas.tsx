@@ -135,7 +135,7 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
     setEdges(projection.edges);
   }
 
-  // Links go round the cards in their way, also while one is dragged.
+  // No link lies on top of another, also while a card is dragged.
   const labelScale = useLabelScale();
   const drawnEdges = useMemo(() => routed(nodes, edges, labelScale), [nodes, edges, labelScale]);
 

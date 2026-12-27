@@ -7,7 +7,7 @@ import { openCaptureTab } from '@/features/capture/actions';
 import type { CanvasEdge, EdgeVariant } from '../projection';
 import { useLabelScale } from '../useZoomLevel';
 import { floatingLine } from './geometry';
-import { pathOf, pointAlong, shifted } from './routing';
+import { inSubnet, pathOf, pointAlong, shifted } from './routing';
 
 // A line is solid unless it carries traffic: dashes are kept for that, so a
 // variant shows through colour and width only.
@@ -20,6 +20,9 @@ const VARIANT: Record<EdgeVariant, { className: string; width: number }> = {
 };
 /** Dashes of a link carrying traffic; `ae-dash` moves them by two periods. */
 const TRAFFIC_DASH = '6 4';
+/** Room kept clear around a link between subnets or sites: where it crosses
+ *  another link, that one is seen to pass under it. */
+const CLEARANCE = 5;
 /** Two-way traffic is two thin lines, this far either side of the link. */
 const LANE_OFFSET = 2;
 const LANE_THINNER = 0.5;
@@ -45,6 +48,7 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
 
   return (
     <>
+      {data && !inSubnet(data) ? <BaseEdge id={`${id}-clear`} path={path} className="!stroke-canvas" style={{ strokeWidth: width + (both ? LANE_OFFSET * 2 : 0) + CLEARANCE }} interactionWidth={0} /> : null}
       {selected ? <BaseEdge id={`${id}-halo`} path={path} className="!stroke-accent/25" style={{ strokeWidth: variant.width + 6 }} interactionWidth={0} /> : null}
       {lines.map((l) => (
         <BaseEdge

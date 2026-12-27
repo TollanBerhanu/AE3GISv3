@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CanvasEdge, CanvasNode } from '../projection';
-import { pathOf, routed, shifted } from '../edges/routing';
+import { routed } from '../edges/routing';
 import { labelScale } from '../useZoomLevel';
 
 const W = 188, H = 60;
@@ -9,13 +9,9 @@ const group = (id: string, x: number, y: number) => ({ id, type: 'group', positi
 const link = (id: string, source: string, target: string, variant = 'wan', label?: string) => ({ id, source, target, data: { variant, kind: 'subnet', connectionId: id, active: true, label } }) as unknown as CanvasEdge;
 
 type P = { x: number; y: number };
-const inside = (p: P, x: number, y: number) => p.x > x && p.x < x + W && p.y > y && p.y < y + H;
-/** Points every few pixels along the line. */
-const walk = (line: P[]) => line.slice(1).flatMap((b, i) => {
-  const a = line[i];
-  const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 4));
-  return Array.from({ length: n + 1 }, (_, k) => ({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }));
-});
+/** How far `p` lies beside the line. */
+const beside = ([a, b]: P[], p: P) => Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / Math.hypot(b.x - a.x, b.y - a.y);
+const middle = (id: string): P => ({ x: spots[id][0] + W / 2, y: spots[id][1] + H / 2 });
 
 // Three expanded subnets under each other, as the Tree layout puts them: the
 // routers on top, a switch and three devices in one column line below.
@@ -31,24 +27,22 @@ const nodes: CanvasNode[] = [];
 const inner = ['a', 'b', 'c'].flatMap((s) => [link(`${s}1`, `${s}-sw`, `${s}-r`, 'uplink'), link(`${s}2`, `${s}-sw`, `${s}-h2`, 'link')]);
 
 describe('links between expanded subnets', () => {
-  const out = routed(nodes, [...inner, link('ab', 'a-r', 'b-r'), link('bc', 'b-r', 'c-r', 'wan', 'WAN 40 ms')]);
+  const out = routed(nodes, [...inner, link('ab', 'a-r', 'b-r'), link('bc', 'b-r', 'c-r', 'wan', 'WAN 40 ms'), link('ac', 'a-r', 'c-r')]);
   const by = new Map(out.map((e) => [e.id, e.data!]));
 
-  it('go round the cards between their routers', () => {
-    for (const id of ['ab', 'bc']) {
-      const route = by.get(id)!.route!;
-      expect(route.length).toBeGreaterThan(2);
-      for (const p of walk(route)) for (const [x, y] of Object.values(spots)) expect(inside(p, x, y)).toBe(false);
+  it('stay straight, from card to card, whatever is on the way', () => {
+    for (const [id, from, to] of [['ab', 'a-r', 'b-r'], ['bc', 'b-r', 'c-r'], ['ac', 'a-r', 'c-r']]) {
+      const [a, b] = by.get(id)!.route!;
+      expect([a.x, a.y, b.y]).toEqual([b.x, spots[from][1] + H, spots[to][1]]);
+      expect(Math.abs(a.x - middle(from).x)).toBeLessThan(W / 2);
     }
   });
 
-  it('never run along each other or a link inside a subnet', () => {
-    const upright = (id: string) => by.get(id)!.route!.slice(1).map((p, i) => [by.get(id)!.route![i], p]).filter(([a, b]) => a.x === b.x);
-    for (const [a] of [...upright('ab'), ...upright('bc')]) expect(Math.abs(a.x - (224 + W / 2))).toBeGreaterThan(8);
-    for (const [a, b] of upright('ab')) for (const [c, d] of upright('bc')) {
-      const shared = Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y)) - Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y));
-      expect(shared > 1 && Math.abs(a.x - c.x) < 11).toBe(false);
-    }
+  it('lie beside the links they would cover, and beside each other', () => {
+    const xs = [middle('a-r').x, by.get('ab')!.route![0].x, by.get('ac')!.route![0].x].sort((p, q) => p - q);
+    expect([xs[1] - xs[0], xs[2] - xs[1]]).toEqual([12, 12]);
+    // One after the other, in the same place: nothing to tell apart.
+    expect(by.get('bc')!.route![0].x).toBe(by.get('ab')!.route![0].x);
   });
 
   it('keep their label off every card', () => {
@@ -61,45 +55,39 @@ describe('links between expanded subnets', () => {
   });
 });
 
-describe('links with nothing in the way', () => {
-  const row = [card('x', 0, 0), card('y', 400, 0), card('z', 800, 0)];
+describe('links with none along them', () => {
+  const row = [card('x', 0, 0), card('y', 400, 0), card('z', 800, 0), card('low', 400, 300)];
 
-  it('stay straight, and the list stays the same one', () => {
-    const edges = [link('1', 'x', 'y'), link('2', 'y', 'z')];
+  it('are left alone, and the list stays the same one', () => {
+    const edges = [link('1', 'x', 'y'), link('2', 'y', 'z'), link('3', 'low', 'x')];
     expect(routed(row, edges)).toBe(edges);
+    // Crossing is not lying on each other; nor is a card on the way.
+    const crossing = [link('1', 'x', 'z'), link('2', 'low', 'y')];
+    expect(routed(row, crossing)).toBe(crossing);
   });
 
-  it('go round a card on the same row', () => {
-    const [e] = routed(row, [link('1', 'x', 'z')]);
-    for (const p of walk(e.data!.route!)) expect(inside(p, 400, 0)).toBe(false);
+  it('move aside for a shorter one on the same row', () => {
+    const [short, long] = routed(row, [link('1', 'x', 'y'), link('2', 'x', 'z')]);
+    expect(short.data!.route).toBeUndefined();
+    expect(long.data!.route).toEqual([{ x: W, y: 42 }, { x: 800, y: 42 }]);
   });
 
   it('run side by side when they join the same two cards, whichever way they were drawn', () => {
-    const ys = routed(row, [link('1', 'x', 'y'), link('2', 'y', 'x'), link('3', 'x', 'y')]).map((e) => e.data!.route![0].y).sort((a, b) => a - b);
-    expect(ys).toEqual([18, 30, 42]);
+    const ys = routed(row, [link('1', 'x', 'y'), link('2', 'y', 'x'), link('3', 'x', 'y')]).map((e) => e.data!.route?.[0].y ?? 30);
+    expect([...ys].sort((a, b) => a - b)).toEqual([18, 30, 42]);
   });
 
-  it('rather go a little further than across other links', () => {
-    // A router over its switch over two devices, and the link down to the next subnet.
-    const cards = [card('r', 100, 0), card('sw', 100, 130), card('l', 0, 260), card('h', 228, 260), card('next', 100, 500)];
-    const inner = [link('1', 'sw', 'r', 'uplink'), link('2', 'sw', 'l', 'link'), link('3', 'sw', 'h', 'link')];
-    const route = routed(cards, [...inner, link('4', 'r', 'next')]).find((e) => e.id === '4')!.data!.route!;
-    const beside = walk(route).filter((p) => p.y > 260 && p.y < 320).every((p) => p.x < 0 || p.x > 228 + W);
-    expect(beside).toBe(true);
+  it('stay where they are when a card has no room for one more', () => {
+    const many = routed(row, Array.from({ length: 9 }, (_, i) => link(String(i), 'x', 'y')));
+    for (const e of many) for (const p of e.data!.route ?? []) expect(p.y > 0 && p.y < H).toBe(true);
   });
 
-  it('stay straight when there is no way round', () => {
-    const walls = [card('s', 0, 0), card('t', 0, 400), ...Array.from({ length: 21 }, (_, i) => card(`w${i}`, (i - 10) * W, 200))];
-    const edges = [link('1', 's', 't')];
-    const [e] = routed(walls, edges);
-    expect(e.data!.route === undefined || walk(e.data!.route).every((p) => !inside(p, 0, 200))).toBe(true);
+  it('are told apart at any angle', () => {
+    const cards = [card('p', 0, 0), card('q', 300, 200), card('r', 600, 400)];
+    const [, long] = routed(cards, [link('1', 'p', 'q'), link('2', 'p', 'r')]);
+    const straight = [{ x: W / 2, y: H / 2 }, { x: 600 + W / 2, y: 400 + H / 2 }];
+    for (const p of long.data!.route!) expect(beside(straight, p)).toBeCloseTo(12);
   });
-});
-
-it('draws corners round and keeps the two lanes of a bent link apart', () => {
-  const line = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 100 }];
-  expect(pathOf(line)).toBe('M0,0 L32,0 Q40,0 40,8 L40,100');
-  expect(shifted(line, 2)).toEqual([{ x: 0, y: 2 }, { x: 38, y: 2 }, { x: 38, y: 100 }]);
 });
 
 it('is quick on a big lab', () => {
@@ -111,7 +99,7 @@ it('is quick on a big lab', () => {
   }
   const start = performance.now();
   routed(many, edges);
-  expect(performance.now() - start).toBeLessThan(400);
+  expect(performance.now() - start).toBeLessThan(200);
 });
 
 it('makes room for the larger labels of a zoomed-out map', () => {
