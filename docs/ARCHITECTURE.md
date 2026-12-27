@@ -759,8 +759,8 @@ browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis
   watched topology, the links carrying traffic and what runs in each node
   (`domain/pulse.py`, pure). A link counts once its packet rate passed
   `ON_PPS` in two sweeps within five seconds (a lone ARP exchange does not; an
-  HMI polling its RTU every two seconds does) and holds five seconds after it
-  last did; its direction is where most of the bytes go. Interface legs are
+  HMI polling its RTU every two seconds does) and holds ten seconds after it
+  last did, so people browsing are one steady picture; its direction is where most of the bytes go. Interface legs are
   keyed `leg:<device>:<subnet>`, as the editor draws them. A node's processes
   are those started after the deploy finished: what a terminal or a
   `docker exec` started shows at once; a child of one of the node's own
@@ -1037,7 +1037,8 @@ records, `services/exercise_runs.py` what runs in a lab.
   after (deploy time and each container's PID); if it changed, or a device is
   down, a command is missing or took over 20 s, the goal says why it couldn't be
   checked and stays as it was. A backend restart ends a check and leaves the try
-  untouched.
+  untouched. A lab that has just come up is given `exercise_settle_seconds` first:
+  while a web server is still starting, "can't reach" would be met by itself.
 - **A try** runs from Start to Submit on the server's clock. Going over the time
   limit is recorded and locks nothing. The first try and the latest are kept;
   they belong to the student and the exercise, not to the lesson copy, so resetting or
@@ -1537,6 +1538,14 @@ per busy device inside. Each node a tutorial names has one colour
 use): the bar on its cells and its ring on the canvas match. Busy nodes the
 tutorial does not name use the accent. Dashes mean traffic and nothing else, so
 edge variants differ by colour and width only.
+
+**Where links run** (`canvas/edges/routing.ts`, pure). A link is a straight line
+between two cards. One between subnets or sites that would pass behind another card
+goes round it in straight pieces, never along another link and rather a little
+further than across one: drawn on top of each other, traffic on one would look like traffic on both. Several links between the
+same two cards run side by side. Links inside a subnet stay straight, since that
+subnet's layout is made for them. A label sits where it covers no card, as near the
+middle as can be, and is drawn larger on a map zoomed out (`labelScale`).
 
 **Lab setup** (`tutorial.setup`, `features/tutorials/setup`): what the lab needs
 before the first step. *Steps* (`{containerId, command}`) run headless, in
