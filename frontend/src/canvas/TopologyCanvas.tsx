@@ -27,6 +27,8 @@ import { groupColor } from '@/features/datasets/groups';
 import { addToGroup } from '@/features/datasets/actions';
 import { nodeTypes } from './nodes';
 import { edgeTypes, ConnectionLine } from './edges';
+import { routed } from './edges/routing';
+import { useLabelScale } from './useZoomLevel';
 import { CanvasActionsContext, type CanvasActions } from './CanvasContext';
 import { CanvasToolbar } from './CanvasToolbar';
 import { CanvasContextMenu, type ContextTarget } from './CanvasContextMenu';
@@ -132,6 +134,10 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
     });
     setEdges(projection.edges);
   }
+
+  // Links go round the cards in their way, also while one is dragged.
+  const labelScale = useLabelScale();
+  const drawnEdges = useMemo(() => routed(nodes, edges, labelScale), [nodes, edges, labelScale]);
 
   // Selection has one writer: select changes go to the store, and the
   // projection sets `selected` from it (see interactions/selection.ts). Every
@@ -451,7 +457,7 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
         <div className="relative h-full w-full" data-testid="topology-canvas">
           <ReactFlow<CanvasNode, CanvasEdge>
             nodes={nodes}
-            edges={edges}
+            edges={drawnEdges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             colorMode={theme.scheme}

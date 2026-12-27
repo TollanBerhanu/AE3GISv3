@@ -116,6 +116,10 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   kind: ConnectionKind;
   connectionId: string;
   label?: string;
+  /** Where it runs when it is not a plain straight line, and where its label
+   *  sits (see `edges/routing.ts`; not the projection's: it follows drags). */
+  route?: Position[];
+  labelAt?: Position;
   /** Both endpoint containers are running. */
   active: boolean;
   /** It carries traffic right now, and which way along the drawn edge

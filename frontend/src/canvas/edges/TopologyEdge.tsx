@@ -1,11 +1,13 @@
 import { memo } from 'react';
-import { BaseEdge, EdgeLabelRenderer, getStraightPath, useInternalNode, type EdgeProps } from '@xyflow/react';
+import { BaseEdge, EdgeLabelRenderer, useInternalNode, type EdgeProps } from '@xyflow/react';
 import { Radio } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Tooltip } from '@/ui';
 import { openCaptureTab } from '@/features/capture/actions';
 import type { CanvasEdge, EdgeVariant } from '../projection';
-import { floatingEdgeParams, lane } from './geometry';
+import { useLabelScale } from '../useZoomLevel';
+import { floatingLine } from './geometry';
+import { pathOf, pointAlong, shifted } from './routing';
 
 // A line is solid unless it carries traffic: dashes are kept for that, so a
 // variant shows through colour and width only.
@@ -27,9 +29,9 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
   const targetNode = useInternalNode(target);
   if (!sourceNode || !targetNode) return null;
 
-  const line = floatingEdgeParams(sourceNode, targetNode);
-  const { sx, sy, tx, ty } = line;
-  const [path, labelX, labelY] = getStraightPath({ sourceX: sx, sourceY: sy, targetX: tx, targetY: ty });
+  const line = data?.route ?? floatingLine(sourceNode, targetNode);
+  const path = pathOf(line);
+  const { x: labelX, y: labelY } = data?.labelAt ?? pointAlong(line, 0.5);
   const variant = VARIANT[data?.variant ?? 'link'];
   const traffic = data?.traffic;
   // A link the marked dataset group captures on: its colour, a little wider.
@@ -37,9 +39,8 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
   const width = (selected ? variant.width + 0.75 : variant.width) + (mark ? 1 : 0);
   // The link itself, and with two-way traffic the lane coming back beside it.
   const both = traffic === 'both';
-  const lanePath = (by: number) => { const l = lane(line, by); return getStraightPath({ sourceX: l.sx, sourceY: l.sy, targetX: l.tx, targetY: l.ty })[0]; };
   const lines = both
-    ? [{ id, path: lanePath(LANE_OFFSET), rev: false }, { id: `${id}-back`, path: lanePath(-LANE_OFFSET), rev: true }]
+    ? [{ id, path: pathOf(shifted(line, LANE_OFFSET)), rev: false }, { id: `${id}-back`, path: pathOf(shifted(line, -LANE_OFFSET)), rev: true }]
     : [{ id, path, rev: traffic === 'rev' }];
 
   return (
@@ -83,19 +84,25 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
           </Tooltip>
         </EdgeLabelRenderer>
       ) : null}
-      {data?.label ? (
-        <EdgeLabelRenderer>
-          <div
-            className={cn(
-              'nodrag nopan pointer-events-auto absolute rounded-md border px-1.5 py-0.5 text-2xs font-medium shadow-sm',
-              selected ? 'border-accent bg-surface text-accent' : 'border-border bg-surface text-fg-muted',
-            )}
-            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
-          >
-            {data.label}
-          </div>
-        </EdgeLabelRenderer>
-      ) : null}
+      {data?.label ? <LinkLabel text={data.label} x={labelX} y={labelY} selected={!!selected} dimmed={!!data.dimmed} /> : null}
     </>
   );
 });
+
+function LinkLabel({ text, x, y, selected, dimmed }: { text: string; x: number; y: number; selected: boolean; dimmed: boolean }) {
+  const scale = useLabelScale();
+  return (
+    <EdgeLabelRenderer>
+      <div
+        className={cn(
+          'nodrag nopan pointer-events-auto absolute whitespace-nowrap rounded-md border px-1.5 py-0.5 text-2xs font-medium shadow-sm',
+          selected ? 'border-accent bg-surface text-accent' : 'border-border bg-surface text-fg-muted',
+          dimmed && 'opacity-40',
+        )}
+        style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px) scale(${scale})` }}
+      >
+        {text}
+      </div>
+    </EdgeLabelRenderer>
+  );
+}
