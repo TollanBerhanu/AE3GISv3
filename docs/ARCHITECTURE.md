@@ -752,8 +752,8 @@ browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis
   scripts must match the code that reads their output.
 
 - **Live lab view** (`services/pulse.py`, kind `pulse`, subject `pulse`: one
-  for the whole host). While someone has a lab's live view open (the Tutorials
-  panel), one collector runs with `--procs` and every sweep becomes, per
+  for the whole host). While someone has a lab's live view open (the Tutorials,
+  Datasets or Exercises panel), one collector runs with `--procs` and every sweep becomes, per
   watched topology, the links carrying traffic and what runs in each node
   (`domain/pulse.py`, pure). A link counts once its packet rate passed
   `ON_PPS` in two sweeps within five seconds (a lone ARP exchange does not; an
@@ -1023,7 +1023,11 @@ records, `services/exercise_runs.py` what runs in a lab.
   gets is built field by field (`student_view`): titles, what is met, a hint
   they opened, an explanation once the goal is met or the exercise submitted.
   Checks and setups are not jobs, since jobs, logs and events are readable by the
-  lab's owner; the live lab view leaves out their commands. One limit: a
+  lab's owner. The live lab view leaves out their commands: by command line
+  (`domain.exercises.traces`, per node, also as the kernel or the shell rewrites
+  it), and in a node the setup touches everything started before the setup ended,
+  since what a script leaves behind has a command line nobody knows. The traffic
+  they cause does show on its links. One limit: a
   command check runs *in* the device, so its command shows in the device's
   process list for that moment. The text it is compared with stays on the server,
   and reach checks run from the tools image, outside every device.
@@ -1492,10 +1496,10 @@ is in the tutor's panel, where the instructor reads it too (the box says so). Wh
 chat belongs to which step lasts for the session (`stepChats`). The tutor only
 reads, so a question asked here doesn't pause editing as one from the panel does.
 
-**The lab, live.** While the Tutorials panel is open on a deployed lab the
+**The lab, live.** While the Tutorials panel (or Datasets or Exercises) is open on a deployed lab the
 canvas follows the lab (§5.7 "Live lab view", `features/pulse`): a link is a
 solid line, and dashed and moving, in the direction of the traffic, only while
-it carries any; a device with something running wears a steady ring and a small
+it carries any (two thin lines moving opposite ways when it flows both ways); a device with something running wears a steady ring and a small
 chip naming it (`zeek +1`), and a collapsed subnet or site card shows one dot
 per busy device inside. Each node a tutorial names has one colour
 (`features/tutorials/colors.ts`, the theme's `--chart-N`, in order of first
@@ -1664,7 +1668,8 @@ and opens it here, `record_dataset` opens its recording in the dock.
 `features/exercises`, a lazy section of the right column (More → Exercises…, ⌘K,
 or the top bar's icon, which shows the running clock). The server holds a try;
 the `exercise` slice is its last word, so a reload or another tab loses nothing.
-`actions.ts` polls while a view says `busy`. `ExerciseWork` is what a student
+`actions.ts` polls while a view says `busy`. While the section is open the canvas
+shows the lab live, exactly as with a tutorial. `ExerciseWork` is what a student
 sees and `ExerciseEditor` the form (its draft stays in the store until saved,
 and leaving the editor asks first). `ProgressSheet` is the class. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what

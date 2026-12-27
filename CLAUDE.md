@@ -360,7 +360,7 @@ accepted answer or an unopened hint).
   as device accents. No CSS filters or per-node continuous animation on canvas
   nodes/edges (zoom re-rasterizes them; a few selected/attacker nodes are fine).
   **An edge is solid; dashes (moving) mean it carries traffic right now** and
-  nothing else, so edge variants differ by colour and width only; a busy node
+  nothing else (two thin lines when it flows both ways), so edge variants differ by colour and width only; a busy node
   gets a steady ring, never a pulse. `styles/reactflow.css`
   themes React Flow through its `--xy-*` variables. A DEV-only `/_gallery` route
   shows every primitive, and each theme side by side.
@@ -378,8 +378,8 @@ accepted answer or an unopened hint).
   source / update_available), `tutorial` (Tutorials section open, open tabs, Edit
   toggles, steps run this session and each cell's status, which terminals are
   busy; not saved, not undoable), `pulse` (the live lab view: `linkTraffic`,
-  `nodeProcesses`, fed by `features/pulse/pulse.ts` while the Tutorials or
-  Datasets panel is open on a deployed lab), `dataset` (the Datasets section open,
+  `nodeProcesses`, fed by `features/pulse/pulse.ts` while the Tutorials,
+  Datasets or Exercises panel is open on a deployed lab), `dataset` (the Datasets section open,
   its recipe tabs), `exercise` (the Exercises section open, the open topology's
   exercises as the server last said, the one being written; Tutorials, Datasets and
   Exercises share the right column, one at a time),
