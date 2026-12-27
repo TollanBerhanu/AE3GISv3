@@ -26,6 +26,16 @@ describe('layout algorithms', () => {
     expect(new Set([...pos.values()].map((p) => `${p.x.toFixed(0)},${p.y.toFixed(0)}`)).size).toBe(5);
   });
 
+  it('circle layout keeps large boxes apart, whatever their sizes', () => {
+    const sizes: Record<string, [number, number]> = { hub: [440, 330], wide: [900, 290], tall: [300, 600], a: [280, 250], b: [440, 330] };
+    const nodes = Object.entries(sizes).map(([id, [width, height]]) => ({ id, width, height }));
+    const pos = computeCircleLayout(nodes, ['wide', 'tall', 'a', 'b'].map((t) => ({ source: 'hub', target: t })));
+    for (const [i, a] of nodes.entries()) for (const b of nodes.slice(i + 1)) {
+      const [p, q] = [pos.get(a.id)!, pos.get(b.id)!];
+      expect(p.x < q.x + b.width && q.x < p.x + a.width && p.y < q.y + b.height && q.y < p.y + a.height, `${a.id} on ${b.id}`).toBe(false);
+    }
+  });
+
   it('grid layout is row-major', () => {
     const pos = computeGridLayout(['a', 'b', 'c', 'd'].map(box));
     expect(pos.get('a')!.y).toBe(pos.get('b')!.y);
