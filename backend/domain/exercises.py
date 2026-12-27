@@ -147,6 +147,8 @@ _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
 # is known up to there. ``OPEN`` ends such a trace.
 _FILLED_IN = re.compile(r"[$`*?~{\[]")
 OPEN = "\0"
+# A program in a folder the shell fills in (``~/scan.py``): its name is known.
+_FILLED_IN_FOLDER = re.compile(r"[^\s/]*[$`*?~{\[]\S*/(?=[^\s/])")
 
 
 def _flat(text: str) -> str:
@@ -161,6 +163,8 @@ def traces(command: str) -> set[str]:
 
     def add(program: list[str]) -> None:
         line = _flat(" ".join(program))
+        if folder := _FILLED_IN_FOLDER.match(line):
+            line = line[folder.end() :]
         known = _FILLED_IN.split(line, maxsplit=1)[0]
         if known:
             out.add(line if known == line else known + OPEN)
@@ -220,7 +224,7 @@ def hides(hidden: frozenset[str], args: str) -> bool:
         return False
 
     return one_of(line, hidden) or any(
-        one_of(typed, map(_bare, hidden)) for typed in _as_script(line)
+        one_of(typed, map(_bare, hidden)) for typed in [_bare(line), *_as_script(line)]
     )
 
 

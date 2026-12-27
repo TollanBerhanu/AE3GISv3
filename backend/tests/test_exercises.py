@@ -733,6 +733,8 @@ def test_a_student_sees_their_lab_live_but_not_what_the_exercise_runs(
         # A script: the kernel puts the interpreter of its first line before it.
         ("scan.py --to 10.0.2.5", "python3 /usr/local/bin/scan.py --to 10.0.2.5"),
         ("nohup /opt/scan.sh x &", "/bin/sh -e /opt/scan.sh x"),
+        ("cd /opt; ~/scan.py x", "python3 /root/scan.py x"),
+        ("sleep 1; $HOME/bin/scan 10.0.2.5 &", "/root/bin/scan 10.0.2.5"),
         # What the shell fills in.
         ("T=10.0.2.5; nmap -p 80 $T", "nmap -p 80 10.0.2.5"),
         ("for i in 1 2; do scan.py 10.0.2.$i & done", "python3 /usr/bin/scan.py 10.0.2.1"),
