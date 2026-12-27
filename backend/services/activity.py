@@ -60,28 +60,31 @@ def active_for_topology(db: Session, topology_id: str) -> list[dict[str, Any]]:
 
 
 async def stop_all(runner: JobRunner, topology_id: str, *, timeout: float = 15.0) -> int:
-    """Stop every capture/traffic job of a topology and wait for them; returns how many.
-
-    Jobs still running after ``timeout`` are cancelled.
-    """
+    """Stop every capture/traffic job of a topology and wait for them; returns how many."""
     with runner.session_factory() as db:
         ids = [j.id for j in jobs.active_jobs(db, topology_id, kinds=LIVE_KINDS)]
+    await stop(runner, ids, "the topology is being destroyed", code="destroy", timeout=timeout)
+    return len(ids)
+
+
+async def stop(
+    runner: JobRunner, ids: list[str], why: str, *, code: str, timeout: float = 15.0
+) -> None:
+    """Stop these jobs and wait for them; those still running after ``timeout`` are
+    cancelled."""
     if not ids:
-        return 0
+        return
     for job_id in ids:
-        if not runner.request_stop(
-            job_id, "Stopping: the topology is being destroyed", code="destroy"
-        ):
-            runner.cancel(job_id, "Cancelled: the topology is being destroyed")
+        if not runner.request_stop(job_id, f"Stopping: {why}", code=code):
+            runner.cancel(job_id, f"Cancelled: {why}")
     waits = [asyncio.ensure_future(runner.wait(j)) for j in ids]
     _, pending = await asyncio.wait(waits, timeout=timeout)
     if pending:
         for w in pending:
             w.cancel()
         for job_id in ids:
-            runner.cancel(job_id, "Cancelled: the topology is being destroyed")
+            runner.cancel(job_id, f"Cancelled: {why}")
         await asyncio.wait([asyncio.ensure_future(runner.wait(j)) for j in ids], timeout=timeout)
-    return len(ids)
 
 
 # ── dataset recordings own their lab ────────────────────────────────────

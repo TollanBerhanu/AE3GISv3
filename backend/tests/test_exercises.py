@@ -3,6 +3,7 @@ did, and above all what a student can never read (fake engine)."""
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import time
@@ -550,6 +551,8 @@ def test_a_failed_setup_starts_no_clock(school, fake_engine):
     fake_engine.exec_results["SECRET-start telnet"] = (1, "SECRET boom")
     view = ana.do("/start")
     assert view["current_try"] is None and "couldn't be set up" in view["problem"]
+    # What helps when a command only works once: a fresh lab, not another press.
+    assert "deploy it again" in view["problem"]
     assert "SECRET" not in json.dumps(view)
     fake_engine.exec_results.clear()
     view = ana.do("/start")
@@ -583,6 +586,98 @@ def test_everyday_traffic_starts_with_the_exercise(classroom, fake_engine):
     assert [(r["label"], r["live"]) for r in runs] == [("Everyday traffic", True)]
     ana.client.post(f"/api/v1/jobs/{runs[0]['id']}/stop", headers=ana.headers)
     school.room.wait()
+
+
+def traffic_of(service: str) -> dict:
+    row = {"senders": ["hA"], "receivers": ["hB"], "service": service, "pace": "busy"}
+    return {"traffic": [row]}
+
+
+def live_traffic(client, headers, topology_id: str) -> list[str]:
+    runs = client.get(f"/api/v1/topologies/{topology_id}/traffic/runs", headers=headers).json()
+    return [r["everyday"][0]["service"] for r in runs if r["live"]]
+
+
+def unbusy(look) -> dict:
+    """Poll until it is done (a room.wait() would wait for the traffic too)."""
+    deadline = time.monotonic() + 10
+    while (state := look()).get("busy") or state.get("running"):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    return state
+
+
+def test_the_next_exercise_brings_its_own_traffic(classroom, fake_engine):
+    school = School(classroom, fake_engine, plain(setup=traffic_of("web")))
+    first, second = school.ex, school.create(plain(setup=traffic_of("dns")))["id"]
+    quiet = school.create(plain(setup={"steps": [{"node": "hA", "command": "prepare"}]}))["id"]
+    ana = school.opened_by("ana")
+    for ex, traffic in ((first, ["web"]), (second, ["dns"]), (quiet, [])):
+        school.ex = ex
+        ana.client.post(ana.url("/start"), headers=ana.headers)
+        view = unbusy(ana.view)
+        assert view["current_try"]["number"] == 1 and view["problem"] is None
+        assert live_traffic(ana.client, ana.headers, ana.id) == traffic
+
+
+def test_a_run_of_their_own_is_theirs_to_stop(classroom, fake_engine):
+    """It is never ended for them, and the exercise never starts without its traffic."""
+    school = School(classroom, fake_engine, plain(setup=traffic_of("dns")))
+    ana = school.opened_by("ana")
+    own = {"everyday": [{"id": "e", **traffic_of("web")["traffic"][0]}], "duration_s": None}
+    r = ana.client.post(f"/api/v1/topologies/{ana.id}/traffic/runs", json=own, headers=ana.headers)
+    assert r.status_code == 202, r.text
+    refused = ana.client.post(ana.url("/start"), headers=ana.headers)
+    assert (refused.status_code, refused.json()["code"]) == (409, "traffic_active")
+    assert ana.view()["current_try"] is None and ana.view()["busy"] is None
+    assert live_traffic(ana.client, ana.headers, ana.id) == ["web"]
+    ana.client.post(f"/api/v1/jobs/{r.json()['id']}/stop", headers=ana.headers)
+    school.room.wait()
+    ana.client.post(ana.url("/start"), headers=ana.headers)
+    assert unbusy(ana.view)["current_try"]["number"] == 1
+    assert live_traffic(ana.client, ana.headers, ana.id) == ["dns"]
+
+
+def test_a_run_begun_while_the_lab_is_prepared_fails_the_setup(classroom, fake_engine):
+    setup = {**traffic_of("dns"), "steps": [{"node": "hA", "command": "prepare"}]}
+    school = School(classroom, fake_engine, plain(setup=setup))
+    ana = school.opened_by("ana")
+    own = {"everyday": [{"id": "e", **traffic_of("web")["traffic"][0]}], "duration_s": None}
+    run = fake_engine.exec_stream
+
+    async def meanwhile(state, node, argv, **kw):
+        if "prepare" in argv[-1]:
+            await asyncio.to_thread(
+                ana.client.post,
+                f"/api/v1/topologies/{ana.id}/traffic/runs",
+                json=own,
+                headers=ana.headers,
+            )
+        return await run(state, node, argv, **kw)
+
+    fake_engine.exec_stream = meanwhile
+    ana.client.post(ana.url("/start"), headers=ana.headers)
+    view = unbusy(ana.view)
+    assert view["current_try"] is None and "Other traffic" in view["problem"]
+    assert live_traffic(ana.client, ana.headers, ana.id) == ["web"]
+
+
+def test_testing_again_tests_the_traffic_as_it_is_now(classroom, fake_engine):
+    school = School(classroom, fake_engine, plain())
+    fake_engine.exec_results["do-it"] = (0, "")
+    lab = f"/api/v1/topologies/{school.lesson}"
+    school.client.post(f"{lab}/deploy", headers=school.tess)
+    school.room.wait()
+
+    def look() -> dict:
+        return school.client.get(f"{lab}/exercise-test", headers=school.tess).json()
+
+    for service in ("web", "dns"):
+        body = plain(setup=traffic_of(service))
+        r = school.client.post(f"{lab}/exercise-test", json=body, headers=school.tess)
+        assert r.status_code == 202, r.text
+        assert unbusy(look)["problem"] is None
+        assert live_traffic(school.client, school.tess, school.lesson) == [service]
 
 
 # ── secrecy ─────────────────────────────────────────────────────────────

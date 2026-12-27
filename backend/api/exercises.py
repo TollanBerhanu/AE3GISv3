@@ -95,7 +95,8 @@ async def start_exercise(
 ):
     """Start the clock, or, after submitting, a new try (the first one is kept). An
     exercise with a lab setup runs that first (``busy``), and runs it again when the
-    lab was deployed since. 409 ``bad_state`` when it needs a lab that isn't up."""
+    lab was deployed since. 409 ``bad_state`` when it needs a lab that isn't up,
+    ``traffic_active`` when the setup has traffic and someone's own run is on."""
     runner.exercises.start(db, topo, ex)
     return _view(db, runner, topo, ex)
 
