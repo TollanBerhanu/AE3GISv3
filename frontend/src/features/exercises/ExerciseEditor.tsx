@@ -15,6 +15,10 @@ import { GrowingText } from './GrowingText';
 import { cleaned, draftDirty, newGoal, optionsSet, problemsOf } from './model';
 
 const TEST_MS = 1000;
+const RESULTS: SelectOption<'now' | 'submit'>[] = [
+  { value: 'now', label: 'While they work' },
+  { value: 'submit', label: 'After Submit' },
+];
 
 /** Writing an exercise. What is typed lives in the store until it is saved, so
  *  looking at something else in the editor loses nothing. */
@@ -135,7 +139,7 @@ function useTest(topologyId: string, ex: ExerciseInput) {
     return () => clearInterval(timer);
   }, [running, topologyId]);
 
-  const print = (goals: ExerciseInput['goals']) => Object.fromEntries(goals.map((g) => [g.id, JSON.stringify([g.kind, g.check, g.hold, g.answers, g.solution])]));
+  const print = (goals: ExerciseInput['goals']) => Object.fromEntries(goals.map((g) => [g.id, JSON.stringify([g.kind, g.check, g.hold, g.answers, g.choices, g.solution])]));
   const now = print(ex.goals);
   return {
     test,
@@ -151,7 +155,7 @@ function useTest(topologyId: string, ex: ExerciseInput) {
   };
 }
 
-/** What most exercises don't need: a time limit, the tutor, and what happens in a
+/** What most exercises don't need: a time limit, the tutor, when results show, and what happens in a
  *  student's lab when they press Start. Closed, it says what is set. */
 function Options({ ex, options, known, problem }: { ex: ExerciseInput; options: SelectOption<string>[]; known: { has(id: string): boolean }; problem: string | null }) {
   const edit = useAppStore((s) => s.editExerciseDraft);
@@ -200,6 +204,20 @@ function Options({ ex, options, known, problem }: { ex: ExerciseInput; options: 
           </Field>
           <Field inline label="AI tutor while they work">
             {(ctl) => <Switch {...ctl} checked={!!ex.tutor_allowed} onCheckedChange={(on) => edit((x) => { x.tutor_allowed = on; })} />}
+          </Field>
+          <Field inline label="Show results">
+            {(ctl) => (
+              <span title="After Submit: until then nothing tells them what is right, and they can change every answer">
+                <Select
+                  {...ctl}
+                  size="sm"
+                  className="h-6 w-auto text-xs"
+                  value={ex.results_at_submit ? 'submit' : 'now'}
+                  onValueChange={(when) => edit((x) => { x.results_at_submit = when === 'submit'; })}
+                  options={RESULTS}
+                />
+              </span>
+            )}
           </Field>
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-fg-muted" title="Runs in the student’s lab, without showing them">Prepare the lab when they start</p>

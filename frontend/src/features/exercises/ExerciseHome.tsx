@@ -5,7 +5,7 @@ import { useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, IconButton, Spinner } from '@/ui';
 import { editExercise, exportExercises, importExercises } from './actions';
-import { metCount, phaseOf } from './model';
+import { countOf, isSealed, metCount, phaseOf } from './model';
 
 /** The topology's exercises, to open one or write a new one. */
 export function ExerciseHome({ author, onSave }: { author: boolean; onSave: () => void }) {
@@ -103,6 +103,7 @@ export function ExerciseHome({ author, onSave }: { author: boolean; onSave: () =
 function State({ view }: { view: ExerciseView }) {
   const phase = phaseOf(view);
   if (phase === 'new') return null;
+  if (isSealed(view)) return <span className="text-accent"> · {countOf(view)?.says ?? 'In progress'}</span>;
   const met = `${metCount(view.goals)}/${view.goals.length} met`;
   return <span className={phase === 'submitted' ? 'text-success' : 'text-accent'}> · {phase === 'submitted' ? `Submitted, ${met}` : met}</span>;
 }
