@@ -1,6 +1,6 @@
 // Where links run and where their labels sit (pure). A link is always a straight
 // line between its two cards; it passes under any card on the way. One that would
-// lie on top of another link is moved sideways until both can be seen: otherwise
+// lie on top of another link is moved slightly to the side, so both can be seen: otherwise
 // traffic on one would look like traffic on the other. Links inside one subnet
 // never move, the ones between subnets and sites make room.
 import type { Position } from '@/types/topology';
@@ -8,10 +8,10 @@ import type { Rect } from '../layout/placement';
 import type { CanvasEdge, CanvasNode } from '../projection';
 import { center, exitPoint, type Line } from './geometry';
 
-/** Between two links side by side: room for two lanes of traffic on each. */
-const APART = 12;
+/** Between two links side by side: just enough for the two lanes of traffic each may have. */
+const APART = 8;
 /** How far aside a link may move, nearest first; past that it stays where it is. */
-const ASIDE = [0, 1, -1, 2, -2, 3, -3].map((n) => n * APART);
+const ASIDE = [0, 1, -1, 2, -2].map((n) => n * APART);
 /** Links this close in direction (about 5°) for this long lie on each other. */
 const SAME_WAY = 0.09;
 const SHARED = 16;
@@ -91,15 +91,14 @@ function labelSpot(line: Line, text: string, scale: number, cards: readonly Rect
 
 export const pathOf = ([a, b]: Line) => `M${a.x},${a.y} L${b.x},${b.y}`;
 
-/** Whether a link stays inside one subnet. */
-export const inSubnet = (data: CanvasEdge['data']) => data?.variant === 'link' || data?.variant === 'uplink';
+const inSubnet = (e: CanvasEdge) => e.data?.variant === 'link' || e.data?.variant === 'uplink';
 
 /** The edges with where they run (`route`, when moved aside) and where their
  *  label sits (`labelAt`). Edges that need neither come back as they are, and so
  *  does the list when none does. `labelScale`: how much larger than usual labels
  *  are drawn. */
 export function routed(nodes: readonly CanvasNode[], edges: CanvasEdge[], labelScale = 1): CanvasEdge[] {
-  if (!edges.some((e) => !inSubnet(e.data) || e.data?.label)) return edges;
+  if (!edges.some((e) => !inSubnet(e) || e.data?.label)) return edges;
   const cards = cardsOf(nodes);
   const all = [...cards.values()];
   const lines = new Map<string, Line>();
@@ -109,7 +108,7 @@ export function routed(nodes: readonly CanvasNode[], edges: CanvasEdge[], labelS
     if (!s || !t) continue;
     const line: Line = [exitPoint(s, center(t)), exitPoint(t, center(s))];
     lines.set(e.id, line);
-    if (!inSubnet(e.data)) moving.push({ id: e.id, s, t, line, length: Math.hypot(line[1].x - line[0].x, line[1].y - line[0].y) });
+    if (!inSubnet(e)) moving.push({ id: e.id, s, t, line, length: Math.hypot(line[1].x - line[0].x, line[1].y - line[0].y) });
   }
   const aside = new Set(moving.map((m) => m.id));
   const taken = [...lines].flatMap(([id, line]) => (aside.has(id) ? [] : [line]));
