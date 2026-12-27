@@ -7,23 +7,13 @@ import { openCaptureTab } from '@/features/capture/actions';
 import type { CanvasEdge, EdgeVariant } from '../projection';
 import { useLabelScale } from '../useZoomLevel';
 import { floatingLine } from './geometry';
-import { inSubnet, pathOf, pointAlong, shifted } from './routing';
+import { pathOf, pointAlong, shifted } from './routing';
 
 // A line is solid unless it carries traffic: dashes are kept for that, so a
-// variant shows through colour and width only. The colours are inline: React
-// Flow's stylesheet, in no layer, wins over a utility class. None: the theme's.
-const VARIANT: Record<EdgeVariant, { stroke?: string; width: number }> = {
-  link: { width: 1.5 },
-  uplink: { width: 1.75 },
-  wan: { stroke: 'var(--accent)', width: 1.75 },
-  site: { stroke: 'var(--accent)', width: 2.25 },
-  attachment: { stroke: 'var(--warning)', width: 1.5 },
-};
+// variant shows through its width only; every link has the theme's one colour.
+const WIDTH: Record<EdgeVariant, number> = { link: 1.5, uplink: 1.75, wan: 1.75, site: 2.25, attachment: 1.5 };
 /** Dashes of a link carrying traffic; `ae-dash` moves them by two periods. */
 const TRAFFIC_DASH = '6 4';
-/** Room kept clear around a link between subnets or sites: where it crosses
- *  another link, that one is seen to pass under it. */
-const CLEARANCE = 5;
 /** Two-way traffic is two thin lines, this far either side of the link. */
 const LANE_OFFSET = 2;
 const LANE_THINNER = 0.5;
@@ -36,11 +26,11 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
   const line = data?.route ?? floatingLine(sourceNode, targetNode);
   const path = pathOf(line);
   const { x: labelX, y: labelY } = data?.labelAt ?? pointAlong(line, 0.5);
-  const variant = VARIANT[data?.variant ?? 'link'];
+  const plain = WIDTH[data?.variant ?? 'link'];
   const traffic = data?.traffic;
   // A link the marked dataset group captures on: its colour, a little wider.
   const mark = selected ? undefined : data?.mark;
-  const width = (selected ? variant.width + 0.75 : variant.width) + (mark ? 1 : 0);
+  const width = (selected ? plain + 0.75 : plain) + (mark ? 1 : 0);
   // The link itself, and with two-way traffic the lane coming back beside it.
   const both = traffic === 'both';
   const lines = both
@@ -49,8 +39,7 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
 
   return (
     <>
-      {data && !inSubnet(data) ? <BaseEdge id={`${id}-clear`} path={path} className="!stroke-canvas" style={{ strokeWidth: width + (both ? LANE_OFFSET * 2 : 0) + CLEARANCE }} interactionWidth={0} /> : null}
-      {selected ? <BaseEdge id={`${id}-halo`} path={path} className="!stroke-accent/25" style={{ strokeWidth: variant.width + 6 }} interactionWidth={0} /> : null}
+      {selected ? <BaseEdge id={`${id}-halo`} path={path} className="!stroke-accent/25" style={{ strokeWidth: plain + 6 }} interactionWidth={0} /> : null}
       {lines.map((l) => (
         <BaseEdge
           key={l.id}
@@ -67,7 +56,7 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
           style={{
             strokeWidth: both ? width - LANE_THINNER : width,
             strokeDasharray: traffic ? TRAFFIC_DASH : undefined,
-            stroke: mark ?? variant.stroke,
+            stroke: mark,
             opacity: data?.dimmed ? 0.25 : undefined,
           }}
           interactionWidth={16}

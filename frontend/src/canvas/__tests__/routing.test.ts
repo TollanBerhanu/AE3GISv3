@@ -40,7 +40,7 @@ describe('links between expanded subnets', () => {
 
   it('lie beside the links they would cover, and beside each other', () => {
     const xs = [middle('a-r').x, by.get('ab')!.route![0].x, by.get('ac')!.route![0].x].sort((p, q) => p - q);
-    expect([xs[1] - xs[0], xs[2] - xs[1]]).toEqual([12, 12]);
+    expect([xs[1] - xs[0], xs[2] - xs[1]]).toEqual([8, 8]);
     // One after the other, in the same place: nothing to tell apart.
     expect(by.get('bc')!.route![0].x).toBe(by.get('ab')!.route![0].x);
   });
@@ -69,12 +69,12 @@ describe('links with none along them', () => {
   it('move aside for a shorter one on the same row', () => {
     const [short, long] = routed(row, [link('1', 'x', 'y'), link('2', 'x', 'z')]);
     expect(short.data!.route).toBeUndefined();
-    expect(long.data!.route).toEqual([{ x: W, y: 42 }, { x: 800, y: 42 }]);
+    expect(long.data!.route).toEqual([{ x: W, y: 38 }, { x: 800, y: 38 }]);
   });
 
   it('run side by side when they join the same two cards, whichever way they were drawn', () => {
     const ys = routed(row, [link('1', 'x', 'y'), link('2', 'y', 'x'), link('3', 'x', 'y')]).map((e) => e.data!.route?.[0].y ?? 30);
-    expect([...ys].sort((a, b) => a - b)).toEqual([18, 30, 42]);
+    expect([...ys].sort((a, b) => a - b)).toEqual([22, 30, 38]);
   });
 
   it('stay where they are when a card has no room for one more', () => {
@@ -86,7 +86,7 @@ describe('links with none along them', () => {
     const cards = [card('p', 0, 0), card('q', 300, 200), card('r', 600, 400)];
     const [, long] = routed(cards, [link('1', 'p', 'q'), link('2', 'p', 'r')]);
     const straight = [{ x: W / 2, y: H / 2 }, { x: 600 + W / 2, y: 400 + H / 2 }];
-    for (const p of long.data!.route!) expect(beside(straight, p)).toBeCloseTo(12);
+    for (const p of long.data!.route!) expect(beside(straight, p)).toBeCloseTo(8);
   });
 });
 
