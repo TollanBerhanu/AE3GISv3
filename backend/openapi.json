@@ -7491,6 +7491,16 @@
             "title": "Goals",
             "type": "array"
           },
+          "lab": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubmittedLab"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "met": {
             "title": "Met",
             "type": "integer"
@@ -8822,6 +8832,49 @@
           "max_labs"
         ],
         "title": "StudentsOut",
+        "type": "object"
+      },
+      "SubmittedLab": {
+        "description": "The copy of a student's lab kept at Submit (``none``: there was no lab).",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved At"
+          },
+          "status": {
+            "enum": [
+              "saving",
+              "saved",
+              "none",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "SubmittedLab",
         "type": "object"
       },
       "TemporaryPasswordOut": {
@@ -11446,7 +11499,7 @@
     },
     "/api/v1/class/students/{user_id}": {
       "delete": {
-        "description": "Remove a student with their topologies, saved lab state and checkpoints. 409\n``student_has_labs`` while any of their labs is up (destroy them first).",
+        "description": "Remove a student with their topologies, saved and submitted labs. 409\n``student_has_labs`` while any of their labs is up (destroy them first).",
         "operationId": "remove_student_api_v1_class_students__user_id__delete",
         "parameters": [
           {
@@ -11889,7 +11942,7 @@
     },
     "/api/v1/exercises/{exercise_id}": {
       "delete": {
-        "description": "Delete it with every student's tries.",
+        "description": "Delete it with every student's tries and the labs they submitted.",
         "operationId": "delete_exercise_api_v1_exercises__exercise_id__delete",
         "parameters": [
           {
@@ -12065,7 +12118,7 @@
     },
     "/api/v1/exercises/{exercise_id}/progress": {
       "get": {
-        "description": "Every student of the class: goals met, when, tries, hints opened, answers.",
+        "description": "Every student of the class: goals met, when, tries, hints opened, answers, and\nwhether the lab they submitted was kept.",
         "operationId": "get_progress_api_v1_exercises__exercise_id__progress_get",
         "parameters": [
           {
@@ -12124,7 +12177,7 @@
     },
     "/api/v1/exercises/{exercise_id}/progress/{user_id}": {
       "delete": {
-        "description": "Forget a student's tries, so they start from nothing.",
+        "description": "Forget a student's tries, and the labs they submitted, so they start from nothing.",
         "operationId": "clear_progress_api_v1_exercises__exercise_id__progress__user_id__delete",
         "parameters": [
           {
@@ -12258,6 +12311,83 @@
           }
         },
         "summary": "Review Goal",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/exercises/{exercise_id}/progress/{user_id}/tries/{number}/lab": {
+      "post": {
+        "description": "The lab as a student submitted it, as a topology of the caller's own (the same\none each time, until they delete it): deploying it resumes the devices as they\nwere, and nothing done there reaches the student. 409 ``lab_not_saved``, or\n``lab_images_gone`` when its images were removed from the host.",
+        "operationId": "open_submitted_lab_api_v1_exercises__exercise_id__progress__user_id__tries__number__lab_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopologyRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Submitted Lab",
         "tags": [
           "exercises"
         ]

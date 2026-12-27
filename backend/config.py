@@ -263,6 +263,10 @@ class Settings(BaseSettings):
     def checkpoints_dir(self) -> Path:
         return self.data_dir / "checkpoints"
 
+    @property
+    def submissions_dir(self) -> Path:
+        return self.data_dir / "submissions"
+
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         for d in (self.job_logs_dir, self.sources_dir, self.build_ctx_dir, self.artifacts_dir):

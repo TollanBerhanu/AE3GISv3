@@ -440,6 +440,10 @@ export function getExerciseProgress(id: string): Promise<ExerciseProgress> {
 export function reviewGoal(id: string, userId: string, goalId: string, review: S['GoalReviewIn']): Promise<void> {
   return request(`${V1}/exercises/${encodeURIComponent(id)}/progress/${encodeURIComponent(userId)}/goals/${encodeURIComponent(goalId)}`, json(review, 'PUT'));
 }
+/** The lab as a student submitted it, as a topology of the caller's own. */
+export function openSubmittedLab(id: string, userId: string, number: number): Promise<TopologyRecord> {
+  return request(`${V1}/exercises/${encodeURIComponent(id)}/progress/${encodeURIComponent(userId)}/tries/${number}/lab`, { method: 'POST' });
+}
 export function clearExerciseProgress(id: string, userId: string): Promise<void> {
   return request(`${V1}/exercises/${encodeURIComponent(id)}/progress/${encodeURIComponent(userId)}`, { method: 'DELETE' });
 }

@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { Check, ChevronRight, CircleAlert, Lightbulb, Minus, X } from 'lucide-react';
 import type { ExerciseProgress, ProgressGoal, ProgressTry, StudentProgress } from '@/api/client';
-import { clearExerciseProgress, errorMessage, getExerciseProgress, reviewGoal } from '@/api/client';
+import { clearExerciseProgress, errorMessage, getExerciseProgress, openSubmittedLab, reviewGoal } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/time';
 import { Badge, Button, Dialog, EmptyState, Sheet, Spinner, toast } from '@/ui';
@@ -152,7 +153,10 @@ function StudentRows({ exerciseId, student, goals, open, onToggle, onChanged, on
                 </span>
               ) : null}
               <span>Started {formatDate(t.started_at)}{t.submitted_at ? ` · submitted ${formatDate(t.submitted_at)}` : ' · still working'}</span>
-              <Button size="xs" variant="ghost" className="ml-auto" onClick={onClear}>Clear…</Button>
+              <span className="ml-auto flex items-center gap-1.5">
+                <SubmittedLab key={t.number} exerciseId={exerciseId} userId={student.id} t={t} />
+                <Button size="xs" variant="ghost" onClick={onClear}>Clear…</Button>
+              </span>
             </div>
             <ol className="space-y-1.5">
               {t.goals.map((g, i) => <GoalDetail key={`${t.number}/${g.id}`} exerciseId={exerciseId} userId={student.id} t={t} goal={g} number={i + 1} onChanged={onChanged} />)}
@@ -161,6 +165,30 @@ function StudentRows({ exerciseId, student, goals, open, onToggle, onChanged, on
         </tr>
       ) : null}
     </>
+  );
+}
+
+/** The lab as it was handed in, or why there is none. */
+function SubmittedLab({ exerciseId, userId, t }: { exerciseId: string; userId: string; t: ProgressTry }) {
+  const navigate = useNavigate();
+  const [opening, setOpening] = useState(false);
+  const { lab } = t;
+  if (!lab) return null;
+  if (lab.status !== 'saved') {
+    const says = { saving: 'Saving their lab…', none: 'No lab was running', failed: 'Their lab couldn’t be saved' }[lab.status];
+    return <span title={lab.error ?? undefined}>{says}</span>;
+  }
+  const open = async () => {
+    setOpening(true);
+    try {
+      const topo = await openSubmittedLab(exerciseId, userId, t.number);
+      void navigate(`/t/${encodeURIComponent(topo.id)}`);
+    } catch (err) { toast.error("Couldn't open their lab", { description: errorMessage(err) }); } finally { setOpening(false); }
+  };
+  return (
+    <Button size="xs" variant="secondary" loading={opening} title="A copy of their lab as they submitted it. Nothing you do in it reaches them." onClick={() => void open()}>
+      Open lab
+    </Button>
   );
 }
 

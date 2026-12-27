@@ -67,6 +67,7 @@ JOB_KINDS = (
     "deploy",
     "destroy",
     "checkpoint",
+    "submission",
     "restore",
     "purge",
     "build",

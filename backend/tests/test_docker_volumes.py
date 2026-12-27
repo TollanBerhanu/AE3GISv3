@@ -56,7 +56,7 @@ class FakeDocker:
 
     # the node
     def get(self, ref):
-        return self if ref == "node" else SimpleNamespace(id=f"id of {ref}")
+        return self if ref == "node" else SimpleNamespace(id=f"id of {ref}", tags=[])
 
     def exec_run(self, cmd, **_):
         self.log.append("finish" if len(cmd) == 3 else "prepare")
@@ -217,6 +217,20 @@ def test_purge_takes_volumes_and_what_an_interrupted_save_left(monkeypatch):
     monkeypatch.setattr(engine, "_remove_sidecars_sync", lambda _: 0)
     asyncio.run(engine.purge("h"))
     assert docker.log == ["remove node", "remove leftover"]
+
+
+def test_a_lab_goes_on_after_the_backend_died_during_its_save(monkeypatch):
+    docker = FakeDocker([DATA], state="paused")
+    docker.labels, docker.name = {"name": "db"}, "db"
+    engine = KatharaEngine()
+    monkeypatch.setattr(engine, "_docker", lambda: docker)
+    state = EngineState(engine="kathara", lab_name="lab", lab_hash="h", nodes={"db": "db"})
+    assert asyncio.run(engine.end_interrupted_save(state)) == 1
+    assert docker.log == ["remove leftover", "unpause", "finish"]
+    # Nothing was paused: at most its pid files were still aside.
+    docker.log, docker.status = [], "running"
+    assert asyncio.run(engine.end_interrupted_save(state)) == 0
+    assert docker.log == ["remove leftover", "finish"]
 
 
 def test_only_volumes_seen_to_be_empty_count_as_empty(tmp_path):

@@ -101,6 +101,13 @@ class Lab:
         return ip.split("/")[0] or None
 
 
+def _still_copying() -> Conflict:
+    return Conflict(
+        "Your lab is still being copied for your instructor; try again in a moment",
+        code="job_active",
+    )
+
+
 class ExerciseRuns:
     def __init__(self, runner: JobRunner) -> None:
         self.runner = runner
@@ -361,12 +368,14 @@ class ExerciseRuns:
         key = (ex.id, who)
         if key in self._busy:
             return
+        last = exercises.latest_try(db, ex, who)
+        if last is not None and self.runner.submissions.saving(last.id):
+            raise _still_copying()
         if domain.needs_lab(ex.goals or [], ex.setup):
             self.require_lab(db, topo)
         if not domain.has_setup(ex.setup):
-            exercises.begin(db, ex, who, setup_at=None)
+            self._begin(db, ex, who, None)
             return
-        last = exercises.latest_try(db, ex, who)
         up = jobs.last_deploy_finished(db, topo.id)
         if (
             last is not None
@@ -375,9 +384,15 @@ class ExerciseRuns:
             and (up is None or last.setup_at >= up)
         ):
             return  # in progress, on a lab that is set up
+        if self.runner.submissions.copying(topo.id):  # for another exercise's try
+            raise _still_copying()
         self._busy[key] = {"what": "setup"}
         self._problems.pop(key, None)
         self._spawn(self._start(topo.id, ex.id, key), f"exercise-setup:{ex.id}")
+
+    def _begin(self, db: Session, ex: Exercise, who: str, setup_at: datetime | None) -> None:
+        exercises.begin(db, ex, who, setup_at=setup_at)
+        self.runner.submissions.schedule_prune()  # a practice try it replaced
 
     async def _start(self, topology_id: str, exercise_id: str, key: Key) -> None:
         problem: str | None = "The lab couldn't be set up. Try again, or tell your instructor"
@@ -395,7 +410,7 @@ class ExerciseRuns:
             with self.runner.session_factory() as db:
                 ex = db.get(Exercise, exercise_id)
                 if ex is not None:
-                    exercises.begin(db, ex, key[1], setup_at=at)
+                    self._begin(db, ex, key[1], at)
             problem = None
         except Exception:
             log.exception("Exercise setup failed unexpectedly")
@@ -552,10 +567,10 @@ class ExerciseRuns:
             unseen = {g["id"]: {"status": "error", "reason": "no_lab"} for g in goals}
             exercises.record_checks(db, t.id, goals, unseen, at=pressed)
             if anyway or not goals:
-                exercises.submit(db, ex, t, at=pressed)
+                self._end(db, topo.id, ex, t, pressed)
             return
         if not goals:
-            exercises.submit(db, ex, t, at=pressed)
+            self._end(db, topo.id, ex, t, pressed)
             return
         self.require_lab(db, topo)
         self._busy[key] = {"what": "submit"}
@@ -563,6 +578,13 @@ class ExerciseRuns:
             self._submit(topo.id, ex.id, t.id, key, goals, pressed, anyway),
             f"exercise-submit:{ex.id}",
         )
+
+    def _end(
+        self, db: Session, topology_id: str, ex: Exercise, t: ExerciseTry, at: datetime
+    ) -> None:
+        """The try is over; its lab is kept for the instructor, which it doesn't wait for."""
+        if exercises.submit(db, ex, t, at=at):
+            self.runner.submissions.take(db, topology_id, t)
 
     async def _submit(
         self,
@@ -586,7 +608,7 @@ class ExerciseRuns:
                 exercises.record_checks(db, try_id, goals, results, at=pressed, count=not anyway)
                 db.refresh(t)
                 if anyway or all(domain.settled(g, t.progress.get(g["id"])) for g in goals):
-                    exercises.submit(db, ex, t, at=pressed)
+                    self._end(db, topology_id, ex, t, pressed)
         except Exception:
             log.exception("Submitting an exercise failed unexpectedly")
             self._problems[key] = "It wasn't submitted: the check stopped. Try again"

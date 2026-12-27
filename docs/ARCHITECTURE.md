@@ -319,7 +319,7 @@ rather than matching message text.
 | `POST/GET /topologies/{id}/monitors`, `GET /monitors/{id}[/samples\|/export]` | Monitors: CPU, memory, network of nodes and host (§5.7) |
 | `POST /topologies/{id}/scenario/steps/run`, `…/scenario/phases/{phaseId}/run`, `GET /scenario/runs/{id}[/samples\|/export]` | Scenario runner: step through commands on nodes (§5.7) |
 | `GET/POST /topologies/{id}/exercises`, `GET .../{eid}`, `POST .../{eid}/start`, `/check`, `/submit`, `/goals/{gid}/answer`, `/goals/{gid}/hint` | Exercises: a student's try (§5.7d) |
-| `GET/PUT/DELETE /exercises/{eid}`, `GET .../progress`, `DELETE .../progress/{user}`, `PUT .../progress/{user}/goals/{gid}` | An exercise with its answers, and the class's progress (its author) (§5.7d) |
+| `GET/PUT/DELETE /exercises/{eid}`, `GET .../progress`, `DELETE .../progress/{user}`, `PUT .../progress/{user}/goals/{gid}`, `POST .../progress/{user}/tries/{n}/lab` | An exercise with its answers, the class's progress, and a submitted lab opened as a topology of one's own (its author) (§5.7d) |
 | `POST /topologies/{id}/exercise-check`, `POST/GET .../exercise-test` | Try one goal's check, or the whole exercise, on the author's lab (§5.7d) |
 | `POST/GET /topologies/{id}/datasets/recordings`, `GET/DELETE /datasets/recordings/{id}` | Dataset recordings: capture groups + labelled activity (§5.7b) |
 | `POST /topologies/{id}/datasets/filters/check` | Compile and check a group's capture filter, and a display filter (§5.7b) |
@@ -405,7 +405,8 @@ sequenceDiagram
   output of any node whose container exited (`engine.node_logs`).
 - **Restart recovery.** Jobs still marked running at startup are failed
   (`"Server restarted…"`); a topology left `deploying`/`destroying` moves to
-  `error`, and reconcile fixes the rest.
+  `error`, and reconcile fixes the rest. A lab that was being saved goes on: its
+  nodes may still be paused for it (`end_interrupted_save`).
 
 Status lifecycle: `idle → deploying → deployed → destroying → idle`, with any
 failure landing in `error` (destroy works from there).
@@ -433,7 +434,8 @@ SQLite via Alembic (`db/migrations/`). The main tables:
   the deployed lab), `status`, `version`, `saved_state` (§5.5a), and the
   account columns `owner_id`, `published`, `source_id`, `source_version`
   (§5.10; plain columns without foreign keys, kept consistent by the services).
-  Named checkpoints are files beside the database, not rows (§5.5b).
+  Named checkpoints and submitted labs are files beside the database, not rows
+  (§5.5b, §5.7d).
 - **`jobs`** — kind, `subject`, `params`, status, ordered `steps`, error,
   `result` (`topology_id` for jobs that belong to a topology; logs and
   artifacts are files, see §5.3).
@@ -1034,9 +1036,30 @@ records, `services/exercise_runs.py` what runs in a lab.
   untouched.
 - **A try** runs from Start to Submit on the server's clock. Going over the time
   limit is recorded and locks nothing. The first try and the latest are kept;
-  they belong to the student and the exercise, not to the copy, so resetting or
+  they belong to the student and the exercise, not to the lesson copy, so resetting or
   unpublishing a lesson keeps them for the instructor. Deleting the
   exercise, the topology or the account deletes them.
+- **The lab is kept at Submit**, for the instructor to open
+  ([`services/submissions.py`](../backend/services/submissions.py)). The try ends
+  first and never waits for it, nor fails because of it; then a `submission` job on the
+  topology's subject saves the running lab as a checkpoint does (§5.5b), so the
+  student can't destroy it or start over for those seconds, nor start another exercise
+  that prepares the lab: that would end up in the copy, or fail on a paused node. A lab that was saved and
+  destroyed is handed in as saved; with neither there is no copy, and the class
+  says so. At most two labs are saved at once on the host. Only students' tries have a
+  copy: nobody could open another.
+  - *It belongs to the try.* Its images are in a repository named after the try, its
+    record is `data/submissions/<try>.json`, so there are at most two per student and
+    exercise (first and latest), and they outlive a reset, a destroy and an
+    unpublished lesson. Whatever deletes tries calls `schedule_prune`, which removes
+    the copies whose try is gone.
+  - *Opening one* (`POST /exercises/{eid}/progress/{user}/tries/{n}/lab`) makes a topology
+    of the caller's own, with the design, a saved state that Resume starts from, and
+    a checkpoint "As submitted". It has its own tags on the images
+    (`engine.tag_images`), and an image goes with its last tag, so neither
+    deleting that topology nor clearing the try takes anything from the other. The
+    next click opens the same one, starting from what was submitted unless it is up or
+    has a save of its own.
 - **Editing** an exercise students are working on applies at once. `goal_key`
   fingerprints what decides a goal (its check or accepted answers): change that
   and it is checked anew, reword it and it stays met. A submitted try keeps the
@@ -1666,7 +1689,8 @@ or the top bar's icon, which shows the running clock). The server holds a try;
 the `exercise` slice is its last word, so a reload or another tab loses nothing.
 `actions.ts` polls while a view says `busy`. `ExerciseWork` is what a student
 sees and `ExerciseEditor` the form (its draft stays in the store until saved,
-and leaving the editor asks first). `ProgressSheet` is the class. Exercises
+and leaving the editor asks first). `ProgressSheet` is the class, where a student's
+row opens to their answers and **Open lab**, the lab as they submitted it. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what
 every exercise needs; a goal's hint, explanation and solution are in its ⋯ menu until
 they exist, and the time limit, tutor and lab preparation under More options.
@@ -1943,9 +1967,8 @@ Deferred features, with the seams already in place — see
 - **The agent** (§5.11, §6.7) is in: next, conversation compaction for very
   long chats, per-user token budgets, and pushing a tutor's hint into a
   student's terminal.
-- **Exercises** (§5.7d): a checkpoint of the student's lab at submission, values
-  that differ per student, a live view of the class, and authoring through the
-  agent.
+- **Exercises** (§5.7d): values that differ per student, a live view of the class,
+  and authoring through the agent.
 - More accounts: several classes per instructor (the `classes` table allows
   it), moving a student to another class, sharing lessons between staff, lab
   caps per class.

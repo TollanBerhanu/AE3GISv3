@@ -373,6 +373,8 @@ class FakeEngine:
         # Saved state: snapshots committed (ref -> node id), images removed, and
         # a failure to raise from ``snapshot_nodes``.
         self.snapshots: dict[str, str] = {}
+        # Lab hash -> nodes a save left paused (as when the backend died during it).
+        self.paused: dict[str, set[str]] = {}
         self.removed_images: list[str] = []
         self.fail_snapshot: Exception | None = None
 
@@ -528,8 +530,20 @@ class FakeEngine:
             out[nid] = ref
         return out
 
+    async def end_interrupted_save(self, state: EngineState) -> int:
+        return len(self.paused.pop(self._hash(state), ()))
+
     async def snapshot_refs(self, repository: str) -> list[str]:
         return sorted(r for r in self.snapshots if r.startswith(f"{repository}:"))
+
+    async def tag_images(self, tags: dict[str, str]) -> None:
+        for ref, new in tags.items():
+            if ref not in self.snapshots:
+                raise LookupError(f"No such image: {ref}")
+            self.snapshots[new] = self.snapshots[ref]
+            self.built[normalize_ref(new)] = ImageInfo(
+                ref=new, id=self.built[normalize_ref(ref)].id
+            )
 
     async def remove_images(self, refs: list[str]) -> None:
         in_use = {n.image for lab in self.labs.values() if lab.plan for n in lab.plan.nodes}

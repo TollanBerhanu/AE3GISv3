@@ -538,7 +538,7 @@ export interface paths {
         post?: never;
         /**
          * Remove Student
-         * @description Remove a student with their topologies, saved lab state and checkpoints. 409
+         * @description Remove a student with their topologies, saved and submitted labs. 409
          *     ``student_has_labs`` while any of their labs is up (destroy them first).
          */
         delete: operations["remove_student_api_v1_class_students__user_id__delete"];
@@ -671,7 +671,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Exercise
-         * @description Delete it with every student's tries.
+         * @description Delete it with every student's tries and the labs they submitted.
          */
         delete: operations["delete_exercise_api_v1_exercises__exercise_id__delete"];
         options?: never;
@@ -688,7 +688,8 @@ export interface paths {
         };
         /**
          * Get Progress
-         * @description Every student of the class: goals met, when, tries, hints opened, answers.
+         * @description Every student of the class: goals met, when, tries, hints opened, answers, and
+         *     whether the lab they submitted was kept.
          */
         get: operations["get_progress_api_v1_exercises__exercise_id__progress_get"];
         put?: never;
@@ -711,7 +712,7 @@ export interface paths {
         post?: never;
         /**
          * Clear Progress
-         * @description Forget a student's tries, so they start from nothing.
+         * @description Forget a student's tries, and the labs they submitted, so they start from nothing.
          */
         delete: operations["clear_progress_api_v1_exercises__exercise_id__progress__user_id__delete"];
         options?: never;
@@ -733,6 +734,29 @@ export interface paths {
          */
         put: operations["review_goal_api_v1_exercises__exercise_id__progress__user_id__goals__goal_id__put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/progress/{user_id}/tries/{number}/lab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Submitted Lab
+         * @description The lab as a student submitted it, as a topology of the caller's own (the same
+         *     one each time, until they delete it): deploying it resumes the devices as they
+         *     were, and nothing done there reaches the student. 409 ``lab_not_saved``, or
+         *     ``lab_images_gone`` when its images were removed from the host.
+         */
+        post: operations["open_submitted_lab_api_v1_exercises__exercise_id__progress__user_id__tries__number__lab_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5381,6 +5405,7 @@ export interface components {
         ProgressTry: {
             /** Goals */
             goals: components["schemas"]["ProgressGoal"][];
+            lab?: components["schemas"]["SubmittedLab"] | null;
             /** Met */
             met: number;
             /** Number */
@@ -5906,6 +5931,21 @@ export interface components {
             max_labs: number;
             /** Students */
             students: components["schemas"]["StudentOut"][];
+        };
+        /**
+         * SubmittedLab
+         * @description The copy of a student's lab kept at Submit (``none``: there was no lab).
+         */
+        SubmittedLab: {
+            /** Error */
+            error?: string | null;
+            /** Saved At */
+            saved_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "saving" | "saved" | "none" | "failed";
         };
         /** TemporaryPasswordOut */
         TemporaryPasswordOut: {
@@ -7721,6 +7761,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_submitted_lab_api_v1_exercises__exercise_id__progress__user_id__tries__number__lab_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                user_id: string;
+                number: number;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopologyRecord"];
+                };
             };
             /** @description Validation Error */
             422: {

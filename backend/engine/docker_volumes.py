@@ -73,11 +73,14 @@ def remove_image(client: Any, ref: str) -> None:
     """Remove a snapshot image, best effort, also when a later one builds on it.
 
     Docker then only takes the tag off. Its older image store removes the rest along
-    with the later image; the containerd one never does, so ask by id as well."""
+    with the later image; the containerd one never does, so ask by id as well, unless
+    the image has another name (a submitted lab and the topology it was opened as):
+    by id, Docker would remove that too."""
     with contextlib.suppress(Exception):
         image_id = client.images.get(ref).id
         client.images.remove(ref)
-        client.images.remove(image_id)
+        if not client.images.get(image_id).tags:
+            client.images.remove(image_id)
 
 
 def commit_with_volumes(

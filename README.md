@@ -108,9 +108,9 @@ AE3GIS_ADMIN_PASSWORD='choose-one' ./start.sh
   My topologies*.
 - Add **exercises** to a lesson (More → Exercises…): goals students reach in their
   own lab, checked by AE3GIS, with a clock they start and submit, an optional
-  time limit, and hints. **Class** shows each student's goals, times and answers.
-  Students never receive the checks or the answers. Unpublishing keeps this
-  progress.
+  time limit, and hints. **Class** shows each student's goals, times and answers,
+  and opens a copy of the lab they submitted. Students never receive the checks or
+  the answers. Unpublishing keeps this progress and those labs.
 - Students also create, import and export their own topologies. They run
   tutorials and scenarios but don't author them, and can't manage images, the
   host's labs or a class. Instructors build images; registries, the host's

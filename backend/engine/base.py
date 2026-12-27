@@ -378,8 +378,19 @@ class DeploymentEngine(Protocol):
         """
         ...
 
+    async def end_interrupted_save(self, state: EngineState) -> int:
+        """Let a lab go on whose save died with the backend: nodes left paused carry
+        on, and what the save had put aside or created is tidied up. Returns how
+        many were paused."""
+        ...
+
     async def snapshot_refs(self, repository: str) -> list[str]:
         """Every local image ref in a snapshot repository."""
+        ...
+
+    async def tag_images(self, tags: dict[str, str]) -> None:
+        """Give local images another name each (``{image there is: new name}``);
+        removing one name leaves the image to the others."""
         ...
 
     async def remove_images(self, refs: list[str]) -> None:
