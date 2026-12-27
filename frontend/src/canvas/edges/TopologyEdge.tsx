@@ -10,13 +10,14 @@ import { floatingLine } from './geometry';
 import { inSubnet, pathOf, pointAlong, shifted } from './routing';
 
 // A line is solid unless it carries traffic: dashes are kept for that, so a
-// variant shows through colour and width only.
-const VARIANT: Record<EdgeVariant, { className: string; width: number }> = {
-  link: { className: 'stroke-fg-subtle', width: 1.5 },
-  uplink: { className: 'stroke-fg-muted', width: 1.75 },
-  wan: { className: 'stroke-accent', width: 1.75 },
-  site: { className: 'stroke-accent', width: 2.25 },
-  attachment: { className: 'stroke-warning', width: 1.5 },
+// variant shows through colour and width only. The colours are inline: React
+// Flow's stylesheet, in no layer, wins over a utility class. None: the theme's.
+const VARIANT: Record<EdgeVariant, { stroke?: string; width: number }> = {
+  link: { width: 1.5 },
+  uplink: { width: 1.75 },
+  wan: { stroke: 'var(--accent)', width: 1.75 },
+  site: { stroke: 'var(--accent)', width: 2.25 },
+  attachment: { stroke: 'var(--warning)', width: 1.5 },
 };
 /** Dashes of a link carrying traffic; `ae-dash` moves them by two periods. */
 const TRAFFIC_DASH = '6 4';
@@ -57,7 +58,7 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
           path={l.path}
           className={cn(
             'transition-[stroke] duration-100',
-            selected ? '!stroke-accent' : variant.className,
+            selected && '!stroke-accent',
             // The dashes crawl the way the traffic flows.
             traffic && 'edge-traffic',
             both && 'edge-traffic-lane',
@@ -66,7 +67,7 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
           style={{
             strokeWidth: both ? width - LANE_THINNER : width,
             strokeDasharray: traffic ? TRAFFIC_DASH : undefined,
-            stroke: mark,
+            stroke: mark ?? variant.stroke,
             opacity: data?.dimmed ? 0.25 : undefined,
           }}
           interactionWidth={16}
