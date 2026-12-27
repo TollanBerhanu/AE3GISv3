@@ -71,6 +71,7 @@ def _builtin_catalog():
 
 
 def make_settings(tmp_path: Path, **overrides) -> Settings:
+    overrides.setdefault("exercise_settle_seconds", 0)  # the fake lab is ready at once
     return Settings(data_dir=tmp_path, db_path=tmp_path / "test.db", engine="fake", **overrides)
 
 

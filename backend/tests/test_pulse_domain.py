@@ -92,10 +92,10 @@ def test_an_active_link_holds_through_a_gap_then_goes_quiet():
     act.update(_rate(10), 0)
     assert act.update(_rate(10), 1) == {"c1": "both"}
     assert act.update(_rate(0), 2) == {"c1": "both"}
-    assert act.update(_rate(0), 6) == {"c1": "both"}  # within OFF_AFTER_S of t=1
-    assert act.update(_rate(0), 6.5) == {}
-    assert act.update(_rate(10), 12) == {}  # has to earn it again
-    assert act.update({}, 13) == {}  # the link is gone: so is its state
+    assert act.update(_rate(0), 11) == {"c1": "both"}  # within OFF_AFTER_S of t=1
+    assert act.update(_rate(0), 11.5) == {}
+    assert act.update(_rate(10), 17) == {}  # has to earn it again
+    assert act.update({}, 18) == {}  # the link is gone: so is its state
 
 
 def test_direction_follows_the_bytes():

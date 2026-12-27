@@ -30,8 +30,9 @@ ON_PPS = 1.5
 ON_SWEEPS = 2
 WINDOW_S = 5.0
 OFF_PPS = 1.0
-# Long enough to bridge the gaps of anything that sends at least every WINDOW_S.
-OFF_AFTER_S = 5.0
+# Long enough to bridge the pauses of people browsing (everyday traffic at a busy
+# pace), so that a conversation going on is one steady picture.
+OFF_AFTER_S = 10.0
 # One direction carries this many times the other's bytes → the link "flows" that way.
 DIRECTION_RATIO = 3.0
 # Processes started this long after the deploy finished count as started by someone.

@@ -15,7 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent
 
-API_VERSION = "3.1.0"
+API_VERSION = "3.5.0"
 
 
 class Settings(BaseSettings):
@@ -112,6 +112,9 @@ class Settings(BaseSettings):
     # host (a class presses Check together), and exercises per topology.
     exercise_check_max_seconds: float = 20
     exercise_step_max_seconds: float = 120
+    # Checks wait until a lab has been up this long: its services are still starting,
+    # and "can't reach" would be met by a web server that isn't there yet.
+    exercise_settle_seconds: float = 10
     exercise_parallel: int = 8
     exercise_max_per_topology: int = 50
     # Dataset recordings (services/datasets): capture groups, labelled activity
