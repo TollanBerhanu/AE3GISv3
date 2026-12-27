@@ -3,6 +3,7 @@ import { useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { hasMod } from '@/lib/keyboard';
 import { useCan } from '@/lib/permissions';
+import { useLabPulse } from '@/features/pulse/useLabPulse';
 import { IconButton } from '@/ui';
 import { editExercise } from './actions';
 import { ExerciseEditor } from './ExerciseEditor';
@@ -19,6 +20,8 @@ export function ExercisesSection({ onSave }: { onSave: () => void }) {
     writing: !!s.exerciseDraft,
     backendId: s.backendId,
   }));
+  // While the panel is open the canvas shows the lab live, as with a tutorial.
+  useLabPulse();
   const role = useExerciseRole();
   const author = useCan('authorExercises') && role.authors;
   const active = exercises.find((e) => e.id === activeId) ?? null;
