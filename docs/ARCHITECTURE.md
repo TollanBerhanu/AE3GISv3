@@ -759,8 +759,8 @@ browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis
   watched topology, the links carrying traffic and what runs in each node
   (`domain/pulse.py`, pure). A link counts once its packet rate passed
   `ON_PPS` in two sweeps within five seconds (a lone ARP exchange does not; an
-  HMI polling its RTU every two seconds does) and holds ten seconds after it
-  last did, so people browsing are one steady picture; its direction is where most of the bytes go. Interface legs are
+  HMI polling its RTU every two seconds does) and holds five seconds after it
+  last did; its direction is where most of the bytes go. Interface legs are
   keyed `leg:<device>:<subnet>`, as the editor draws them. A node's processes
   are those started after the deploy finished: what a terminal or a
   `docker exec` started shows at once; a child of one of the node's own
@@ -1539,13 +1539,14 @@ use): the bar on its cells and its ring on the canvas match. Busy nodes the
 tutorial does not name use the accent. Dashes mean traffic and nothing else, so
 edge variants differ by colour and width only.
 
-**Where links run** (`canvas/edges/routing.ts`, pure). A link is a straight line
-between two cards. One between subnets or sites that would pass behind another card
-goes round it in straight pieces, never along another link and rather a little
-further than across one: drawn on top of each other, traffic on one would look like traffic on both. Several links between the
-same two cards run side by side. Links inside a subnet stay straight, since that
-subnet's layout is made for them. A label sits where it covers no card, as near the
-middle as can be, and is drawn larger on a map zoomed out (`labelScale`).
+**Where links run** (`canvas/edges/routing.ts`, pure). A link is always a straight
+line between its two cards, passing under any card on the way. One between subnets
+or sites that would lie on top of another link is moved 12 px or so aside, since
+otherwise traffic on one would look like traffic on both; several links between the
+same two cards run side by side the same way. Where links cross, those between
+subnets and sites keep a little room clear around them, so the other one is seen to
+pass under. A label sits where it covers no card, as near the middle as can be, and
+is drawn larger on a map zoomed out (`labelScale`).
 
 **Lab setup** (`tutorial.setup`, `features/tutorials/setup`): what the lab needs
 before the first step. *Steps* (`{containerId, command}`) run headless, in
