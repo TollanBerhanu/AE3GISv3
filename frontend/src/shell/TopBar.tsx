@@ -15,7 +15,6 @@ import { openScenarioPanel } from '@/features/scenario/actions';
 import { openTutorialsPanel } from '@/features/tutorials/actions';
 import { openDatasetsPanel } from '@/features/datasets/actions';
 import { openExercisesPanel } from '@/features/exercises/actions';
-import { ExercisesButton } from '@/features/exercises/ExercisesButton';
 import { useCan } from '@/lib/permissions';
 import { RecordChips } from '@/features/topology/SourceBanner';
 import { AgentButton } from '@/features/agent/AgentButton';
@@ -120,7 +119,6 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
         </DropdownMenu>
         <Separator orientation="vertical" className="mx-1 h-5" />
 
-        <ExercisesButton />
         <JobDetailsPopover>
           <button type="button" title={lastError ?? `${stepLabel} — click for details`} data-deploy-status={deployStatus} className="ae-deploy-status rounded-full focus-visible:outline-2 focus-visible:outline-ring">
             <Badge tone={status.tone} dot={status.dot} className="h-6 max-w-64 cursor-pointer px-2 hover:brightness-110"><span className="truncate">{stepLabel}</span></Badge>

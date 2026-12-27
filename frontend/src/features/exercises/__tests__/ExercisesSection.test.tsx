@@ -8,7 +8,7 @@ import { setPulseSocket } from '@/features/pulse/pulse';
 import { useAppStore } from '@/store';
 import { CATALOG } from '@/test/catalogFixture';
 import { TooltipProvider } from '@/ui';
-import { ExercisesButton } from '../ExercisesButton';
+import { openExercisesPanel } from '../actions';
 import { ExercisesSection } from '../ExercisesSection';
 import { withWay } from '../model';
 
@@ -30,7 +30,7 @@ const view = (over: Partial<ExerciseView> = {}): ExerciseView => ({
 function show(exercises: ExerciseView[], open: string | null = null) {
   vi.spyOn(api, 'listExercises').mockResolvedValue(exercises);
   act(() => { S().setExercises('t1', exercises); S().setActiveExercise(open); });
-  return render(<MemoryRouter><TooltipProvider><ExercisesButton /><ExercisesSection onSave={vi.fn()} /><Where /></TooltipProvider></MemoryRouter>);
+  return render(<MemoryRouter><TooltipProvider><ExercisesSection onSave={vi.fn()} /><Where /></TooltipProvider></MemoryRouter>);
 }
 const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
 const as = (user: typeof INSTRUCTOR | typeof STUDENT, over: object = {}) => useAppStore.setState({
@@ -74,8 +74,15 @@ describe('a student', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(start).toHaveBeenCalledWith('t1', 'e1');
     expect(await screen.findByRole('timer')).toHaveTextContent(/12:3[01]/);
-    // The clock stays in sight in the top bar, whatever is open.
-    expect(screen.getByRole('button', { name: /in progress: Segment it/ })).toHaveTextContent(/12:3[01]/);
+  });
+
+  it('gets back to the exercise in progress when opening the section', () => {
+    act(() => { S().setExercises('t1', [view({ id: 'e0' }), view({ current_try: TRY })]); S().setExercisesOpen(false); });
+    act(() => openExercisesPanel());
+    expect([S().exercisesOpen, S().activeExerciseId]).toEqual([true, 'e1']);
+    // Already open: whatever is being read stays.
+    act(() => { S().setActiveExercise('e0'); openExercisesPanel(); });
+    expect(S().activeExerciseId).toBe('e0');
   });
 
   it('needs a deployed lab only when a goal is checked there', () => {

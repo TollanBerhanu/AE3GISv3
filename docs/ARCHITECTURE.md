@@ -1718,8 +1718,8 @@ and opens it here, `record_dataset` opens its recording in the dock.
 
 ### 6.9 Exercises
 
-`features/exercises`, a lazy section of the right column (More → Exercises…, ⌘K,
-or the top bar's icon, which shows the running clock). The server holds a try;
+`features/exercises`, a lazy section of the right column (More → Exercises…
+or ⌘K; it opens on the exercise in progress, with its clock). The server holds a try;
 the `exercise` slice is its last word, so a reload or another tab loses nothing.
 `actions.ts` polls while a view says `busy`. While the section is open the canvas
 shows the lab live, exactly as with a tutorial. `ExerciseWork` is what a student
