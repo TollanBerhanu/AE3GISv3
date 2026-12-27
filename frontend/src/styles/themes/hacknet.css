@@ -388,6 +388,9 @@
   stroke-dasharray: 0.01 9.99 !important;
   stroke-linecap: round;
 }
+[data-theme='hacknet'] .react-flow__edge-path.edge-traffic-lane {
+  stroke-width: 2px !important;
+}
 
 @keyframes ae-lock {
   from { transform: scale(1.25); opacity: 0; }

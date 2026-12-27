@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import * as api from '@/api/client';
 import type { ExerciseDetail, ExerciseView, GoalView } from '@/api/client';
 import { applyCatalog } from '@/catalog/catalog';
+import { setPulseSocket } from '@/features/pulse/pulse';
 import { useAppStore } from '@/store';
 import { CATALOG } from '@/test/catalogFixture';
 import { TooltipProvider } from '@/ui';
@@ -35,13 +36,27 @@ const as = (user: typeof INSTRUCTOR | typeof STUDENT, over: object = {}) => useA
   authRequired: true, user: user as never, owner: user as never, sourceId: user.role === 'student' ? 'src' : null, ...over,
 });
 
+// The panel turns the live lab view on; no backend to connect to here.
+const socket = vi.fn<(url: string) => WebSocket>(() => ({ close: vi.fn() }) as unknown as WebSocket);
+
 beforeEach(() => {
+  socket.mockClear();
+  setPulseSocket(socket);
   applyCatalog(CATALOG);
   S().newTopology('Test');
   S().resetExerciseSession();
   useAppStore.setState({ catalog: CATALOG, catalogStatus: 'ready', backendId: 't1', deployStatus: 'deployed', authRequired: false, user: null, owner: null, sourceId: null });
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { setPulseSocket(null); vi.restoreAllMocks(); });
+
+it('shows the lab live on the canvas while the panel is open, as a tutorial does', () => {
+  const { unmount } = show([view()]);
+  expect(socket).toHaveBeenCalledOnce();
+  expect(socket.mock.calls[0][0]).toContain('/topologies/ws/t1/pulse');
+  expect(S().pulseState).toBe('connecting');
+  unmount();
+  expect(S().pulseState).toBe('off');
+});
 
 describe('a student', () => {
   beforeEach(() => as(STUDENT));

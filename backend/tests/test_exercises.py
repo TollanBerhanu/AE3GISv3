@@ -13,8 +13,11 @@ from fastapi.testclient import TestClient
 
 from db.models import Exercise, ExerciseTry
 from domain import exercises as domain
+from domain import pulse
 from engine.fake import FakeEngine
 from main import create_app
+from services import exercise_runs
+from services import pulse as pulse_service
 from tests.agent_helpers import call_tool, identity_of
 from tests.conftest import ADMIN_PASSWORD, TWO_SUBNETS, Classroom, make_settings
 
@@ -672,7 +675,50 @@ def test_the_live_lab_view_does_not_name_what_the_exercise_runs(school, classroo
 
     with classroom_app.state.session_factory() as db:
         hidden = classroom_app.state.runner.exercises.hidden_commands(db, db.get(Topology, ana.id))
-    assert {"SECRET-start telnet", "while :; do SECRET-attack; done", CHECK} <= hidden
+    assert {"SECRET-start telnet", CHECK} <= hidden["hA"]
+    assert "while :; do SECRET-attack; done" in hidden["hB"]
+
+
+def test_a_student_sees_their_lab_live_but_not_what_the_exercise_runs(
+    school, fake_engine, monkeypatch
+):
+    """Over the socket the canvas uses: traffic and their own commands, as with a
+    tutorial; never the preparation's or a check's command, on any node."""
+    fake_engine.monitor_interval = 0.02
+    monkeypatch.setattr(pulse_service, "LINGER_S", 0.05)
+    monkeypatch.setattr(pulse, "DEPLOY_GRACE_S", -60.0)
+    monkeypatch.setattr(exercise_runs, "SETUP_GRACE_S", 0.0)
+    ana = school.opened_by("ana")
+    token = ana.headers["Authorization"].removeprefix("Bearer ")
+    live = f"/api/v1/topologies/ws/{ana.id}/pulse?token={token}"
+    # Left behind by a script the setup runs: nothing tells its command line, but
+    # it started before the setup ended.
+    fake_engine.fake_procs["hB"] = [("beacon", "python3 /root/SECRET-beacon.py")]
+    seen = []
+    with ana.client.websocket_connect(live) as ws:
+        while not ws.receive_json().get("nodes"):  # without the exercise it shows
+            pass
+        ana.post("/start")
+        while ws.receive_json()["nodes"]:
+            pass
+        while ana.view()["busy"]:
+            time.sleep(0.02)
+        time.sleep(0.05)
+        fake_engine.fake_procs["hB"] += [
+            ("sh", "sh -lc while :; do SECRET-attack; done"),
+            ("ping", "ping 10.0.2.5"),
+        ]
+        fake_engine.fake_procs["hA"] = [
+            ("SECRET-status", "/usr/bin/python3 /usr/bin/SECRET-status telnet"),
+            ("SECRET-start", "SECRET-start telnet"),
+        ]
+        fake_engine.fake_traffic_nodes.add("hB")
+        while not seen or not (seen[-1]["nodes"] and seen[-1]["links"]):
+            seen.append(ws.receive_json())
+    assert seen[-1]["nodes"] == {"hB": [{"name": "ping", "args": "ping 10.0.2.5"}]}
+    assert seen[-1]["links"] == {"c4": "both"}
+    assert "SECRET" not in json.dumps(seen)
+    school.room.wait()
 
 
 @pytest.mark.parametrize(
@@ -684,6 +730,15 @@ def test_the_live_lab_view_does_not_name_what_the_exercise_runs(school, classroo
         ("nohup python3 /a.py --to 10.0.2.5 >/dev/null 2>&1 &", "python3 /a.py --to 10.0.2.5"),
         ("X=1 nc -l 4444 > /tmp/x & sleep 9", "nc -l 4444"),
         ('cd /x\nif true; then ./attack "a  b"; fi', "./attack a b"),
+        # A script: the kernel puts the interpreter of its first line before it.
+        ("scan.py --to 10.0.2.5", "python3 /usr/local/bin/scan.py --to 10.0.2.5"),
+        ("nohup /opt/scan.sh x &", "/bin/sh -e /opt/scan.sh x"),
+        ("cd /opt; ~/scan.py x", "python3 /root/scan.py x"),
+        ("sleep 1; $HOME/bin/scan 10.0.2.5 &", "/root/bin/scan 10.0.2.5"),
+        # What the shell fills in.
+        ("T=10.0.2.5; nmap -p 80 $T", "nmap -p 80 10.0.2.5"),
+        ("for i in 1 2; do scan.py 10.0.2.$i & done", "python3 /usr/bin/scan.py 10.0.2.1"),
+        ("sleep $((10 + 11))", "sleep 21"),
         # Longer than what the live view gets of a command line.
         ("while :; do curl http://10.0.2.5/" + "x" * 200 + "; done", None),
         ("echo it's", None),
@@ -694,6 +749,12 @@ def test_a_hidden_command_is_known_by_the_process_it_becomes(command, process):
     assert domain.hides(hidden, process or command[:150])
     assert domain.hides(hidden, command)
     for own in ("ping 10.0.2.5", "tcpdump", "nc -l 44", "w" * 150, ""):
+        assert not domain.hides(hidden, own)
+
+
+def test_a_command_the_shell_fills_in_hides_no_more_than_it_must():
+    hidden = frozenset(domain.traces("while :; do nmap -p 80 $T; done; $TOOL -x"))
+    for own in ("nmap 10.0.2.5", "while :; do ping 10.0.2.5; done", "python3 /a.py", "ls -x"):
         assert not domain.hides(hidden, own)
 
 

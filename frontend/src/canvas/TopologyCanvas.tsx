@@ -71,11 +71,12 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const activity = useMemo(() => activityIndex(activityList), [activityKey]);
 
-  // The live lab view, while the Tutorials or Datasets panel is open: links
-  // carrying traffic, and nodes with something running in the open tutorial's colours.
-  const { tutorialsOpen, datasetsOpen, activeTutorialId, activeRecipeId, activeGroupId, previewGroupId, groupFocus, linkTraffic, nodeProcesses, busyTerminals } = useAppShallow((s) => ({
+  // The live lab view, while the Tutorials, Datasets or Exercises panel is open:
+  // links carrying traffic, and nodes with something running in the open tutorial's colours.
+  const { tutorialsOpen, datasetsOpen, exercisesOpen, activeTutorialId, activeRecipeId, activeGroupId, previewGroupId, groupFocus, linkTraffic, nodeProcesses, busyTerminals } = useAppShallow((s) => ({
     tutorialsOpen: s.tutorialsOpen,
     datasetsOpen: s.datasetsOpen,
+    exercisesOpen: s.exercisesOpen,
     activeTutorialId: s.activeTutorialId,
     activeRecipeId: s.activeRecipeId,
     activeGroupId: s.activeGroupId,
@@ -87,10 +88,10 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   }));
   const activeTutorial = useMemo(() => topology.tutorials?.find((t) => t.id === activeTutorialId), [topology.tutorials, activeTutorialId]);
   const live = useMemo(
-    () => ((tutorialsOpen || datasetsOpen) && deployStatus === 'deployed'
+    () => ((tutorialsOpen || datasetsOpen || exercisesOpen) && deployStatus === 'deployed'
       ? liveIndex({ linkTraffic, nodeProcesses, busyTerminals, colors: tutorialsOpen ? nodeColors(activeTutorial) : undefined })
       : undefined),
-    [tutorialsOpen, datasetsOpen, deployStatus, linkTraffic, nodeProcesses, busyTerminals, activeTutorial],
+    [tutorialsOpen, datasetsOpen, exercisesOpen, deployStatus, linkTraffic, nodeProcesses, busyTerminals, activeTutorial],
   );
   // The open dataset recipe's groups, for "Add to capture group".
   const datasetGroups = useMemo(() => {

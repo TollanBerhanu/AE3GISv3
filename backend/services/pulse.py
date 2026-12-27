@@ -1,8 +1,8 @@
 """The live lab view: one collector for the whole host, shared by every viewer.
 
-While someone has a lab's live view open (the editor's Tutorials panel), this
-service keeps one ``ae3gis-collect --procs`` helper running and turns each of
-its sweeps into, per watched topology, the links that carry traffic and what
+While someone has a lab's live view open (the editor's Tutorials, Datasets or
+Exercises panel), this service keeps one ``ae3gis-collect --procs`` helper
+running and turns each of its sweeps into, per watched topology, the links that carry traffic and what
 runs in each node (``domain.pulse``). A viewer subscribes to its topology's
 channel over a WebSocket (``api/pulse.py``); a message goes out only when the
 picture changed, and a late joiner gets the latest one.
@@ -58,7 +58,8 @@ class _Watch:
     node_for_machine: dict[str, str] = field(default_factory=dict)
     links: list[dict[str, Any]] = field(default_factory=list)
     since: float = 0.0
-    hidden: frozenset[str] = frozenset()  # commands an exercise runs, not shown
+    # Commands an exercise runs, by node: not shown.
+    hidden: dict[str, frozenset[str]] = field(default_factory=dict)
     prev: pulse.Counters | None = None
     prev_t: float = 0.0
     activity: pulse.LinkActivity = field(default_factory=pulse.LinkActivity)
@@ -189,7 +190,7 @@ class PulseService:
                 "since": since + pulse.DEPLOY_GRACE_S if since else 0.0,
                 "hidden": self.runner.exercises.hidden_commands(db, topo)
                 if self.runner.exercises
-                else frozenset(),
+                else {},
             }
 
     @staticmethod
@@ -204,11 +205,15 @@ class PulseService:
         watch.node_for_machine = loaded["node_for_machine"] if loaded else {}
         watch.links = loaded["links"] if loaded else []
         watch.since = loaded["since"] if loaded else 0.0
-        watch.hidden = loaded["hidden"] if loaded else frozenset()
+        watch.hidden = loaded["hidden"] if loaded else {}
 
     def _picture(self, watch: _Watch, sweep: m.Sweep) -> dict[str, Any]:
         if not watch.lab_hash:
             return pulse.payload({}, {})
+        runs = self.runner.exercises
+        # What a setup's script leaves behind has a command line nobody knows, so
+        # what started in a node before its setup ended is left out, whatever it is.
+        set_up = runs.set_up_until.get(watch.topology_id, {}) if runs else {}
         counters: pulse.Counters = {}
         procs: dict[str, list[pulse.Proc]] = {}
         for cid, raw in sweep.containers.items():
@@ -222,7 +227,10 @@ class PulseService:
                 found = pulse.node_processes(
                     parent, rows, btime=sweep.btime, clk_tck=sweep.clk_tck, since=watch.since
                 )
-                procs[node] = [p for p in found if not exercises.hides(watch.hidden, p.args)]
+                hidden, until = watch.hidden.get(node, frozenset()), set_up.get(node, 0.0)
+                procs[node] = [
+                    p for p in found if p.started >= until and not exercises.hides(hidden, p.args)
+                ]
         rates = (
             pulse.link_rates(watch.links, watch.prev, counters, sweep.t - watch.prev_t)
             if watch.prev is not None

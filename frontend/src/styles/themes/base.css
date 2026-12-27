@@ -41,7 +41,8 @@
      ae-node-busy        what runs in a device (chip), or the dots of busy
                          devices on a collapsed subnet or site card
      edge-traffic        a link carrying traffic (dashed, moving; with
-                         edge-traffic-rev when it flows target → source)
+                         edge-traffic-rev when it flows target → source;
+                         two edge-traffic-lane side by side when both ways)
      button[data-variant]  every Button, by variant                      */
 
 .ae-glyph {
