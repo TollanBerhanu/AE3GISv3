@@ -125,6 +125,12 @@ def _still_copying() -> Conflict:
     )
 
 
+def _preparing(what: str) -> Conflict:
+    return Conflict(
+        f"Another exercise is being {what} in this lab; try again in a moment", code="job_active"
+    )
+
+
 class ExerciseRuns:
     def __init__(self, runner: JobRunner) -> None:
         self.runner = runner
@@ -140,6 +146,10 @@ class ExerciseRuns:
         # Topology -> the traffic run a lab setup started last, which the next setup
         # replaces. In memory: a restart ends every run.
         self._traffic: dict[str, str] = {}
+        # Topology -> the exercise a lab setup last ran for, which ended what the one
+        # before had running; and the topologies where one runs now.
+        self._prepared_for: dict[str, str] = {}
+        self._preparing: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
         self._gate: asyncio.Semaphore | None = None
 
@@ -387,7 +397,9 @@ class ExerciseRuns:
     # ── a student's try ──
     def start(self, db: Session, topo: Topology, ex: Exercise) -> None:
         """Start (or start over), or, on a lab deployed since, set the lab up again.
-        With a lab setup the clock starts once that is done."""
+        With a lab setup the clock starts once that is done. In a lab it did set up,
+        only what it had running there and is not any more is started again: the
+        rest would undo the student's work."""
         who = exercises.tryer(topo)
         key = (ex.id, who)
         if key in self._busy:
@@ -401,25 +413,43 @@ class ExerciseRuns:
             self._begin(db, ex, who, None)
             return
         up = jobs.last_deploy_finished(db, topo.id)
-        if (
+        again = (  # in progress, on a lab that is set up
             last is not None
             and last.submitted_at is None
             and last.setup_at is not None
             and (up is None or last.setup_at >= up)
-        ):
-            return  # in progress, on a lab that is set up
+        )
+        if again and not self.ended(db, topo.id, ex):
+            return
         if self.runner.submissions.copying(topo.id):  # for another exercise's try
             raise _still_copying()
+        if topo.id in self._preparing:
+            raise _preparing("prepared")
+        if (self._tests.get(topo.id) or {}).get("running"):
+            raise _preparing("tested")
         self._refuse_other_traffic(db, topo.id, ex.setup)
         self._busy[key] = {"what": "setup"}
+        self._preparing.add(topo.id)
         self._problems.pop(key, None)
-        self._spawn(self._start(topo.id, ex.id, key), f"exercise-setup:{ex.id}")
+        self._spawn(self._start(topo.id, ex.id, key, again), f"exercise-setup:{ex.id}")
+
+    def ended(self, db: Session, topology_id: str, ex: Exercise) -> bool:
+        """Whether something this exercise's setup had running in the lab isn't any
+        more: another exercise prepared the lab since, or its traffic run is over
+        (stopped by hand, by its time limit, or with the server)."""
+        if (ex.setup or {}).get("traffic"):
+            run = jobs.active_for_subject(db, traffic.subject(topology_id))
+            if run is None or run.id != self._traffic.get(topology_id):
+                return True
+        elif not domain.kept_steps(ex.setup):
+            return False
+        return self._prepared_for.get(topology_id, ex.id) != ex.id
 
     def _begin(self, db: Session, ex: Exercise, who: str, setup_at: datetime | None) -> None:
         exercises.begin(db, ex, who, setup_at=setup_at)
         self.runner.submissions.schedule_prune()  # a practice try it replaced
 
-    async def _start(self, topology_id: str, exercise_id: str, key: Key) -> None:
+    async def _start(self, topology_id: str, exercise_id: str, key: Key, again: bool) -> None:
         problem: str | None = SETUP_FAILED
         try:
             with self.runner.session_factory() as db:
@@ -427,6 +457,8 @@ class ExerciseRuns:
                 setup = dict(ex.setup or {}) if ex else None
             if setup is None:
                 return
+            if again:
+                setup["steps"] = domain.kept_steps(setup)
             at = utcnow()
             failed = await self._set_up(topology_id, exercise_id, setup)
             if failed is not None:
@@ -446,6 +478,7 @@ class ExerciseRuns:
         finally:
             if problem:
                 self._problems[key] = problem
+            self._preparing.discard(topology_id)
             self._busy.pop(key, None)
 
     async def _set_up(self, topology_id: str, exercise_id: str, setup: Json) -> Result | None:
@@ -462,6 +495,7 @@ class ExerciseRuns:
         lab = await self._lab(topology_id)
         if lab is None:
             return Result("error", "changed", "The lab isn't up")
+        self._prepared_for[topology_id] = exercise_id
         await self._stop_kept(lab)
         await self._stop_traffic(topology_id)
         limit = self.runner.settings.exercise_step_max_seconds
@@ -544,12 +578,7 @@ class ExerciseRuns:
         with self.runner.session_factory() as db:
             topo = db.get(Topology, lab.topology_id)
             found = exercises.for_topology(db, topo) if topo else []
-            return {
-                s["node"]
-                for e in found
-                for s in (e.setup or {}).get("steps") or []
-                if s.get("keep")
-            }
+            return {s["node"] for e in found for s in domain.kept_steps(e.setup)}
 
     def hidden_commands(self, db: Session, topo: Topology) -> dict[str, frozenset[str]]:
         """What exercises run in this lab, node id -> command lines (``domain.traces``):
@@ -687,6 +716,8 @@ class ExerciseRuns:
         if running is not None and running["running"]:
             return running
         self.require_lab(db, topo)
+        if topo.id in self._preparing:
+            raise _preparing("prepared")
         self._refuse_other_traffic(db, topo.id, body.get("setup"))
         state: Json = {
             "running": True,
@@ -705,7 +736,7 @@ class ExerciseRuns:
     async def _test(self, topology_id: str, body: Json, state: Json) -> None:
         rows = {r["id"]: r for r in state["goals"]}
         setup = body.get("setup") or {}
-        kept = any(s.get("keep") for s in setup.get("steps") or [])
+        kept = domain.kept_steps(setup)
         try:
             if domain.has_setup(setup):
                 failed = await self._set_up(topology_id, "test", setup)
@@ -734,7 +765,7 @@ class ExerciseRuns:
             if kept:
                 with contextlib.suppress(Exception):
                     lab = await self._lab(topology_id)
-                    nodes = [s["node"] for s in setup["steps"] if s.get("keep")]
+                    nodes = [s["node"] for s in kept]
                     if lab is not None:
                         await marked.kill_marked(
                             self.runner.engine, lab.state, nodes, marker=MARKER

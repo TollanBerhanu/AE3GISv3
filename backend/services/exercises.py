@@ -446,10 +446,12 @@ def student_view(
     busy: Json | None = None,
     problem: str | None = None,
     deployed_at: datetime | None = None,
+    ended: bool = False,
 ) -> Json:
     """The exercise as whoever works on it sees it: never a check, an accepted
     answer, a solution or the setup's commands. ``deployed_at``: since when the
-    lab on screen is up (None: it is not)."""
+    lab on screen is up (None: it is not). ``ended``: what the setup had running in
+    it isn't any more."""
     t = tries[-1] if tries else None
     submitted = t is not None and t.submitted_at is not None
     now_by_id = {g["id"]: g for g in ex.goals or []}
@@ -493,13 +495,14 @@ def student_view(
             "submitted_at": t.submitted_at,
             "over_by_s": domain.over_by(t.started_at, t.submitted_at or utcnow(), limit),
         }
-    # The setup runs again on a lab deployed since it last ran.
+    # The setup runs again on a lab deployed since it last ran, or where what it had
+    # running has ended.
     stale = bool(
         t is not None
         and not submitted
         and domain.has_setup(ex.setup)
         and deployed_at is not None
-        and (t.setup_at is None or t.setup_at < deployed_at)
+        and (ended or t.setup_at is None or t.setup_at < deployed_at)
     )
     return {
         "id": ex.id,
@@ -533,6 +536,7 @@ def student_views(
             busy=runs.busy(e.id, who) if runs else None,
             problem=runs.problem(e.id, who) if runs else None,
             deployed_at=up,
+            ended=bool(runs and up and runs.ended(db, topo.id, e)),
         )
         for e in found
     ]

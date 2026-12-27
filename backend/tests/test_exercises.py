@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -618,6 +619,74 @@ def test_the_next_exercise_brings_its_own_traffic(classroom, fake_engine):
         view = unbusy(ana.view)
         assert view["current_try"]["number"] == 1 and view["problem"] is None
         assert live_traffic(ana.client, ana.headers, ana.id) == traffic
+
+
+def test_an_unfinished_exercise_gets_back_what_the_next_one_ended(classroom, fake_engine):
+    """And nothing else runs again: that would undo the student's work, or fail."""
+    steps = [
+        {"node": "hA", "command": "mkdir once"},
+        {"node": "hB", "command": "attack-loop", "keep": True},
+    ]
+    school = School(classroom, fake_engine, plain(setup={**traffic_of("web"), "steps": steps}))
+    first, second = school.ex, school.create(plain(setup=traffic_of("dns")))["id"]
+    questions = school.create(plain())["id"]
+    ana = school.opened_by("ana")
+
+    def start(ex: str) -> list[str]:
+        school.ex = ex
+        fake_engine.calls.clear()
+        ana.post("/start")
+        view = unbusy(ana.view)
+        assert view["problem"] is None and not view["needs_setup_again"]
+        assert view["current_try"]["number"] == 1
+        return live_traffic(ana.client, ana.headers, ana.id)
+
+    def ended(ex: str) -> bool:
+        school.ex = ex
+        return ana.view()["needs_setup_again"]
+
+    ran = lambda what: any(what in str(c) for c in fake_engine.calls)  # noqa: E731
+    assert start(first) == ["web"] and ran("mkdir once") and ran("attack-loop")
+    assert start(questions) == ["web"] and not ended(first)
+    assert start(second) == ["dns"] and ended(first) and not ended(second)
+    assert start(first) == ["web"] and not ran("mkdir once") and ran("attack-loop")
+    assert ended(second) and not ended(first) and not ended(questions)
+    # Their traffic is over whoever ended it: the student, its limit, a restart.
+    run = ana.client.get(f"/api/v1/topologies/{ana.id}/traffic/runs", headers=ana.headers).json()
+    live = next(r["id"] for r in run if r["live"])
+    ana.client.post(f"/api/v1/jobs/{live}/stop", headers=ana.headers)
+    school.room.wait()
+    assert ended(first)
+    assert start(first) == ["web"]
+
+
+def test_one_exercise_at_a_time_prepares_a_lab(classroom, fake_engine):
+    setup = {**traffic_of("web"), "steps": [{"node": "hA", "command": "prepare"}]}
+    school = School(classroom, fake_engine, plain(setup=setup))
+    first, second = school.ex, school.create(plain(setup=traffic_of("dns")))["id"]
+    ana = school.opened_by("ana")
+    run, go = fake_engine.exec_stream, threading.Event()
+
+    async def held(state, node, argv, **kw):
+        if "prepare" in argv[-1]:
+            await asyncio.to_thread(go.wait, 10)
+        return await run(state, node, argv, **kw)
+
+    fake_engine.exec_stream = held
+    try:
+        ana.post("/start")
+        school.ex = second
+        assert ana.post("/start", status=409)["code"] == "job_active"
+        assert ana.view()["current_try"] is None
+    finally:
+        go.set()
+    school.ex = first
+    assert unbusy(ana.view)["problem"] is None
+    assert live_traffic(ana.client, ana.headers, ana.id) == ["web"]
+    school.ex = second
+    ana.post("/start")
+    assert unbusy(ana.view)["current_try"]["number"] == 1
+    assert live_traffic(ana.client, ana.headers, ana.id) == ["dns"]
 
 
 def test_a_run_of_their_own_is_theirs_to_stop(classroom, fake_engine):
