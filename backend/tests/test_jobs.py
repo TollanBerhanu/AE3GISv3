@@ -1,7 +1,12 @@
 import copy
 
+import pytest
+from fastapi.testclient import TestClient
+
+from engine.fake import FakeEngine
+from main import create_app
 from services.jobs import recover_stale_jobs
-from tests.conftest import TWO_SUBNETS
+from tests.conftest import TWO_SUBNETS, make_settings
 
 
 def _runtime(client, tid):
@@ -192,6 +197,25 @@ def test_verify_reports_crashed_nodes(client, topology, wait_jobs, fake_engine, 
         if e["type"] == "deploy.partial"
     ]
     assert partial and partial[0]["data"]["logs"] == {"hA": "nft: No such file or directory"}
+
+
+@pytest.mark.parametrize(("kind", "goes_on"), [("submission", True), ("traffic", False)])
+def test_a_lab_paused_for_a_save_goes_on_after_a_restart(tmp_path, kind, goes_on):
+    from db.models import Job
+
+    engine = FakeEngine()
+    app = create_app(make_settings(tmp_path), engine)
+    with TestClient(app) as c:
+        tid = c.post("/api/v1/topologies", json={"name": "t", "data": TWO_SUBNETS}).json()["id"]
+        c.post(f"/api/v1/topologies/{tid}/deploy")
+        c.portal.call(app.state.runner.wait_idle)
+        with app.state.session_factory() as db:
+            db.add(Job(topology_id=tid, kind=kind, status="running", steps=[]))
+            db.commit()
+    engine.paused = {h: {"hA"} for h in engine.labs}
+    with TestClient(create_app(make_settings(tmp_path), engine)) as c:
+        assert _runtime(c, tid)["status"] == "deployed"
+    assert bool(engine.paused) is not goes_on
 
 
 def test_restart_recovery_unsticks_topologies(app, client, topology):

@@ -373,6 +373,8 @@ class FakeEngine:
         # Saved state: snapshots committed (ref -> node id), images removed, and
         # a failure to raise from ``snapshot_nodes``.
         self.snapshots: dict[str, str] = {}
+        # Lab hash -> nodes a save left paused (as when the backend died during it).
+        self.paused: dict[str, set[str]] = {}
         self.removed_images: list[str] = []
         self.fail_snapshot: Exception | None = None
 
@@ -527,6 +529,9 @@ class FakeEngine:
             on_progress(f"Saved {mname}")
             out[nid] = ref
         return out
+
+    async def end_interrupted_save(self, state: EngineState) -> int:
+        return len(self.paused.pop(self._hash(state), ()))
 
     async def snapshot_refs(self, repository: str) -> list[str]:
         return sorted(r for r in self.snapshots if r.startswith(f"{repository}:"))

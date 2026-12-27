@@ -46,7 +46,7 @@ from config import API_VERSION, Settings, get_settings
 from db.migrations import run_migrations
 from db.models import Job
 from db.session import make_engine, make_session_factory
-from engine.base import DeploymentEngine
+from engine.base import DeploymentEngine, EngineState
 from engine.fake import make_engine as make_deployment_engine
 from services import accounts, capture, lessons, link_conditions, reconcile
 from services import background as background_service
@@ -65,7 +65,7 @@ from services.deployment import register_handlers
 from services.exercise_runs import ExerciseRuns
 from services.images import ImageManager
 from services.joblogs import JobLogStore
-from services.jobs import JobRunner, recover_stale_jobs
+from services.jobs import JobRunner, interrupted_saves, recover_stale_jobs
 from services.live import LiveHub
 from services.registries import RegistryManager
 from services.sources import Sources
@@ -164,6 +164,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
         runner.bind_loop(asyncio.get_running_loop())
         ok, detail = await engine.is_available()
         (log.info if ok else log.warning)("Deployment engine '%s': %s", engine.name, detail)
+        cut_off = interrupted_saves(session_factory)
         stale = recover_stale_jobs(session_factory)
         if stale:
             log.warning("Failed %d job(s) left running by a previous process", stale)
@@ -173,6 +174,12 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
             kept = set(db.scalars(select(Job.id).where(Job.kind.in_(KEPT_ARTIFACT_KINDS))))
         artifacts.gc(settings.artifact_retention_days, keep=kept)
         if ok:
+            for state in cut_off:
+                try:
+                    if n := await engine.end_interrupted_save(EngineState.from_dict(state)):
+                        log.warning("%d node(s) were still paused for a save; they go on", n)
+                except Exception as exc:  # pragma: no cover - environment dependent
+                    log.warning("A lab may still be paused for a save: %s", exc)
             # Capture/traffic jobs of a previous process were just failed; their
             # sidecars (this backend's, by owner label) go too.
             try:

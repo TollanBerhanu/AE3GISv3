@@ -362,14 +362,21 @@ class KatharaEngine:
     async def purge(self, lab_hash: str) -> None:
         await asyncio.to_thread(self._purge_sync, lab_hash)
 
+    def _remove_save_helpers(self, lab_hash: str) -> None:
+        """The containers an interrupted save left behind."""
+        client = self._docker()
+        for c in client.api.containers(all=True, filters={"name": f"{_SAVE_HELPER}{lab_hash}-"}):
+            with contextlib.suppress(Exception):
+                client.api.remove_container(c["Id"], v=True, force=True)
+
     def _purge_sync(self, lab_hash: str) -> None:
         client = self._docker()
         self._remove_sidecars_sync(sidecar_filters(lab_hash=lab_hash))
-        left = client.api.containers(all=True, filters={"name": f"{_SAVE_HELPER}{lab_hash}-"})
-        for c in [*self._lab_summaries(lab_hash), *left]:
+        for c in self._lab_summaries(lab_hash):
             # v: with the volumes Docker made for it, which nothing else removes.
             with contextlib.suppress(Exception):
                 client.api.remove_container(c["Id"], v=True, force=True)
+        self._remove_save_helpers(lab_hash)
         # Kathara names its networks kathara_<user>_<cd>_<lab_hash>; labels vary by version.
         for n in client.networks.list():
             labels = n.attrs.get("Labels") or {}
@@ -509,6 +516,30 @@ class KatharaEngine:
             return done
 
         return await asyncio.to_thread(_snapshot)
+
+    async def end_interrupted_save(self, state: EngineState) -> int:
+        lab_hash = self._hash(state)
+
+        def _end() -> int:
+            self._remove_save_helpers(lab_hash)
+
+            def one(c: Any) -> bool:
+                paused = c.status == "paused"
+                try:
+                    if paused:
+                        c.unpause()
+                    if paused or c.status == "running":
+                        c.exec_run(["sh", "-c", FINISH_SCRIPT])
+                except Exception as exc:  # the others still go on
+                    log.warning("%s may still be paused for a save: %s", c.name, exc)
+                    return False
+                return paused
+
+            nodes = self._containers(lab_hash)
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                return sum(pool.map(one, nodes))
+
+        return await asyncio.to_thread(_end)
 
     async def snapshot_refs(self, repository: str) -> list[str]:
         def _list() -> list[str]:
