@@ -199,9 +199,19 @@ describe('a student', () => {
     expect(await ask({ authRequired: false, user: null, owner: null })).not.toContain('instructor');
   });
 
-  it('is told the lab has to be prepared again after a new deploy', () => {
+  it('sees at once that the exercise they left needs its lab prepared again', async () => {
+    const left = view({ id: 'e0', title: 'Left', current_try: TRY, has_setup: true });
+    const next = view({ has_setup: true });
+    show([left, next], 'e1');
+    vi.spyOn(api, 'startExercise').mockResolvedValue({ ...next, current_try: TRY });
+    vi.spyOn(api, 'listExercises').mockResolvedValue([{ ...left, needs_setup_again: true }, { ...next, current_try: TRY }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(S().exercises[0].needs_setup_again).toBe(true));
+  });
+
+  it('is told the lab has to be prepared again', () => {
     show([view({ current_try: TRY, needs_setup_again: true })], 'e1');
-    expect(screen.getByText(/This is a new lab/)).toBeInTheDocument();
+    expect(screen.getByText(/has to be prepared again/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Prepare lab' })).toBeEnabled();
   });
 });

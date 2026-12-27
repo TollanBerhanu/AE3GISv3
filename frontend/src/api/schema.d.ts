@@ -1808,7 +1808,10 @@ export interface paths {
          * Start Exercise
          * @description Start the clock, or, after submitting, a new try (the first one is kept). An
          *     exercise with a lab setup runs that first (``busy``), and runs it again when the
-         *     lab was deployed since. 409 ``bad_state`` when it needs a lab that isn't up.
+         *     lab was deployed since; when only what it had running there ended, that starts
+         *     again (``needs_setup_again`` says when either is due). 409 ``bad_state`` when it
+         *     needs a lab that isn't up, ``traffic_active`` when the setup has traffic and
+         *     someone's own run is on, ``job_active`` while another exercise prepares the lab.
          */
         post: operations["start_exercise_api_v1_topologies__topology_id__exercises__exercise_id__start_post"];
         delete?: never;

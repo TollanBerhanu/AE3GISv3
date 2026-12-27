@@ -69,7 +69,13 @@ async function act(id: string, call: Call, failed: string): Promise<boolean> {
   }
 }
 
-export const startExercise = (id: string) => act(id, api.startExercise, "Couldn't start the exercise");
+export async function startExercise(id: string): Promise<boolean> {
+  if (!(await act(id, api.startExercise, "Couldn't start the exercise"))) return false;
+  // Preparing the lab ends what another exercise had running in it: that one says so now.
+  const { backendId, exercises } = useAppStore.getState();
+  if (backendId && exercises.find((e) => e.id === id)?.has_setup) void loadExercises(backendId);
+  return true;
+}
 export const checkWork = (id: string) => act(id, api.checkExercise, "Couldn't check your work");
 /** Ends the try, unless the last look at the lab finds something to tell first
  *  (`anyway` skips that question). Whether it is submitted; null when the call failed. */

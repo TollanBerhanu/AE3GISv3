@@ -81,7 +81,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         ) : null}
         {view.needs_setup_again && works ? (
           <div className="flex items-center gap-2 rounded-md bg-info-soft px-2.5 py-1.5 text-xs text-info">
-            <span className="min-w-0 flex-1">This is a new lab, so the exercise has to prepare it again.</span>
+            <span className="min-w-0 flex-1">The lab has to be prepared again for this exercise.</span>
             <Button size="xs" variant="secondary" loading={busy === 'setup'} disabled={!!busy} onClick={() => void startExercise(view.id)}><Wrench /> Prepare lab</Button>
           </div>
         ) : null}

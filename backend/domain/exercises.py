@@ -90,6 +90,11 @@ def has_setup(setup: Json | None) -> bool:
     return bool((setup or {}).get("steps") or (setup or {}).get("traffic"))
 
 
+def kept_steps(setup: Json | None) -> list[Json]:
+    """The setup's commands that go on in the lab."""
+    return [s for s in (setup or {}).get("steps") or [] if s.get("keep")]
+
+
 def nodes_of(check: Json) -> list[str]:
     """The devices a check needs up."""
     return [check["node"], check["to"]] if check.get("type") == "reach" else [check["node"]]

@@ -2097,7 +2097,8 @@ class ExerciseView(BaseModel):
     tutor_allowed: bool
     needs_lab: bool
     has_setup: bool
-    # The lab was deployed again since its setup ran: start sets it up again.
+    # The lab was deployed again since its setup ran, or what the setup had running
+    # has ended (another exercise prepared the lab): start sees to it.
     needs_setup_again: bool = False
     goals: list[GoalView]
     current_try: TryView | None = None
