@@ -177,6 +177,7 @@ class Submissions:
             self._gate = asyncio.Semaphore(PARALLEL)
         try:
             async with runner.step(job_id, "save", "Waiting for other labs"), self._gate:
+                runner.progress(job_id, "save", "Copying it for your instructor")
                 saved = await deployment.save_nodes(
                     runner, job_id, topology_id, state, repository=saved_state.repository(try_id)
                 )
@@ -253,10 +254,11 @@ class Submissions:
                 )
             new = topo is None
             if topo is None:
+                name = _name(db, ex, t)
                 topo, _ = topologies.create(
                     db,
-                    name=_name(db, ex, t),
-                    data=dict(record["design"]),
+                    name=name,
+                    data={"name": name, **record["design"]},  # the editor shows the data's
                     owner_id=identity.owner_id,
                 )
             saved, tags = saved_state.moved(record["saved"], saved_state.repository(topo.id))

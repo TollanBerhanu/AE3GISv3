@@ -88,7 +88,8 @@ def test_the_instructor_opens_what_was_handed_in(school, fake_engine):
     ana.lab("destroy")
 
     opened = open_lab(school)
-    assert opened["name"] == "ana: Plain" and opened["owner"]["username"] == "tess"
+    assert opened["name"] == opened["data"]["name"] == "ana: Plain"
+    assert opened["owner"]["username"] == "tess"
     assert opened["id"] != ana.id and opened["status"] == "idle" and opened["saved"]["nodes"] == 6
     assert opened["data"]["sites"] == before["data"]["sites"] and not opened["source_id"]
     call(school, "POST", f"/topologies/{opened['id']}/deploy", 202)
