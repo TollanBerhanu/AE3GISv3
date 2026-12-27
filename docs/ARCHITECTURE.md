@@ -405,7 +405,8 @@ sequenceDiagram
   output of any node whose container exited (`engine.node_logs`).
 - **Restart recovery.** Jobs still marked running at startup are failed
   (`"Server restarted…"`); a topology left `deploying`/`destroying` moves to
-  `error`, and reconcile fixes the rest.
+  `error`, and reconcile fixes the rest. A lab that was being saved goes on: its
+  nodes may still be paused for it (`end_interrupted_save`).
 
 Status lifecycle: `idle → deploying → deployed → destroying → idle`, with any
 failure landing in `error` (destroy works from there).
@@ -1042,7 +1043,8 @@ records, `services/exercise_runs.py` what runs in a lab.
   ([`services/submissions.py`](../backend/services/submissions.py)). The try ends
   first and never waits for it, nor fails because of it; then a `submission` job on the
   topology's subject saves the running lab as a checkpoint does (§5.5b), so the
-  student can't destroy it or start over for those seconds. A lab that was saved and
+  student can't destroy it or start over for those seconds, nor start another exercise
+  that prepares the lab: that would end up in the copy, or fail on a paused node. A lab that was saved and
   destroyed is handed in as saved; with neither there is no copy, and the class
   says so. At most two labs are saved at once on the host. Only students' tries have a
   copy: nobody could open another.
