@@ -228,7 +228,7 @@ class HelperSpec:
 
     image: str
     command: list[str]
-    purpose: str  # collector | driver | probe
+    purpose: str  # collector | driver | probe | capture | links
     job_id: str
     owner: str
     lab_hash: str = ""
@@ -370,11 +370,27 @@ class DeploymentEngine(Protocol):
     ) -> dict[str, str]:
         """Commit each of the lab's node containers to ``repository:<machine>-<suffix>``.
 
-        Runs ``domain.saved_state.PREPARE_SCRIPT`` in each running node first.
+        Each node is paused only while its own commit runs, and carries on as
+        before (``domain.saved_state``'s PREPARE_SCRIPT and FINISH_SCRIPT run around it).
         The image keeps its base image's config (CMD, entrypoint, labels). Returns
         node id -> image ref; nodes without a container are left out. On failure
         removes what it committed and raises.
         """
+        ...
+
+    async def end_interrupted_save(self, state: EngineState) -> int:
+        """Let a lab go on whose save died with the backend: nodes left paused carry
+        on, and what the save had put aside or created is tidied up. Returns how
+        many were paused."""
+        ...
+
+    async def snapshot_refs(self, repository: str) -> list[str]:
+        """Every local image ref in a snapshot repository."""
+        ...
+
+    async def tag_images(self, tags: dict[str, str]) -> None:
+        """Give local images another name each (``{image there is: new name}``);
+        removing one name leaves the image to the others."""
         ...
 
     async def remove_images(self, refs: list[str]) -> None:

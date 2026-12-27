@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from api import access
 from api.access import ws_chat_guard
 from api.deps import get_db, get_runner, get_settings
-from api.errors import Conflict, Forbidden, NotFound
+from api.errors import ApiError, Conflict, Forbidden, NotFound
 from api.live_ws import ClientGone, forward, unless_disconnected
 from api.schemas import (
     AgentChatDetail,
@@ -27,6 +27,8 @@ from api.schemas import (
     AgentChatOut,
     AgentChatPatch,
     AgentDecisionIn,
+    AgentExplainIn,
+    AgentExplainOut,
     AgentMessageOut,
     AgentSendIn,
     AgentSendOut,
@@ -35,13 +37,14 @@ from api.schemas import (
 from auth import current_identity
 from config import Settings
 from db.models import AgentChat, Job, Topology
-from services import accounts, live
+from services import accounts, exercises, live
 from services.accounts import Identity
 from services.agent import mcp as agent_mcp
 from services.agent import runner as agent_runner
 from services.agent import store
 from services.agent.access import agent_mode, can_drive_chat, can_read_chat
-from services.agent.llm import describe
+from services.agent.explain import explain_command
+from services.agent.llm import ProviderError, describe
 from services.jobs import JobRunner
 from services.live import LiveHub
 
@@ -112,6 +115,26 @@ def status(
         reason=None if mode else "tutor_off",
         mcp_path=agent_mcp.PATH,
     )
+
+
+@router.post("/explain", response_model=AgentExplainOut)
+async def explain(
+    body: AgentExplainIn,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    identity: Identity = Depends(current_identity),
+):
+    """What a tutorial's command and its options do, for whoever has the agent or
+    the tutor. Nothing is stored: an instructor saves the text with the step."""
+    mode = _mode_or_403(db, identity, settings)
+    exercises.refuse_tutor(db, identity, body.topology_id)
+    # The model takes seconds: don't hold a database connection meanwhile.
+    db.close()
+    try:
+        text = await explain_command(settings, body.command, body.before, tutor=mode == "tutor")
+    except ProviderError as exc:
+        raise ApiError(502, "agent_failed", str(exc)) from exc
+    return AgentExplainOut(explanation=text)
 
 
 @router.get("/chats", response_model=list[AgentChatOut])
@@ -243,6 +266,8 @@ def send_message(
         if topo is None or not access.can_view(db, identity, topo):
             context.pop("topology_id", None)
             context.pop("topology_name", None)
+    for topology_id in {chat.topology_id, (context or {}).get("topology_id")} - {None}:
+        exercises.refuse_tutor(db, identity, topology_id)
     job, queued, msg = agent_runner.send_message(db, runner, chat, identity, body.text, context)
     return AgentSendOut(
         job_id=job.id, queued=queued, message=AgentMessageOut(**store.message_out(msg))

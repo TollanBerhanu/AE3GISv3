@@ -1,7 +1,7 @@
 import type { StateCreator } from 'zustand';
-import type { AttackPhase, Connection, Container, DatasetRecipe, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
+import type { AttackPhase, Connection, Container, DatasetRecipe, LinkConditions, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
 import type { Catalog } from '@/catalog/catalog';
-import type { Activity, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser } from '@/api/client';
+import type { Activity, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser, ExerciseInput, ExerciseView } from '@/api/client';
 import type { LayoutMode } from '@/canvas/layout';
 import type { Scope } from '@/lib/topology';
 import type { ThemePref } from '@/app/themes';
@@ -37,8 +37,9 @@ export interface AddContainerInput {
   config?: Record<string, unknown>;
 }
 export interface AddConnectionInput { from: string; to: string; label?: string }
-/** Editable fields of a tutorial cell; each kind takes its own (source | containerId, command). */
-export interface TutorialCellPatch { source?: string; containerId?: string; command?: string }
+/** Editable fields of a tutorial cell; each kind takes its own (source | containerId, command,
+ *  explanation: a new command drops the old one's, an empty text removes it). */
+export interface TutorialCellPatch { source?: string; containerId?: string; command?: string; explanation?: string }
 export interface NodeMove { id: string; position: Position }
 
 export interface TopologySlice {
@@ -51,6 +52,8 @@ export interface TopologySlice {
   newTopology: (name?: string) => void;
   setTopologyMeta: (meta: { name?: string; description?: string }) => void;
   markClean: () => void;
+  /** Those link conditions were saved on their own: only other edits are still unsaved. */
+  markConditionsSaved: (changes: Record<string, LinkConditions | null>) => void;
   /** Take the server's copy of the open topology (e.g. the agent edited it) as
    *  one undoable step; the editor is clean afterwards. */
   applyRemoteTopology: (data: unknown) => void;
@@ -124,6 +127,8 @@ export interface DocumentSlice {
   deployStatus: DeployStatus;
   /** Live container state from the engine, keyed by container id. Never persisted in the topology. */
   containerStatus: Record<string, RuntimeStatus>;
+  /** Links of the running lab without the conditions the design gives them, and why, by connection id. */
+  linkErrors: Record<string, string>;
   /** The deploy/destroy job currently running on the backend, with its steps. */
   activeJob: Job | null;
   /** The most recent deploy/destroy job once it finished (for its log and steps). */
@@ -151,6 +156,7 @@ export interface DocumentSlice {
   setBackendInfo: (info: { id: string; name: string; status: string; version?: number }) => void;
   setVersion: (version: number) => void;
   setDeployStatus: (status: DeployStatus, error?: string | null) => void;
+  setLinkErrors: (errors: Record<string, string>) => void;
   setContainerStatuses: (statuses: Record<string, RuntimeStatus>) => void;
   clearContainerStatuses: () => void;
   setActiveJob: (job: Job | null) => void;
@@ -201,6 +207,8 @@ export interface ViewSlice {
   /** Ids drawn expanded in place (group nodes). Per session, not persisted. */
   expanded: Record<string, true>;
   selection: Selection;
+  /** The connection whose conditions the inspector should put the cursor in, once. */
+  conditionsFocus: string | null;
   /** Current canvas zoom (for the status bar). */
   zoom: number;
   purdueOpen: boolean;
@@ -212,6 +220,8 @@ export interface ViewSlice {
   collapsedCategories: string[];
   /** The deploy/destroy job details popover (top bar). */
   jobDetailsOpen: boolean;
+  /** The checkpoints list (top bar) is open. */
+  checkpointsOpen: boolean;
   /** What the "Capture packets" dialog is about to capture (null: closed). */
   captureDialog: CaptureDialogTarget | null;
   /** The captures & traffic runs sheet. */
@@ -221,6 +231,9 @@ export interface ViewSlice {
   /** How library sections are ordered (persisted). */
   librarySort: LibrarySort;
 
+  setConditionsFocus: (connectionId: string | null) => void;
+  /** Select a link and open the inspector at its conditions. */
+  openLinkConditions: (connectionId: string) => void;
   setZoom: (zoom: number) => void;
   setPurdueOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -228,6 +241,7 @@ export interface ViewSlice {
   setImagesOpen: (open: boolean) => void;
   toggleCategory: (id: string) => void;
   setJobDetailsOpen: (open: boolean) => void;
+  setCheckpointsOpen: (open: boolean) => void;
   openCaptureDialog: (target: CaptureDialogTarget) => void;
   closeCaptureDialog: () => void;
   setRunsOpen: (open: boolean) => void;
@@ -301,6 +315,12 @@ export interface TutorialSlice {
   tutorialProgress: Record<string, Record<string, number>>;
   /** How each command run this session is doing: tutorial id → cell id → status. */
   cellStatus: Record<string, Record<string, CellStatus>>;
+  /** Explanations a student asked the tutor for (cell id → the command and its
+   *  text): theirs, for this session. An author's are saved with the cell. */
+  tutorExplanations: Record<string, { command: string; text: string }>;
+  /** The tutor chat opened by a question under a step (cell id → chat id), shown
+   *  there for this session. The chat itself is saved like any other. */
+  stepChats: Record<string, string>;
   /** Nodes whose terminal is running a command right now (by container id). */
   busyTerminals: Record<string, true>;
   setTutorialsOpen: (open: boolean) => void;
@@ -311,6 +331,8 @@ export interface TutorialSlice {
   setTutorialEditing: (tutorialId: string, editing: boolean) => void;
   markCellRun: (tutorialId: string, cellId: string, at?: number) => void;
   setCellStatus: (tutorialId: string, cellId: string, status: CellStatus) => void;
+  setTutorExplanation: (cellId: string, explanation: { command: string; text: string }) => void;
+  setStepChat: (cellId: string, chatId: string) => void;
   setTerminalBusy: (containerId: string, busy: boolean) => void;
   resetTutorialProgress: (tutorialId: string) => void;
   /** Close every tab and forget progress (another topology was opened). */
@@ -341,6 +363,40 @@ export interface DatasetSlice {
   /** Open a group and fit the canvas to its members. */
   focusGroup: (groupId: string) => void;
   resetDatasetSession: () => void;
+}
+
+/** An exercise being written: what is in the form, and what was opened. */
+export interface ExerciseDraft {
+  /** Null: a new one. */
+  id: string | null;
+  version: number;
+  value: ExerciseInput;
+  opened: ExerciseInput;
+}
+
+/** The Exercises section. The exercises are the server's (never the saved
+ *  topology's, which students can read): this holds the open topology's as the
+ *  caller sees them, and the one being written. */
+export interface ExerciseSlice {
+  /** The Exercises section of the right column is shown (it takes the Tutorials' place). */
+  exercisesOpen: boolean;
+  /** Of `exercisesFor`; empty until loaded. */
+  exercises: ExerciseView[];
+  exercisesFor: string | null;
+  /** Server clock minus this one, ms: timers count on the server's. */
+  exerciseSkew: number;
+  /** The exercise shown; null shows the list. */
+  activeExerciseId: string | null;
+  exerciseDraft: ExerciseDraft | null;
+  setExercisesOpen: (open: boolean) => void;
+  setExercises: (topologyId: string, exercises: ExerciseView[]) => void;
+  /** A newer view of one of them. */
+  putExercise: (topologyId: string, exercise: ExerciseView) => void;
+  setActiveExercise: (id: string | null) => void;
+  setExerciseDraft: (draft: ExerciseDraft | null) => void;
+  editExerciseDraft: (recipe: (exercise: ExerciseInput) => void) => void;
+  /** Another topology was opened. */
+  resetExerciseSession: () => void;
 }
 
 /** Which way a link's traffic flows, relative to its connection's from → to. */
@@ -420,7 +476,7 @@ export interface AgentSlice {
   setAgentLock: (lock: AgentLock | null) => void;
 }
 
-export type AppState = TopologySlice & DocumentSlice & ViewSlice & DockSlice & TutorialSlice & DatasetSlice & PulseSlice & ActivitySlice & CatalogSlice & ImagesSlice & AuthSlice & AgentSlice;
+export type AppState = TopologySlice & DocumentSlice & ViewSlice & DockSlice & TutorialSlice & DatasetSlice & ExerciseSlice & PulseSlice & ActivitySlice & CatalogSlice & ImagesSlice & AuthSlice & AgentSlice;
 
 export type Mutators = [['zustand/devtools', never], ['zustand/persist', unknown], ['temporal', unknown], ['zustand/immer', never]];
 

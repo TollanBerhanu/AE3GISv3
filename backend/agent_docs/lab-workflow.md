@@ -12,7 +12,7 @@ from `error` cleans up). One deploy/destroy job per topology at a time.
    `ip route`, `ping -c 2 -W 1 <ip>`, `nc -zv <ip> <port>`, `curl -s <url>`.
    Use device ids from `get_topology`; the IPs are in the outline.
 4. **Observe**: `start_capture` (a link or `node:ethN`, BPF filter) then
-   `get_packets`; `start_traffic` (iperf3 flows or patterns) then `get_job`;
+   `get_packets`; `start_traffic` (iperf3 flows or patterns, or everyday requests) then `get_job`;
    `start_monitor` then `monitor_snapshot`. Stop open-ended runs with `stop_run`.
 5. **Destroy** (`destroy`) when done; `save: true` keeps each node's filesystem for
    the next deploy.

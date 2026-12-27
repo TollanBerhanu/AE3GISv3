@@ -1,5 +1,5 @@
 import { ContextMenu as R } from 'radix-ui';
-import { Check, ChevronRight } from 'lucide-react';
+import { Check, ChevronRight, Circle } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { menuContentClass, menuIndentClass, menuItemClass, menuLabelClass, menuSeparatorClass, menuShortcutClass } from './menu-styles';
 
@@ -7,6 +7,7 @@ export const ContextMenu = R.Root;
 export const ContextMenuTrigger = R.Trigger;
 export const ContextMenuGroup = R.Group;
 export const ContextMenuSub = R.Sub;
+export const ContextMenuRadioGroup = R.RadioGroup;
 
 export function ContextMenuContent({ className, ...props }: React.ComponentProps<typeof R.Content>) {
   return (
@@ -47,6 +48,17 @@ export function ContextMenuCheckboxItem({ className, children, ...props }: React
       </span>
       {children}
     </R.CheckboxItem>
+  );
+}
+
+export function ContextMenuRadioItem({ className, children, ...props }: React.ComponentProps<typeof R.RadioItem>) {
+  return (
+    <R.RadioItem className={cn(menuItemClass, menuIndentClass, className)} {...props}>
+      <span className="absolute left-2 flex size-3.5 items-center justify-center">
+        <R.ItemIndicator><Circle className="size-2 fill-current" /></R.ItemIndicator>
+      </span>
+      {children}
+    </R.RadioItem>
   );
 }
 

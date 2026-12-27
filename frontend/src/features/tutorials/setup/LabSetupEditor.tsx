@@ -5,12 +5,14 @@ import type { Tutorial, TutorialSetup, TutorialTraffic } from '@/types/topology'
 import { generateId } from '@/lib/ids';
 import { cn } from '@/lib/cn';
 import { CommitInput } from '@/shell/inspector/CommitInput';
+import { PACES, paceHint, SERVICES } from '@/features/traffic/everyday';
 import { Button, IconButton, MultiSelect, Select, type SelectOption } from '@/ui';
 import { CommitTextarea } from '../CommitTextarea';
 import { DEFAULT_BITRATE, rowProblem, TO, type SetupNode } from './model';
 
 const KINDS: SelectOption<TutorialTraffic['kind']>[] = [
   { value: 'command', label: 'Custom command' },
+  { value: 'everyday', label: 'Everyday traffic' },
   { value: 'iperf3', label: 'Throughput (iperf3)' },
 ];
 const PROTOCOLS: SelectOption<'tcp' | 'udp'>[] = [{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' }];
@@ -122,6 +124,14 @@ export function LabSetupEditor({ tutorial, nodes, nodeOptions }: {
                       </div>
                       <span>per flow (e.g. 1M, 500K)</span>
                     </div>
+                  ) : row.kind === 'everyday' ? (
+                    <>
+                      <div className="flex items-center gap-1.5">
+                        <Select size="sm" className="h-6 w-32 text-xs" value={row.service ?? 'web'} onValueChange={(service) => set({ service })} options={SERVICES} aria-label="What is asked" />
+                        <Select size="sm" className="h-6 w-20 text-xs" value={row.pace ?? 'normal'} onValueChange={(pace) => set({ pace })} options={PACES} aria-label="Pace" />
+                      </div>
+                      <p className="text-2xs text-fg-subtle">{paceHint(row.service ?? 'web', row.pace ?? 'normal')}, at random moments, to the service running on each destination.</p>
+                    </>
                   ) : (
                     <>
                       <CommitTextarea

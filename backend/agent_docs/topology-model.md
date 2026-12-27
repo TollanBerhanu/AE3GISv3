@@ -34,6 +34,10 @@ take these ids, and `get_topology` prints them in `[brackets]`.
   sites picks (or creates) their gateway routers. Each router-to-router link gets a
   `/30` from `10.255.0.0/24`; static routes between all subnets are computed for you
   (shortest path), so a routed network needs no manual route commands.
+- `conditions` (optional) makes a link slow or lossy: `{delayMs, jitterMs, lossPct,
+  rateMbit}`, each optional, e.g. `update` a link id with `set: {conditions:
+  {delayMs: 40, rateMbit: 100}}`; `unset: ["conditions"]` clears it. Values apply
+  each way, so 40 ms adds about 80 ms to a ping. Jitter can't exceed the delay.
 
 ## Validation
 `validate_topology` / `get_topology` list diagnostics. **Errors block deploy**
@@ -43,7 +47,8 @@ take these ids, and `get_topology` prints them in `[brackets]`.
 
 ## Editing while deployed
 Editing a deployed topology changes the saved design only; the running lab keeps
-the old one until you `destroy` and `deploy` again.
+the old one until you `destroy` and `deploy` again. Link `conditions` are the
+exception: a running lab takes those over within a few seconds.
 
 ## Positions
 New entities need no position: the editor places them (and `arrange` re-lays a

@@ -10,6 +10,7 @@ import { useTrafficStream } from './useTrafficStream';
 import { latestRates, throughputSeries, totalsSeries } from './series';
 import { exportTrafficRun, openTrafficPanel, stopTrafficRun } from './actions';
 import { EnvironmentDetails } from './EnvironmentDetails';
+import { EverydayTable } from './EverydayTable';
 
 const STOPPED_BY: Record<string, string> = {
   completed: 'Completed',
@@ -67,12 +68,14 @@ const mbps = (bps?: number) => (bps === undefined ? '–' : (bps / 1e6).toFixed(
 export function TrafficRunView({ jobId }: { jobId: string }) {
   const backendId = useAppStore((s) => s.backendId);
   const topology = useAppStore((s) => s.topology);
-  const { run, flows, totals, rates, elapsed, ended } = useTrafficStream(backendId, jobId);
+  const { run, flows, totals, rates, everyday, elapsed, ended } = useTrafficStream(backendId, jobId);
   const live = !!run?.live && !ended;
   const failed = run?.status === 'failed';
-  const count = run?.flow_count ?? 0;
+  // iperf3's flows; everyday traffic has its own table.
+  const load = useMemo(() => (run?.flows ?? []).filter((f) => f.generator !== 'everyday'), [run]);
+  const count = load.length;
   const few = count <= FEW_FLOWS;
-  const flowIds = useMemo(() => (run?.flows ?? []).map((f) => String(f.id)), [run]);
+  const flowIds = useMemo(() => load.map((f) => String(f.id)), [load]);
   const endpoints = useMemo(() => [...new Set((run?.flows ?? []).flatMap((f) => [String(f.client), String(f.server)]))], [run]);
 
   const nameOf = (id: string) => {
@@ -99,8 +102,9 @@ export function TrafficRunView({ jobId }: { jobId: string }) {
         <span className="font-medium text-fg">{run?.label || 'Traffic run'}</span>
         {live ? <Badge tone="success" dot="pulse">Running</Badge> : failed ? <Badge tone="danger">Failed</Badge> : run ? <Badge>{STOPPED_BY[result?.stopped_by ?? ''] ?? 'Done'}</Badge> : null}
         {live && elapsed !== null ? <span className="tabular-nums text-fg-muted">{elapsed.toFixed(0)}s{run?.duration_s ? ` / ${run.duration_s}s` : ''}</span> : null}
-        {run ? <span className="text-fg-muted tabular-nums">{count} flow{count === 1 ? '' : 's'}</span> : null}
-        {live && latest ? (
+        {count ? <span className="text-fg-muted tabular-nums">{count} flow{count === 1 ? '' : 's'}</span> : null}
+        {everyday.length ? <span className="text-fg-muted tabular-nums">{everyday.reduce((n, p) => n + p.requests, 0).toLocaleString()} requests</span> : null}
+        {count && live && latest ? (
           <span className="tabular-nums text-fg-muted">
             {formatBps(latest.delivered_bps)}{latest.offered_bps ? ` of ${formatBps(latest.offered_bps)}` : ''} · {latest.active} running
           </span>
@@ -124,7 +128,8 @@ export function TrafficRunView({ jobId }: { jobId: string }) {
 
       <div className="min-h-0 flex-1 overflow-auto p-3">
         {failed ? <div className="mb-3 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">{run?.job.error}</div> : null}
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(20rem,1fr))] gap-x-5 gap-y-4">
+        {run?.everyday?.length ? <EverydayTable run={run} pairs={everyday} nameOf={nameOf} /> : null}
+        {count ? <div className="grid grid-cols-[repeat(auto-fit,minmax(20rem,1fr))] gap-x-5 gap-y-4">
           <TimeSeriesChart title="All flows" unit="Mb/s" data={total} note="received, and asked when every flow has a rate" />
           {throughput ? <TimeSeriesChart title="Throughput per flow (received)" unit="Mb/s" data={throughput} /> : null}
           {!few && busiest.length ? (
@@ -137,9 +142,9 @@ export function TrafficRunView({ jobId }: { jobId: string }) {
               </ol>
             </section>
           ) : null}
-        </div>
+        </div> : null}
 
-        {t ? (
+        {t && count ? (
           <p className="mt-4 text-2xs text-fg-muted tabular-nums">
             {t.flows} flow{t.flows === 1 ? '' : 's'} ({t.processes} processes) · received {formatBps(t.delivered_bps)} on average
             {t.offered_bps ? ` of ${formatBps(t.offered_bps)} asked (${((t.delivered_ratio ?? 0) * 100).toFixed(1)}%)` : ''}

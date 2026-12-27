@@ -3,6 +3,7 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { Connection, Container, Position, Site, Subnet, TopologyData } from '@/types/topology';
 import { roleFor, type NodeRole } from '@/catalog/catalog';
+import { conditionsLabel } from '@/lib/linkConditions';
 import { countContainers, gatewayOf, subnetGateway, type ConnectionKind, type Scope } from '@/lib/topology';
 import type { NodeProcess, RuntimeStatus, Selection, TrafficDir } from '@/store/types';
 import type { Activity } from '@/api/client';
@@ -312,7 +313,7 @@ class Projector {
         variant,
         kind,
         connectionId: conn.id,
-        label: conn.label,
+        label: [conn.label, conditionsLabel(conn.conditions)].filter(Boolean).join(' · ') || undefined,
         active,
         traffic: this.input.live?.linkTraffic.get(conn.id),
         captureJobId: this.input.activity?.captureConnections.get(conn.id),

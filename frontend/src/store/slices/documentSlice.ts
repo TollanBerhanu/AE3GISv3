@@ -8,6 +8,7 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set) => ({
   version: null,
   deployStatus: 'idle',
   containerStatus: {},
+  linkErrors: {},
   activeJob: null,
   lastJob: null,
   diagnostics: [],
@@ -39,6 +40,8 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set) => ({
 
   setContainerStatuses: (statuses) => set({ containerStatus: statuses }, false, 'setContainerStatuses'),
 
+  setLinkErrors: (linkErrors) => set({ linkErrors }, false, 'setLinkErrors'),
+
   clearContainerStatuses: () => set({ containerStatus: {} }, false, 'clearContainerStatuses'),
 
   setActiveJob: (activeJob) => set({ activeJob }, false, 'setActiveJob'),
@@ -64,6 +67,7 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set) => ({
       s.version = null;
       s.deployStatus = 'idle';
       s.containerStatus = {};
+      s.linkErrors = {};
       s.activeJob = null;
       s.lastJob = null;
       s.diagnostics = [];

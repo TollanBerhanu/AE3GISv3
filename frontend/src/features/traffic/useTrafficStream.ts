@@ -11,6 +11,8 @@ export interface TrafficStream {
   totals: api.TrafficTotals[];
   /** Each flow's latest rate (the busiest 200), from the live status. */
   rates: FlowRates;
+  /** Everyday traffic: how each sender and receiver is doing. */
+  everyday: api.EverydayPair[];
   elapsed: number | null;
   ended: boolean;
   connection: 'connecting' | 'open' | 'closed';
@@ -19,7 +21,7 @@ export interface TrafficStream {
 type Message =
   | { type: 'hello'; run: api.TrafficRun; backlog: { flows: api.FlowSample[]; totals: api.TrafficTotals[] } }
   | { type: 'flow'; samples: api.FlowSample[] }
-  | { type: 'status'; elapsed: number; total: api.TrafficTotals; flows: FlowRates }
+  | { type: 'status'; elapsed: number; total: api.TrafficTotals; flows: FlowRates; everyday?: api.EverydayPair[] }
   | { type: 'end'; result: Record<string, unknown> | null };
 
 const TICK_MS = 1000;
@@ -41,7 +43,7 @@ function merge<T>(into: T[], seen: Set<string>, items: readonly T[], key: (x: T)
 /** A traffic run's samples and totals, live over its WebSocket (backlog first,
  *  then updates), re-rendered once a second. Works for finished runs too. */
 export function useTrafficStream(topologyId: string | null, jobId: string): TrafficStream {
-  const [state, setState] = useState<TrafficStream>({ run: null, flows: [], totals: [], rates: {}, elapsed: null, ended: false, connection: 'connecting' });
+  const [state, setState] = useState<TrafficStream>({ run: null, flows: [], totals: [], rates: {}, everyday: [], elapsed: null, ended: false, connection: 'connecting' });
   const buf = useRef({ flows: [] as api.FlowSample[], totals: [] as api.TrafficTotals[], fseen: new Set<string>(), tseen: new Set<string>(), dirty: false });
 
   useEffect(() => {
@@ -74,7 +76,7 @@ export function useTrafficStream(topologyId: string | null, jobId: string): Traf
           case 'hello':
             b.dirty = merge(b.flows, b.fseen, msg.backlog.flows, flowKey) || b.dirty;
             b.dirty = merge(b.totals, b.tseen, msg.backlog.totals ?? [], totalKey) || b.dirty;
-            setState((s) => ({ ...s, run: msg.run }));
+            setState((s) => ({ ...s, run: msg.run, everyday: msg.run.everyday_pairs ?? [] }));
             flush();
             break;
           case 'flow':
@@ -82,12 +84,12 @@ export function useTrafficStream(topologyId: string | null, jobId: string): Traf
             break;
           case 'status':
             b.dirty = merge(b.totals, b.tseen, [msg.total], totalKey) || b.dirty;
-            setState((s) => ({ ...s, elapsed: msg.elapsed, rates: msg.flows }));
+            setState((s) => ({ ...s, elapsed: msg.elapsed, rates: msg.flows, everyday: msg.everyday ?? s.everyday }));
             break;
           case 'end':
             ended = true;
             flush();
-            void api.getTrafficRun(jobId).then((run) => setState((s) => ({ ...s, run, ended: true })), () => setState((s) => ({ ...s, ended: true })));
+            void api.getTrafficRun(jobId).then((run) => setState((s) => ({ ...s, run, everyday: run.everyday_pairs ?? s.everyday, ended: true })), () => setState((s) => ({ ...s, ended: true })));
             break;
         }
       };

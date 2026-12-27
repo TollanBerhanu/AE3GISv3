@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import zipfile
 
+from domain import link_conditions
 from domain.plan import LabPlan, NodePlan
 
 
@@ -34,8 +35,14 @@ def render_lab_conf(plan: LabPlan, *, description: str | None = None) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_startup(node: NodePlan) -> str:
-    return "\n".join(node.startup) + ("\n" if node.startup else "")
+def render_startup(plan: LabPlan, node: NodePlan) -> str:
+    """The boot commands, then the conditions of the node's links. AE3GIS sets
+    those from outside the node; here the node needs its own ``tc``."""
+    lines = list(node.startup)
+    for iface, conditions in plan.conditions_of(node):
+        command = " ".join(link_conditions.set_argv(iface, conditions))
+        lines.append(f"command -v tc >/dev/null && {command}")
+    return "\n".join(lines) + ("\n" if lines else "")
 
 
 README = """AE3GIS Kathara lab export
@@ -47,7 +54,8 @@ Run from this folder with Kathara installed:
 
 lab.conf declares every machine, its image, and which collision domain each
 interface attaches to; <machine>.startup holds the boot commands (IP addresses,
-routes, bridges). Stop with `kathara lclean`.
+routes, bridges, and the delay, loss or bandwidth of its links where the image
+has `tc`). Stop with `kathara lclean`.
 """
 
 
@@ -56,7 +64,7 @@ def build_zip(plan: LabPlan, *, description: str | None = None) -> bytes:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("lab.conf", render_lab_conf(plan, description=description))
         for node in plan.nodes:
-            if node.startup:
-                zf.writestr(f"{node.machine_name}.startup", render_startup(node))
+            if startup := render_startup(plan, node):
+                zf.writestr(f"{node.machine_name}.startup", startup)
         zf.writestr("README.txt", README)
     return buf.getvalue()

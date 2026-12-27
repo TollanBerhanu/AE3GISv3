@@ -68,6 +68,25 @@ describe('lab setup model', () => {
     expect(rowOf(patterns[0].id)).toBe(1);
   });
 
+  it('makes everyday rows requests to the real services, the same for every student', () => {
+    const { items, patterns, everyday, problems } = expandTraffic({
+      steps: [],
+      traffic: [
+        row({ id: 'a', kind: 'everyday', from: ['ew', 'pc'], to: ['web', 'gone'], service: 'web', pace: 'quiet' }),
+        row({ id: 'b', kind: 'everyday', from: ['ew'], to: ['rtu'] }),
+        row({ id: 'c', kind: 'everyday', from: ['ew'] }),
+      ],
+    }, nodes);
+    expect([items, patterns]).toEqual([[], []]);
+    expect(everyday).toEqual([
+      { id: 'r0', senders: ['ew', 'pc'], receivers: ['web'], service: 'web', pace: 'quiet', seed: 1 },
+      { id: 'r1', senders: ['ew'], receivers: ['rtu'], service: 'web', pace: 'normal', seed: 1 },
+    ]);
+    expect(problems).toEqual({ c: 'Pick at least one destination' });
+    expect(rowSummary(row({ kind: 'everyday', from: ['ew'], to: ['web'] }), nodes)).toBe('eng-ws → web');
+    expect(rowWhat(row({ kind: 'everyday', service: 'modbus', pace: 'busy' }))).toBe('Modbus polling · busy');
+  });
+
   it('says why a row cannot run, and leaves it out', () => {
     expect(rowProblem(row({ from: [], command: 'true' }), nodes)).toBe('Pick at least one sender');
     expect(rowProblem(row({ from: ['ew'], command: ' ' }), nodes)).toBe('Write the command to run');

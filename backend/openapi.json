@@ -375,6 +375,16 @@
             "title": "Selection",
             "type": "array"
           },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentStepContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "topology_id": {
             "anyOf": [
               {
@@ -414,6 +424,56 @@
           "approve"
         ],
         "title": "AgentDecisionIn",
+        "type": "object"
+      },
+      "AgentExplainIn": {
+        "description": "A tutorial's command to explain, sent inline: it may not be saved yet.",
+        "properties": {
+          "before": {
+            "items": {
+              "maxLength": 8000,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Before",
+            "type": "array"
+          },
+          "command": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          },
+          "topology_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topology Id"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "title": "AgentExplainIn",
+        "type": "object"
+      },
+      "AgentExplainOut": {
+        "properties": {
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "explanation"
+        ],
+        "title": "AgentExplainOut",
         "type": "object"
       },
       "AgentMessageOut": {
@@ -579,6 +639,55 @@
           "mcp_path"
         ],
         "title": "AgentStatusOut",
+        "type": "object"
+      },
+      "AgentStepContext": {
+        "description": "The tutorial step a question was asked under.",
+        "properties": {
+          "before": {
+            "items": {
+              "maxLength": 8000,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Before",
+            "type": "array"
+          },
+          "command": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "topology_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topology Id"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "title": "AgentStepContext",
         "type": "object"
       },
       "ApiTokenCreated": {
@@ -1951,6 +2060,95 @@
         "title": "CensusCase",
         "type": "object"
       },
+      "CheckResultOut": {
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "output": {
+            "default": "",
+            "title": "Output",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "met",
+              "unmet",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "CheckResultOut",
+        "type": "object"
+      },
+      "CheckpointIn": {
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CheckpointIn",
+        "type": "object"
+      },
+      "CheckpointOut": {
+        "description": "A named point of a lab to go back to: its devices and links, and each node's\nfiles and firewall rules (``nodes`` of them).",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nodes": {
+            "title": "Nodes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "nodes"
+        ],
+        "title": "CheckpointOut",
+        "type": "object"
+      },
       "ClassSettingsIn": {
         "properties": {
           "rotate_join_code": {
@@ -2013,6 +2211,41 @@
         "title": "ClassSettingsOut",
         "type": "object"
       },
+      "CommandCheck": {
+        "description": "``command`` on ``node`` succeeds, or, with ``contains``, prints that text\n(ignoring case and extra spaces). Only the command enters the node.",
+        "properties": {
+          "command": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          },
+          "contains": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Contains",
+            "type": "string"
+          },
+          "node": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Node",
+            "type": "string"
+          },
+          "type": {
+            "const": "command",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "node",
+          "command"
+        ],
+        "title": "CommandCheck",
+        "type": "object"
+      },
       "ContextOut": {
         "properties": {
           "events": {
@@ -2044,7 +2277,7 @@
         "type": "object"
       },
       "DatasetActivity": {
-        "description": "One item of the recording's timeline.\n\n- ``command``: runs on every device of ``on``; ``{target}`` in it is the\n  address of a device of ``to``: without ``repeat_s`` the command runs\n  once per target, in order; with it, again ``repeat_s`` seconds after\n  each run, each device cycling through the targets in its own order.\n- ``traffic``: iperf3 from the devices of ``on`` to those of ``to``\n  (round-robin), ``protocol`` at ``bitrate`` per flow.\n- ``wait``: ``seconds`` of nothing.\n\nIt starts ``after`` the previous item ends (the items still running till\nthe end never hold it back) or ``with`` it, and stops when it ``exit``s\n(a repeating command never does), ``after`` ``seconds``, or at the\n``end`` of the recording. Its traffic gets ``label``: what its devices\nstart while it runs, what a host it reaches over ssh starts, what the\ndevices of ``also`` start.",
+        "description": "One item of the recording's timeline.\n\n- ``command``: runs on every device of ``on``; ``{target}`` in it is the\n  address of a device of ``to``: without ``repeat_s`` the command runs\n  once per target, in order; with it, again ``repeat_s`` seconds after\n  each run, each device cycling through the targets in its own order.\n- ``traffic``: iperf3 from the devices of ``on`` to those of ``to``\n  (round-robin), ``protocol`` at ``bitrate`` per flow.\n- ``everyday``: ordinary requests from the devices of ``on`` to the\n  services running on those of ``to`` (every pair): ``service`` web pages,\n  dns lookups or modbus reads, at a ``pace``, with random gaps that the\n  same ``seed`` repeats.\n- ``wait``: ``seconds`` of nothing.\n\nIt starts ``after`` the previous item ends (the items still running till\nthe end never hold it back) or ``with`` it, and stops when it ``exit``s\n(a repeating command never does), ``after`` ``seconds``, or at the\n``end`` of the recording. Its traffic gets ``label``: what its devices\nstart while it runs, what a host it reaches over ssh starts, what the\ndevices of ``also`` start.",
         "properties": {
           "also": {
             "$ref": "#/components/schemas/DatasetTargets"
@@ -2071,6 +2304,7 @@
             "enum": [
               "command",
               "traffic",
+              "everyday",
               "wait"
             ],
             "title": "Kind",
@@ -2084,6 +2318,16 @@
           },
           "on": {
             "$ref": "#/components/schemas/DatasetTargets"
+          },
+          "pace": {
+            "default": "normal",
+            "enum": [
+              "quiet",
+              "normal",
+              "busy"
+            ],
+            "title": "Pace",
+            "type": "string"
           },
           "protocol": {
             "default": "tcp",
@@ -2119,6 +2363,23 @@
               }
             ],
             "title": "Seconds"
+          },
+          "seed": {
+            "default": 1,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "service": {
+            "default": "web",
+            "enum": [
+              "web",
+              "dns",
+              "modbus"
+            ],
+            "title": "Service",
+            "type": "string"
           },
           "start": {
             "default": "after",
@@ -3552,6 +3813,806 @@
         "title": "EventOut",
         "type": "object"
       },
+      "EverydayPairOut": {
+        "description": "One sender and receiver of everyday traffic, so far.",
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "client": {
+            "title": "Client",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ms"
+          },
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "server": {
+            "title": "Server",
+            "type": "string"
+          },
+          "service": {
+            "enum": [
+              "web",
+              "dns",
+              "modbus"
+            ],
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "client",
+          "server",
+          "service",
+          "port",
+          "requests",
+          "answered",
+          "bytes"
+        ],
+        "title": "EverydayPairOut",
+        "type": "object"
+      },
+      "EverydayTraffic": {
+        "description": "Ordinary requests from ``senders`` to the services that really run on\n``receivers`` (every sender to every receiver but itself): ``web`` pages,\n``dns`` lookups or ``modbus`` reads (never writes), at random moments the\nway people and SCADA masters make them. Nothing is started on a receiver;\none that does not answer is reported. Node sets are selectors, as in a\n``TrafficPattern``.",
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,16}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "pace": {
+            "default": "normal",
+            "enum": [
+              "quiet",
+              "normal",
+              "busy"
+            ],
+            "title": "Pace",
+            "type": "string"
+          },
+          "receivers": {
+            "anyOf": [
+              {
+                "const": "all",
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/NodeSelector"
+              }
+            ],
+            "title": "Receivers"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "senders": {
+            "anyOf": [
+              {
+                "const": "all",
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/NodeSelector"
+              }
+            ],
+            "title": "Senders"
+          },
+          "service": {
+            "enum": [
+              "web",
+              "dns",
+              "modbus"
+            ],
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "senders",
+          "receivers",
+          "service"
+        ],
+        "title": "EverydayTraffic",
+        "type": "object"
+      },
+      "ExerciseAnswerIn": {
+        "properties": {
+          "answer": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "ExerciseAnswerIn",
+        "type": "object"
+      },
+      "ExerciseBusy": {
+        "properties": {
+          "what": {
+            "enum": [
+              "setup",
+              "check",
+              "submit"
+            ],
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what"
+        ],
+        "title": "ExerciseBusy",
+        "type": "object"
+      },
+      "ExerciseDetail": {
+        "description": "The whole exercise, answers and all: for whoever writes it.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseGoal"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Goals",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/ExerciseSetup"
+          },
+          "time_limit_min": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit Min"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "topology_id": {
+            "title": "Topology Id",
+            "type": "string"
+          },
+          "tutor_allowed": {
+            "default": false,
+            "title": "Tutor Allowed",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title",
+          "goals",
+          "id",
+          "topology_id",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ExerciseDetail",
+        "type": "object"
+      },
+      "ExerciseGoal": {
+        "properties": {
+          "answers": {
+            "items": {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Answers",
+            "type": "array"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "command": "#/components/schemas/CommandCheck",
+                    "reach": "#/components/schemas/ReachCheck"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReachCheck"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CommandCheck"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check"
+          },
+          "explanation": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "hint": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Hint",
+            "type": "string"
+          },
+          "hold": {
+            "default": false,
+            "title": "Hold",
+            "type": "boolean"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "check",
+              "answer",
+              "written"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "solution": {
+            "items": {
+              "$ref": "#/components/schemas/NodeCommand"
+            },
+            "maxItems": 20,
+            "title": "Solution",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind"
+        ],
+        "title": "ExerciseGoal",
+        "type": "object"
+      },
+      "ExerciseIn": {
+        "properties": {
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseGoal"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Goals",
+            "type": "array"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/ExerciseSetup"
+          },
+          "time_limit_min": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit Min"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "tutor_allowed": {
+            "default": false,
+            "title": "Tutor Allowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "goals"
+        ],
+        "title": "ExerciseIn",
+        "type": "object"
+      },
+      "ExerciseProgressOut": {
+        "properties": {
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/GoalTitle"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "students": {
+            "items": {
+              "$ref": "#/components/schemas/StudentProgress"
+            },
+            "title": "Students",
+            "type": "array"
+          },
+          "time_limit_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit Min"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "goals",
+          "students"
+        ],
+        "title": "ExerciseProgressOut",
+        "type": "object"
+      },
+      "ExerciseSetup": {
+        "description": "What happens in the lab when a student starts, unseen by them.",
+        "properties": {
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SetupCommand"
+            },
+            "maxItems": 50,
+            "title": "Steps",
+            "type": "array"
+          },
+          "traffic": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseTraffic"
+            },
+            "maxItems": 16,
+            "title": "Traffic",
+            "type": "array"
+          }
+        },
+        "title": "ExerciseSetup",
+        "type": "object"
+      },
+      "ExerciseSubmitIn": {
+        "properties": {
+          "anyway": {
+            "default": false,
+            "title": "Anyway",
+            "type": "boolean"
+          }
+        },
+        "title": "ExerciseSubmitIn",
+        "type": "object"
+      },
+      "ExerciseTestGoal": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "output": {
+            "default": "",
+            "title": "Output",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "waiting",
+              "running",
+              "ok",
+              "already",
+              "failed",
+              "error",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "ExerciseTestGoal",
+        "type": "object"
+      },
+      "ExerciseTestOut": {
+        "properties": {
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseTestGoal"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "running",
+          "started_at",
+          "goals"
+        ],
+        "title": "ExerciseTestOut",
+        "type": "object"
+      },
+      "ExerciseTraffic": {
+        "description": "Everyday traffic while the exercise runs (see ``EverydayTraffic``).",
+        "properties": {
+          "pace": {
+            "default": "normal",
+            "enum": [
+              "quiet",
+              "normal",
+              "busy"
+            ],
+            "title": "Pace",
+            "type": "string"
+          },
+          "receivers": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Receivers",
+            "type": "array"
+          },
+          "senders": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Senders",
+            "type": "array"
+          },
+          "service": {
+            "default": "web",
+            "enum": [
+              "web",
+              "dns",
+              "modbus"
+            ],
+            "title": "Service",
+            "type": "string"
+          }
+        },
+        "required": [
+          "senders",
+          "receivers"
+        ],
+        "title": "ExerciseTraffic",
+        "type": "object"
+      },
+      "ExerciseUpdate": {
+        "properties": {
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseGoal"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Goals",
+            "type": "array"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/ExerciseSetup"
+          },
+          "time_limit_min": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit Min"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "tutor_allowed": {
+            "default": false,
+            "title": "Tutor Allowed",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "title",
+          "goals"
+        ],
+        "title": "ExerciseUpdate",
+        "type": "object"
+      },
+      "ExerciseView": {
+        "description": "An exercise as whoever works on it sees it. Never what is checked, the\naccepted answers, a solution or the lab setup's commands.",
+        "properties": {
+          "busy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExerciseBusy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "current_try": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TryView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/GoalView"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
+          "has_setup": {
+            "title": "Has Setup",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "needs_lab": {
+            "title": "Needs Lab",
+            "type": "boolean"
+          },
+          "needs_setup_again": {
+            "default": false,
+            "title": "Needs Setup Again",
+            "type": "boolean"
+          },
+          "now": {
+            "format": "date-time",
+            "title": "Now",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "time_limit_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit Min"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tutor_allowed": {
+            "title": "Tutor Allowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "instructions",
+          "tutor_allowed",
+          "needs_lab",
+          "has_setup",
+          "goals",
+          "now"
+        ],
+        "title": "ExerciseView",
+        "type": "object"
+      },
       "FlowSampleOut": {
         "properties": {
           "bps": {
@@ -3971,6 +5032,202 @@
           "url"
         ],
         "title": "GitSource",
+        "type": "object"
+      },
+      "GoalReviewIn": {
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "met": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Met"
+          },
+          "number": {
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number"
+        ],
+        "title": "GoalReviewIn",
+        "type": "object"
+      },
+      "GoalTitle": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "check",
+              "answer",
+              "written"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind"
+        ],
+        "title": "GoalTitle",
+        "type": "object"
+      },
+      "GoalView": {
+        "description": "A goal as a student sees it. ``hint`` once they opened it, ``explanation``\nonce they met it (both, for every goal, once they submitted).",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "has_hint": {
+            "title": "Has Hint",
+            "type": "boolean"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "hold": {
+            "default": false,
+            "title": "Hold",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "check",
+              "answer",
+              "written"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lost": {
+            "default": false,
+            "title": "Lost",
+            "type": "boolean"
+          },
+          "met": {
+            "title": "Met",
+            "type": "boolean"
+          },
+          "met_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Met At"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unmet",
+                  "error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "has_hint",
+          "met"
+        ],
+        "title": "GoalView",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -4861,6 +6118,109 @@
         "title": "LabsReport",
         "type": "object"
       },
+      "LinkConditionsIn": {
+        "description": "A link's network conditions, each way. A field left out (or 0) is not\nlimited; ``domain.link_conditions`` checks the values.",
+        "properties": {
+          "delayMs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 to 10000.",
+            "title": "Delayms"
+          },
+          "jitterMs": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most the delay.",
+            "title": "Jitterms"
+          },
+          "lossPct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 to 100.",
+            "title": "Losspct"
+          },
+          "rateMbit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0.001 to 10000.",
+            "title": "Ratembit"
+          }
+        },
+        "title": "LinkConditionsIn",
+        "type": "object"
+      },
+      "LinkConditionsOut": {
+        "properties": {
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "LinkConditionsOut",
+        "type": "object"
+      },
+      "LinkConditionsUpdate": {
+        "description": "Connection id -> its conditions, or null for none.",
+        "properties": {
+          "connections": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LinkConditionsIn"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "title": "Connections",
+            "type": "object"
+          }
+        },
+        "required": [
+          "connections"
+        ],
+        "title": "LinkConditionsUpdate",
+        "type": "object"
+      },
       "LinkEndpointOut": {
         "properties": {
           "interface": {
@@ -5433,6 +6793,28 @@
         "title": "MonitorSamplesOut",
         "type": "object"
       },
+      "NodeCommand": {
+        "properties": {
+          "command": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          },
+          "node": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Node",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "command"
+        ],
+        "title": "NodeCommand",
+        "type": "object"
+      },
       "NodeSelector": {
         "description": "Nodes by id and/or by type, subnet or role; ``exclude`` applies last.",
         "properties": {
@@ -5930,6 +7312,251 @@
         "title": "PresetSummary",
         "type": "object"
       },
+      "ProgressGoal": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "held": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "no",
+                  "error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held"
+          },
+          "hint_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "check",
+              "answer",
+              "written"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "met": {
+            "title": "Met",
+            "type": "boolean"
+          },
+          "met_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Met At"
+          },
+          "met_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "check",
+                  "answer",
+                  "instructor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Met By"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unmet",
+                  "error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "to_read": {
+            "default": false,
+            "title": "To Read",
+            "type": "boolean"
+          },
+          "took_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Took S"
+          },
+          "tries": {
+            "default": 0,
+            "title": "Tries",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "met"
+        ],
+        "title": "ProgressGoal",
+        "type": "object"
+      },
+      "ProgressTry": {
+        "properties": {
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressGoal"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
+          "lab": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubmittedLab"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "met": {
+            "title": "Met",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "over_by_s": {
+            "default": 0,
+            "title": "Over By S",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time S"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "started_at",
+          "met",
+          "total",
+          "goals"
+        ],
+        "title": "ProgressTry",
+        "type": "object"
+      },
       "PublishIn": {
         "properties": {
           "published": {
@@ -6013,6 +7640,53 @@
           "hosts"
         ],
         "title": "RandomPools",
+        "type": "object"
+      },
+      "ReachCheck": {
+        "description": "``node`` can reach ``to`` (``blocked``: can't): on a TCP port, or by ping.",
+        "properties": {
+          "blocked": {
+            "default": false,
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "node": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Node",
+            "type": "string"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "to": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "To",
+            "type": "string"
+          },
+          "type": {
+            "const": "reach",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "node",
+          "to"
+        ],
+        "title": "ReachCheck",
         "type": "object"
       },
       "ReconcileResult": {
@@ -6308,6 +7982,14 @@
               }
             ],
             "title": "Deployed At"
+          },
+          "link_errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Link Errors",
+            "type": "object"
           },
           "nodes": {
             "items": {
@@ -6708,6 +8390,33 @@
         "title": "SessionOut",
         "type": "object"
       },
+      "SetupCommand": {
+        "properties": {
+          "command": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          },
+          "keep": {
+            "default": false,
+            "title": "Keep",
+            "type": "boolean"
+          },
+          "node": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Node",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "command"
+        ],
+        "title": "SetupCommand",
+        "type": "object"
+      },
       "SignupIn": {
         "properties": {
           "join_code": {
@@ -7066,6 +8775,44 @@
         "title": "StudentOut",
         "type": "object"
       },
+      "StudentProgress": {
+        "properties": {
+          "first": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgressTry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProgressTry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username"
+        ],
+        "title": "StudentProgress",
+        "type": "object"
+      },
       "StudentsOut": {
         "properties": {
           "max_labs": {
@@ -7085,6 +8832,49 @@
           "max_labs"
         ],
         "title": "StudentsOut",
+        "type": "object"
+      },
+      "SubmittedLab": {
+        "description": "The copy of a student's lab kept at Submit (``none``: there was no lab).",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved At"
+          },
+          "status": {
+            "enum": [
+              "saving",
+              "saved",
+              "none",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "SubmittedLab",
         "type": "object"
       },
       "TemporaryPasswordOut": {
@@ -7527,6 +9317,23 @@
             ],
             "title": "Duration S"
           },
+          "everyday": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Everyday",
+            "type": "array"
+          },
+          "everyday_pairs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EverydayPairOut"
+            },
+            "title": "Everyday Pairs",
+            "type": "array"
+          },
           "flow_count": {
             "title": "Flow Count",
             "type": "integer"
@@ -7627,6 +9434,14 @@
             ],
             "default": 30,
             "title": "Duration S"
+          },
+          "everyday": {
+            "items": {
+              "$ref": "#/components/schemas/EverydayTraffic"
+            },
+            "maxItems": 64,
+            "title": "Everyday",
+            "type": "array"
           },
           "flows": {
             "items": {
@@ -7731,6 +9546,54 @@
           "active"
         ],
         "title": "TrafficTotalsOut",
+        "type": "object"
+      },
+      "TryGoalIn": {
+        "properties": {
+          "goal": {
+            "$ref": "#/components/schemas/ExerciseGoal"
+          }
+        },
+        "required": [
+          "goal"
+        ],
+        "title": "TryGoalIn",
+        "type": "object"
+      },
+      "TryView": {
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "over_by_s": {
+            "default": 0,
+            "title": "Over By S",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          }
+        },
+        "required": [
+          "number",
+          "started_at"
+        ],
+        "title": "TryView",
         "type": "object"
       },
       "UserOut": {
@@ -8342,6 +10205,66 @@
           }
         },
         "summary": "Send Message",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/explain": {
+      "post": {
+        "description": "What a tutorial's command and its options do, for whoever has the agent or\nthe tutor. Nothing is stored: an instructor saves the text with the step.",
+        "operationId": "explain_api_v1_agent_explain_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentExplainIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentExplainOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain",
         "tags": [
           "agent"
         ]
@@ -9576,7 +11499,7 @@
     },
     "/api/v1/class/students/{user_id}": {
       "delete": {
-        "description": "Remove a student with their topologies and saved lab state. 409\n``student_has_labs`` while any of their labs is up (destroy them first).",
+        "description": "Remove a student with their topologies, saved and submitted labs. 409\n``student_has_labs`` while any of their labs is up (destroy them first).",
         "operationId": "remove_student_api_v1_class_students__user_id__delete",
         "parameters": [
           {
@@ -10014,6 +11937,459 @@
         "summary": "Start Build",
         "tags": [
           "datasets"
+        ]
+      }
+    },
+    "/api/v1/exercises/{exercise_id}": {
+      "delete": {
+        "description": "Delete it with every student's tries and the labs they submitted.",
+        "operationId": "delete_exercise_api_v1_exercises__exercise_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Exercise",
+        "tags": [
+          "exercises"
+        ]
+      },
+      "get": {
+        "description": "The whole exercise, answers and all.",
+        "operationId": "get_detail_api_v1_exercises__exercise_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Detail",
+        "tags": [
+          "exercises"
+        ]
+      },
+      "put": {
+        "description": "Save it; students see it at once. What they met stays met, except goals\nwhose check or accepted answers changed. 409 ``version_conflict``.",
+        "operationId": "update_exercise_api_v1_exercises__exercise_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExerciseUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Exercise",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/exercises/{exercise_id}/progress": {
+      "get": {
+        "description": "Every student of the class: goals met, when, tries, hints opened, answers, and\nwhether the lab they submitted was kept.",
+        "operationId": "get_progress_api_v1_exercises__exercise_id__progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseProgressOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Progress",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/exercises/{exercise_id}/progress/{user_id}": {
+      "delete": {
+        "description": "Forget a student's tries, and the labs they submitted, so they start from nothing.",
+        "operationId": "clear_progress_api_v1_exercises__exercise_id__progress__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Progress",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/exercises/{exercise_id}/progress/{user_id}/goals/{goal_id}": {
+      "put": {
+        "description": "Mark a student's goal met (or not) and leave them a comment.",
+        "operationId": "review_goal_api_v1_exercises__exercise_id__progress__user_id__goals__goal_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "goal_id",
+            "required": true,
+            "schema": {
+              "title": "Goal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Goal",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/exercises/{exercise_id}/progress/{user_id}/tries/{number}/lab": {
+      "post": {
+        "description": "The lab as a student submitted it, as a topology of the caller's own (the same\none each time, until they delete it): deploying it resumes the devices as they\nwere, and nothing done there reaches the student. 409 ``lab_not_saved``, or\n``lab_images_gone`` when its images were removed from the host.",
+        "operationId": "open_submitted_lab_api_v1_exercises__exercise_id__progress__user_id__tries__number__lab_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopologyRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Submitted Lab",
+        "tags": [
+          "exercises"
         ]
       }
     },
@@ -11978,6 +14354,7 @@
         ]
       },
       "put": {
+        "description": "Save the design. A running lab keeps the old one until it is redeployed,\nexcept for link conditions, which it takes over at once.",
         "operationId": "update_topology_api_v1_topologies__topology_id__put",
         "parameters": [
           {
@@ -12349,6 +14726,276 @@
         "summary": "Start Capture",
         "tags": [
           "captures"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/checkpoints": {
+      "get": {
+        "description": "The topology's checkpoints, newest first.",
+        "operationId": "list_checkpoints_api_v1_topologies__topology_id__checkpoints_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CheckpointOut"
+                  },
+                  "title": "Response List Checkpoints Api V1 Topologies  Topology Id  Checkpoints Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Checkpoints",
+        "tags": [
+          "checkpoints"
+        ]
+      },
+      "post": {
+        "description": "Save the running lab under a name (a job); it keeps running, each node\npausing for a moment. 409 ``checkpoint_limit`` at ``AE3GIS_MAX_CHECKPOINTS``.",
+        "operationId": "save_checkpoint_api_v1_topologies__topology_id__checkpoints_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckpointIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Checkpoint",
+        "tags": [
+          "checkpoints"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/checkpoints/{checkpoint_id}": {
+      "delete": {
+        "operationId": "delete_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "checkpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Checkpoint Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Checkpoint",
+        "tags": [
+          "checkpoints"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/checkpoints/{checkpoint_id}/restore": {
+      "post": {
+        "description": "Go back to a checkpoint (a job): destroys the running lab, puts the\ncheckpoint's devices and links in the topology (a new version) and deploys\nit. Tutorials, datasets and scenarios stay as they are.",
+        "operationId": "restore_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "checkpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Checkpoint Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "First keep the current state as a checkpoint of its own.",
+            "in": "query",
+            "name": "save",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "First keep the current state as a checkpoint of its own.",
+              "title": "Save",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Checkpoint",
+        "tags": [
+          "checkpoints"
         ]
       }
     },
@@ -12907,6 +15554,791 @@
         ]
       }
     },
+    "/api/v1/topologies/{topology_id}/exercise-check": {
+      "post": {
+        "description": "Run one goal's check now, saved or not, on your own running lab.",
+        "operationId": "try_goal_api_v1_topologies__topology_id__exercise_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TryGoalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Try Goal",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/exercise-test": {
+      "get": {
+        "description": "The topology's last test (null: none since the server started).",
+        "operationId": "get_test_api_v1_topologies__topology_id__exercise_test_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ExerciseTestOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Test Api V1 Topologies  Topology Id  Exercise Test Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Test",
+        "tags": [
+          "exercises"
+        ]
+      },
+      "post": {
+        "description": "Prove that every goal can be met, on your own running lab (which it\nchanges): the setup, then goal by goal the solution and its check. Read it back\nwith GET until ``running`` is false.",
+        "operationId": "test_exercise_api_v1_topologies__topology_id__exercise_test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExerciseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseTestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Exercise",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/exercises": {
+      "get": {
+        "description": "The topology's exercises (a lesson copy's: the lesson's), with its owner's\ncurrent try at each.",
+        "operationId": "list_exercises_api_v1_topologies__topology_id__exercises_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExerciseView"
+                  },
+                  "title": "Response List Exercises Api V1 Topologies  Topology Id  Exercises Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Exercises",
+        "tags": [
+          "exercises"
+        ]
+      },
+      "post": {
+        "description": "A new exercise. On a published lesson its students see it at once. 409\n``not_authorable`` on a student's topology.",
+        "operationId": "create_exercise_api_v1_topologies__topology_id__exercises_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExerciseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Exercise",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}": {
+      "get": {
+        "operationId": "get_exercise_api_v1_topologies__topology_id__exercises__exercise_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Exercise",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/check": {
+      "post": {
+        "description": "Check every lab goal that isn't met yet (``busy`` until done; another click\njoins it). A goal once met stays met. One that could not be checked says so\n(``outcome`` ``error``) and doesn't count as a try.",
+        "operationId": "check_exercise_api_v1_topologies__topology_id__exercises__exercise_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Exercise",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/goals/{goal_id}/answer": {
+      "post": {
+        "description": "Answer a question: a short answer is compared at once, a written one is kept\nfor the instructor (and can be changed until they mark it met).",
+        "operationId": "answer_goal_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "goal_id",
+            "required": true,
+            "schema": {
+              "title": "Goal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExerciseAnswerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer Goal",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/goals/{goal_id}/hint": {
+      "post": {
+        "description": "Open a goal's hint; the instructor sees that it was.",
+        "operationId": "open_hint_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__hint_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "goal_id",
+            "required": true,
+            "schema": {
+              "title": "Goal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Hint",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/start": {
+      "post": {
+        "description": "Start the clock, or, after submitting, a new try (the first one is kept). An\nexercise with a lab setup runs that first (``busy``), and runs it again when the\nlab was deployed since; when only what it had running there ended, that starts\nagain (``needs_setup_again`` says when either is due). 409 ``bad_state`` when it\nneeds a lab that isn't up, ``traffic_active`` when the setup has traffic and\nsomeone's own run is on, ``job_active`` while another exercise prepares the lab.",
+        "operationId": "start_exercise_api_v1_topologies__topology_id__exercises__exercise_id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Exercise",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/submit": {
+      "post": {
+        "description": "Stop the clock. The view then has every goal's hint and explanation.\n\nThe lab is looked at once more first (``busy`` until done): goals not met yet,\nand met ones with ``hold``. If one isn't met, no longer holds (``lost``) or\ncouldn't be looked at again, nothing is submitted and the clock goes on, until\nit is sent with ``anyway``. A try with nothing to look at ends at once.",
+        "operationId": "submit_exercise_api_v1_topologies__topology_id__exercises__exercise_id__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ExerciseSubmitIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExerciseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Exercise",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
     "/api/v1/topologies/{topology_id}/export": {
       "get": {
         "description": "Portable representations of the lab: JSON spec, Kathara folder, or ContainerLab topology (zips).",
@@ -13093,6 +16525,75 @@
         "summary": "List Topology Jobs",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/link-conditions": {
+      "put": {
+        "description": "Save delay, jitter, loss and bandwidth for some links, leaving the rest of\nthe design as it is. A running lab gets them at once (follow ``job``; what\ncould not be applied is in ``/runtime``'s ``link_errors``). Ids that are not\na saved connection are skipped.",
+        "operationId": "set_link_conditions_api_v1_topologies__topology_id__link_conditions_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkConditionsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkConditionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Link Conditions",
+        "tags": [
+          "deployment"
         ]
       }
     },
@@ -13367,7 +16868,7 @@
     },
     "/api/v1/topologies/{topology_id}/reset": {
       "post": {
-        "description": "Replace a copy's design with its source's latest (your edits to it are\nlost). The lab must be destroyed first (409 ``bad_state``); its saved\nstate is discarded. 409 ``no_source`` when it is not a copy or its source\nis gone or no longer published.",
+        "description": "Replace a copy's design with its source's latest (your edits to it are\nlost). The lab must be destroyed first (409 ``bad_state``); its saved\nstate is discarded; its checkpoints stay. 409 ``no_source`` when it is not\na copy or its source is gone or no longer published.",
         "operationId": "reset_topology_api_v1_topologies__topology_id__reset_post",
         "parameters": [
           {
@@ -13485,7 +16986,7 @@
     },
     "/api/v1/topologies/{topology_id}/saved-state": {
       "delete": {
-        "description": "Forget the saved lab state (and remove its images): the next deploy starts fresh.",
+        "description": "Forget the saved lab state (and remove its images, unless a checkpoint\nholds them): the next deploy starts fresh.",
         "operationId": "discard_saved_state_api_v1_topologies__topology_id__saved_state_delete",
         "parameters": [
           {

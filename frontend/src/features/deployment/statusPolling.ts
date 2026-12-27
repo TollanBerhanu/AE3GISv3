@@ -5,6 +5,7 @@ import * as api from '@/api/client';
 import { useAppStore, type RuntimeStatus } from '@/store';
 import { toast } from '@/ui';
 import { refreshFromServer } from './actions';
+import { reportCheckpointJob, takeRestoredDesign } from './checkpoints';
 
 const FAST_MS = 1500;
 const SLOW_MS = 5000;
@@ -12,12 +13,14 @@ const SLOW_MS = 5000;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let current: string | null = null;
 let lastJobId: string | null = null;
+let lastJobKind: string | null = null;
 
 export function stopPolling() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   current = null;
   lastJobId = null;
+  lastJobKind = null;
   useAppStore.getState().setActivity([]);
 }
 
@@ -32,6 +35,7 @@ async function tick(topologyId: string) {
     const statuses: Record<string, RuntimeStatus> = {};
     for (const n of rt.nodes) statuses[n.id] = n.state === 'running' ? 'running' : n.state === 'paused' ? 'paused' : 'stopped';
     st.setContainerStatuses(statuses);
+    if (JSON.stringify(rt.link_errors ?? {}) !== JSON.stringify(st.linkErrors)) st.setLinkErrors(rt.link_errors ?? {});
     st.setDeployStatus(rt.status as typeof st.deployStatus, st.lastError);
     st.setActiveJob(rt.active_job ?? null);
     st.setActivity(rt.activity ?? []);
@@ -42,25 +46,37 @@ async function tick(topologyId: string) {
     // Saved elsewhere (the agent, another tab): take it when the editor is clean;
     // with unsaved edits keep our version, so the next save reports the conflict
     // instead of silently overwriting the other change.
-    if (rt.version !== st.version) void refreshFromServer(topologyId);
+    // Going back to a checkpoint is our own change, and replaces them.
+    const restoring = (rt.active_job?.kind ?? lastJobKind) === 'restore';
+    if (rt.version !== st.version) void (restoring ? takeRestoredDesign : refreshFromServer)(topologyId);
 
     const job = rt.active_job;
     if (job) {
       lastJobId = job.id;
+      lastJobKind = job.kind;
       delay = FAST_MS;
     } else if (lastJobId) {
       // The job we were watching finished: report how it ended.
       const finished = await api.getJob(lastJobId).catch(() => null);
       lastJobId = null;
+      lastJobKind = null;
       if (finished) useAppStore.getState().setLastJob(finished);
       const details = { label: 'Details', onClick: () => useAppStore.getState().setJobDetailsOpen(true) };
-      if (finished?.status === 'failed') {
+      if (finished && (finished.kind === 'checkpoint' || finished.kind === 'restore')) {
+        reportCheckpointJob(finished, details);
+        if (finished.kind === 'restore' && finished.status === 'succeeded') void takeRestoredDesign(topologyId);
+      } else if (finished?.kind === 'submission') {
+        // The copy of a submitted lab: only news when there is none.
+        if (finished.status !== 'succeeded') toast.warning('Your instructor didn’t get a copy of your lab', { description: 'It couldn’t be saved. Your work is submitted all the same.', duration: 10000, action: details });
+      } else if (finished?.status === 'failed') {
         useAppStore.getState().setDeployStatus(rt.status as typeof st.deployStatus, finished.error ?? 'Job failed');
         toast.error(finished.kind === 'deploy' ? 'Deploy failed' : 'Destroy failed', { description: finished.error ?? undefined, duration: 10000, action: details });
       } else if (finished?.status === 'cancelled') {
         toast.info(finished.kind === 'deploy' ? 'Deploy cancelled' : 'Destroy cancelled', { action: details });
       } else if (finished?.status === 'succeeded') {
-        if (finished.kind === 'deploy') toast.success('Deployed', { description: `${rt.nodes.length} nodes running` });
+        const linkErrors = Object.values(rt.link_errors ?? {});
+        if (finished.kind === 'deploy' && linkErrors.length) toast.warning('Deployed without link conditions', { description: linkErrors[0], duration: 10000, action: details });
+        else if (finished.kind === 'deploy') toast.success('Deployed', { description: `${rt.nodes.length} nodes running` });
         else if (finished.params?.save) toast.success('Saved & destroyed', { description: 'The next deploy resumes from the saved state.' });
         else toast.success('Destroyed', { description: 'All containers were removed.' });
       }

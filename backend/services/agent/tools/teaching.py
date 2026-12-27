@@ -10,7 +10,7 @@ from api import presets as presets_api
 from api.errors import Forbidden, NotFound
 from config import BASE_DIR
 from domain.agent_views import _dicts, clip, node_names, tutorial_text
-from services import lessons, topologies
+from services import exercises, lessons, topologies
 from services.agent.tools.base import ToolContext, ToolResult, tool
 from services.agent.tools.common import TopologyArg, own_topology, view_topology
 
@@ -41,6 +41,30 @@ async def get_tutorial(ctx: ToolContext, args: TutorialIn) -> ToolResult:
         return ToolResult("This topology has no tutorials.")
     names = node_names(data)
     return ToolResult("\n\n".join(tutorial_text(t, names) for t in tutorials))
+
+
+@tool(
+    "get_exercises",
+    "A topology's exercises as a student sees them: the instructions, the goals and which "
+    "are met so far. What is checked, the answers, hints and explanations are not available.",
+    TopologyArg,
+    tier="tutor",
+)
+async def get_exercises(ctx: ToolContext, args: TopologyArg) -> ToolResult:
+    with ctx.db() as db:
+        topo = own_topology(db, ctx, args.topology_id)
+        found = exercises.agent_view(exercises.student_views(db, ctx.runner, topo))
+    if not found:
+        return ToolResult("This topology has no exercises.")
+    parts = []
+    for ex in found:
+        state = (
+            "submitted" if ex["submitted"] else "in progress" if ex["started"] else "not started"
+        )
+        lines = [f"# {ex['title']} [{ex['id']}] ({state})", clip(ex["instructions"], 2000)]
+        lines += [f"- [{'x' if g['met'] else ' '}] {g['title']} ({g['kind']})" for g in ex["goals"]]
+        parts.append("\n".join(line for line in lines if line))
+    return ToolResult("\n\n".join(parts))
 
 
 def doc_topics() -> list[str]:

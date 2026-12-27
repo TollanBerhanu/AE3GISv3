@@ -275,7 +275,7 @@ main.py           create_app(settings, engine) — the only entry point
 | Directory | Contains | Depends on |
 |---|---|---|
 | `api/` | `accounts` (/auth), `classroom` (/class), `users` (/users: staff accounts), `access` (who may touch what), `topologies`, `deployment`, `jobs`, `images`, `captures`, `traffic`, `monitors`, `benchmarks`, `system`, `catalog`, `presets`, `deps`, `errors`, `schemas` | services, domain |
-| `services/` | `accounts`, `topologies`, `deployment`, `jobs` (+ `joblogs`), `images`, `sources`, `reconcile`, `events`, `capture`, `traffic`, `monitor`, `netns_driver`, `benchmark` | domain, engine, db |
+| `services/` | `accounts`, `topologies`, `deployment`, `link_conditions`, `jobs` (+ `joblogs`), `images`, `sources`, `reconcile`, `events`, `capture`, `traffic`, `monitor`, `netns_driver`, `benchmark` | domain, engine, db |
 | `domain/` | `topology` (read helpers), `selectors`, `validation`, `plan`, `images` (fingerprints, statuses), `export/`, `monitor`, `telemetry`, `traffic/` (iperf3, patterns, summary), `generator`, `benchmark` | catalog only |
 | `engine/` | `base` (protocol), `kathara/`, `fake` (+ `fake_helpers`), `docker_sidecar`, `docker_build`, `terminal` | domain |
 | `db/` | `models`, `session`, `migrations/` | — |
@@ -303,6 +303,7 @@ rather than matching message text.
 | `GET /topologies/{id}/plan` | The computed lab plan |
 | `GET /topologies/{id}/export?format=` | `labspec` \| `kathara` \| `containerlab` |
 | `POST /topologies/{id}/deploy`, `.../destroy` | 202 + a job |
+| `PUT /topologies/{id}/link-conditions` | Delay, jitter, loss, bandwidth of some links: saved, and applied to a running lab (§5.7c) |
 | `GET /topologies/{id}/runtime` | Status + active job + node states, in one call |
 | `GET /topologies/{id}/events`, `.../jobs`, `GET /jobs/{id}` | History |
 | `GET /jobs/{id}/log?offset=`, `POST /jobs/{id}/cancel` | A job's log (by byte offset), cancellation |
@@ -314,9 +315,12 @@ rather than matching message text.
 | `POST /jobs/{id}/stop`, `GET /jobs/{id}/artifacts[/{name}]` | Stop an open-ended job (keeps its output); the files a job produced |
 | `POST/GET /topologies/{id}/captures`, `GET /captures/{id}` | Packet captures (§5.7) |
 | `GET /captures/{id}/pcap?follow=`, `/captures/{id}/packets` | The pcap (live with `follow`), packet summaries |
-| `POST/GET /topologies/{id}/traffic/runs`, `GET /traffic/runs/{id}[/samples\|/export]` | Traffic runs: flows and patterns (§5.7) |
+| `POST/GET /topologies/{id}/traffic/runs`, `GET /traffic/runs/{id}[/samples\|/export]` | Traffic runs: flows, patterns and everyday traffic (§5.7) |
 | `POST/GET /topologies/{id}/monitors`, `GET /monitors/{id}[/samples\|/export]` | Monitors: CPU, memory, network of nodes and host (§5.7) |
 | `POST /topologies/{id}/scenario/steps/run`, `…/scenario/phases/{phaseId}/run`, `GET /scenario/runs/{id}[/samples\|/export]` | Scenario runner: step through commands on nodes (§5.7) |
+| `GET/POST /topologies/{id}/exercises`, `GET .../{eid}`, `POST .../{eid}/start`, `/check`, `/submit`, `/goals/{gid}/answer`, `/goals/{gid}/hint` | Exercises: a student's try (§5.7d) |
+| `GET/PUT/DELETE /exercises/{eid}`, `GET .../progress`, `DELETE .../progress/{user}`, `PUT .../progress/{user}/goals/{gid}`, `POST .../progress/{user}/tries/{n}/lab` | An exercise with its answers, the class's progress, and a submitted lab opened as a topology of one's own (its author) (§5.7d) |
+| `POST /topologies/{id}/exercise-check`, `POST/GET .../exercise-test` | Try one goal's check, or the whole exercise, on the author's lab (§5.7d) |
 | `POST/GET /topologies/{id}/datasets/recordings`, `GET/DELETE /datasets/recordings/{id}` | Dataset recordings: capture groups + labelled activity (§5.7b) |
 | `POST /topologies/{id}/datasets/filters/check` | Compile and check a group's capture filter, and a display filter (§5.7b) |
 | `POST /datasets/recordings/{id}/builds`, `GET /datasets/builds/{id}[/download?group=&tables_only=]` | Build (again) into flows and features; the bundle, streamed (§5.7b) |
@@ -328,6 +332,7 @@ rather than matching message text.
 | `GET\|POST /topologies/{id}/webui/{node}/{path}` | Relay a node's own web UI to the browser (§5.9) |
 | `GET /agent/status`, `GET/POST /agent/chats`, `GET/PATCH/DELETE /agent/chats/{id}` | The agent: what the caller gets, their chats (§5.11) |
 | `POST /agent/chats/{id}/messages`, `…/approvals/{call}` | 202 + a run (or steer the running one); answer a risky tool call |
+| `POST /agent/explain` | What a tutorial's command and its options do, as Markdown (§5.11, §6.6) |
 | `WS /agent/ws/{chat}/{job}` | A run's live stream |
 | `GET/POST /auth/tokens`, `DELETE /auth/tokens/{id}` | API tokens for external agents (staff) |
 | `POST /mcp` (outside the OpenAPI document) | The agent's tools over MCP, as the bearer's user (§5.11) |
@@ -400,7 +405,8 @@ sequenceDiagram
   output of any node whose container exited (`engine.node_logs`).
 - **Restart recovery.** Jobs still marked running at startup are failed
   (`"Server restarted…"`); a topology left `deploying`/`destroying` moves to
-  `error`, and reconcile fixes the rest.
+  `error`, and reconcile fixes the rest. A lab that was being saved goes on: its
+  nodes may still be paused for it (`end_interrupted_save`).
 
 Status lifecycle: `idle → deploying → deployed → destroying → idle`, with any
 failure landing in `error` (destroy works from there).
@@ -428,11 +434,15 @@ SQLite via Alembic (`db/migrations/`). The main tables:
   the deployed lab), `status`, `version`, `saved_state` (§5.5a), and the
   account columns `owner_id`, `published`, `source_id`, `source_version`
   (§5.10; plain columns without foreign keys, kept consistent by the services).
+  Named checkpoints and submitted labs are files beside the database, not rows
+  (§5.5b, §5.7d).
 - **`jobs`** — kind, `subject`, `params`, status, ordered `steps`, error,
   `result` (`topology_id` for jobs that belong to a topology; logs and
   artifacts are files, see §5.3).
 - **`events`** — append-only log per topology; the UI reads it, and so can the
   agent (`get_lab_status`).
+- **`exercises`**, **`exercise_tries`** — goals with their checks and answers, and
+  what each student did with them (§5.7d).
 - **`agent_chats`**, **`agent_messages`** — the agent's conversations (§5.11).
 - **`users`**, **`sessions`**, **`classes`** — accounts (role, a student's
   `class_id`, `env_managed`, `must_change_password`), sign-ins (token hashes),
@@ -452,14 +462,17 @@ is what keeps a human and an agent from silently overwriting each other.
 So a student can stop a lab and pick up later without keeping it running,
 `POST /topologies/{id}/destroy?save=true` adds a `save` step before `undeploy`:
 `engine.snapshot_nodes` runs `saved_state.PREPARE_SCRIPT` in every node (dumps
-`iptables-save` to `/etc/ae3gis/iptables.rules`, removes stale `*.pid` files)
-and `docker commit`s it to `ae3gis.local/snapshot/<topology id[:12]>:<machine>-<time>`,
+`iptables-save` to `/etc/ae3gis/iptables.rules`, renames `*.pid` files so the
+image has none) and `docker commit`s it to `ae3gis.local/snapshot/<topology id[:12]>:<machine>-<time>`,
 keeping the *base image's* config (CMD, entrypoint, env, labels), not
-Kathara's runtime container config. `Topology.saved_state` records
+Kathara's runtime container config; `FINISH_SCRIPT` then puts the pid files
+back, since a node may keep running (§5.5b, or a save that failed).
+`Topology.saved_state` records
 `{created_at, deployed_version, nodes: {id: {ref, base_image}}}`
-([`domain/saved_state.py`](../backend/domain/saved_state.py)); the previous
-save's images are removed once the lab is gone, and a plain destroy discards
-the save (only an explicit save can be resumed). A failed save leaves the lab
+([`domain/saved_state.py`](../backend/domain/saved_state.py)). A new save
+replaces the previous one and a plain destroy discards it (only an explicit
+save can be resumed); once the lab is gone, images that no save or checkpoint
+names are removed (`Checkpoints.sweep`). A failed save leaves the lab
 deployed and the old save in place.
 
 The next deploy's `plan` step swaps each node's image for its snapshot
@@ -470,16 +483,65 @@ swap) and the snapshot is present locally; others start fresh with a
 (`iptables-restore`) appended to their startup. Addressing and routes still come
 from the plan.
 
+**Volumes.** An image can declare Docker volumes, which sit outside the container's
+filesystem, so a commit leaves them out: `postgres:alpine` (the default Database
+Server) keeps its databases on one, so do MariaDB and MySQL, and
+`kathara/base` and `kathara/frr` declare `/shared` and `/hosthome`.
+[`engine/docker_volumes.py`](../backend/engine/docker_volumes.py) puts their files
+into the snapshot image at the volume's own path, and Docker fills a new
+container's volume from there before anything in it starts. So a resumed database
+finds its data and skips its first-time set-up, and a fresh one does not. The node is
+paused once for both the commit and the copy: a database written to meanwhile
+is saved as a power cut would leave it, which it recovers from when it starts. Empty volumes
+are skipped. A volume that cannot be copied fails the save, which leaves the lab up.
+
 **What is kept:** the node's filesystem (edited configs, files, installed
-packages) and iptables rules. **Not kept:** processes, shells, and other kernel
-state typed by hand (`ip addr/route`, sysctls) — Docker has no portable
+packages), its volumes, and iptables rules. **Not kept:** processes, shells, and other
+kernel state typed by hand (`ip addr/route`, sysctls): Docker has no portable
 checkpoint (CRIU is experimental and unavailable on Docker Desktop). A snapshot
-costs only its diff layer (~100 kB for a lightly edited node). Saves are per
+costs only its diff layer (~100 kB for a lightly edited node) plus a whole copy of its
+volumes (~40 MB for an empty PostgreSQL). A node saved, resumed and saved again
+keeps the older copies underneath until its save is discarded. Saves are per
 topology; in classroom mode each student deploys their own copy (§5.10), so
 in practice they are per student. `DELETE /topologies/{id}/saved-state` (idle/error
 only) and deleting the topology remove the images. The UI's Destroy opens a
 dialog (Save & destroy / Don't save; closing it keeps the lab running); Deploy becomes
 **Resume** with a "Deploy fresh" option while a save exists.
+
+### 5.5b Named checkpoints
+
+A save & destroy is where you stopped; a checkpoint is a point you named, to go
+back to as often as you like. Both are the same thing underneath
+([`services/checkpoints.py`](../backend/services/checkpoints.py)):
+
+- **Save** (`POST /topologies/{id}/checkpoints {name}`, a `checkpoint` job) commits
+  every node of the *running* lab as §5.5a does and records it with the design's
+  devices and links (`DESIGN_KEYS`: `sites`, `siteConnections`, `layout`). The lab
+  stays up; Docker pauses each node while its own commit runs.
+- **Go back** (`POST …/checkpoints/{cid}/restore[?save=true]`, a `restore` job:
+  `stop → save → undeploy`, then a deploy's steps) destroys the lab, makes the
+  checkpoint's record the topology's `saved_state`, puts its devices and links in
+  `data` (a new version if they differ) and runs the ordinary deploy, which resumes
+  it. If that deploy fails, Resume tries again. Tutorials, datasets, scenarios and
+  the name stay as they are now: they are written *about* the lab. The design is
+  validated before anything stops. `save` first makes a checkpoint of what is there
+  (`Before "<name>"`): the running lab, else the saved state, else the design alone.
+- **Records** are files, `data/checkpoints/<topology>/<checkpoint>.json`. Alembic
+  refuses a database newer than its code, so a table would have kept an older
+  release from starting on the same data; files are simply ignored by it.
+- **Images.** Records share images (going back copies a record), so nothing deletes
+  "its" images: an image goes when no record of the topology names it
+  (`release`), and one the running lab uses goes after that lab is destroyed
+  (`sweep`). Startup never removes any. Deleting the topology, its lesson copy or
+  its student removes both files and images; resetting a copy keeps them.
+- **Who and how many.** Whoever owns the topology, so students in their own copies;
+  a restore counts against the lab cap as a deploy does.
+  `AE3GIS_MAX_CHECKPOINTS` per topology (10; 409 `checkpoint_limit`).
+
+In the UI it is one icon beside Destroy / Deploy, shown while a lab runs or a
+checkpoint exists (`features/deployment/CheckpointsButton`). Going back asks "Save
+before going back?", as Destroy does. The restored design arrives as one undo step
+over any unsaved edits (`takeRestoredDesign`).
 
 ### 5.6 Node images built from Dockerfiles
 
@@ -582,7 +644,7 @@ like any node image, named by the catalog's `tools` map: `capture`,
     `CAP_SYS_ADMIN` (`setns`) and `CAP_SYS_PTRACE` (opening a node's
     `/proc/<pid>/ns/net`, since Kathará nodes hold capabilities the driver
     lacks). It starts processes inside nodes' network namespaces (iperf3 ends,
-    pings) and is the only writer to its stdout, so events never interleave.
+    pings, `tc` for link conditions with `CAP_NET_ADMIN` added) and is the only writer to its stdout, so events never interleave.
     Traffic processes start through BusyBox `nsenter` (`setns` + `exec`, same
     PID), so Python can `posix_spawn` them: ~2000 a second against ~40 for a
     fork running `setns` in Python, which probes keep (the benchmarks' "network
@@ -594,7 +656,7 @@ like any node image, named by the catalog's `tools` map: `capture`,
 browser ──WS──► api/captures ◄── LiveHub ◄── PcapRelay ◄── attach(stdout) ◄── tcpdump -w - (sidecar in node netns)
         ◄─HTTP─ /captures/{id}/pcap?follow ◄── data/artifacts/<job>/capture.pcap (whole records only)
 browser ──WS──► api/monitors ◄── MonitorSession ◄── ae3gis-collect (helper: /proc + cgroupfs, all containers)
-browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis-netns   (helper: iperf3 in each node's netns)
+browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis-netns   (helper: iperf3, everyday requests, in each node's netns)
 ```
 
 - **Capture** (`services/capture.py`, job kind `capture`): steps `images →
@@ -632,8 +694,53 @@ browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis
   all-flow totals (delivered vs. asked) once per interval. Artifacts:
   `flows.ndjson`, `totals.ndjson`, `raw.ndjson`, `run.json` (every flow's
   summary; the job row keeps totals and at most 64 flows). Resource use is
-  not the run's business: start a monitor. Generators plug in via
-  `services/traffic_generators.py`.
+  not the run's business: start a monitor. Generators with a server and a
+  client end plug in via `services/traffic_generators.py`.
+- **Everyday traffic** (`domain/traffic/everyday.py`; the request's
+  `everyday` list) is the other kind of flow a traffic run carries: web page
+  views, DNS lookups or Modbus reads from *senders* to the services that
+  really run on the *receivers* (every pair a flow; nothing is installed or
+  started on a node). It has only a client end, so it is not a
+  `traffic_generators` one: the driver runs a single
+  `ae3gis-everyday` process (`tools/nettools/ae3gis_everyday.py`, standard
+  library only) for every pair of the run. That process opens each socket
+  inside its sender's network namespace (`setns` around `socket()`: a socket
+  stays in the namespace it was made in), so 300 pairs cost one Python process
+  (26 MB, about 4% of a core at the cap) instead of 300.
+  - *When.* Web views: Pareto gaps (shape 1.5, so the mean is three times the
+    shortest), because people's thinking time is heavy-tailed (Barford &
+    Crovella's SURGE, 1998): bursts of clicks, then a long pause. DNS:
+    exponential gaps, i.e. a Poisson process, the usual model for independent
+    users starting something (Paxson & Floyd, 1995). Both are cut at ten times
+    their mean. Modbus is *not* random like a person: SCADA masters poll on a
+    cycle (Goldenberg & Wool, 2013), so rounds come every N seconds with a 5%
+    normal jitter. Averages per pair, quiet / normal / busy: a page every
+    60 / 15 / 3 s, a lookup every 30 / 8 / 1 s, a round every 10 / 2 / 0.5 s
+    (`PACES`: chosen to look right in a small lab, not measured).
+  - *What.* Pages and names are picked by a Zipf law (a few favourites). Web:
+    `GET` of `/` and the `.html` pages it links to, with their images, styles
+    and scripts, over one keep-alive connection; half of what was fetched
+    before is asked for with `If-None-Match`/`If-Modified-Since`, so sizes vary
+    even on a one-page site. Links with a query, or without `.html`, are never
+    followed (`/stop_plc` is a `GET` on OpenPLC). DNS: the lab's own node names
+    and addresses (A, AAAA, PTR); any answer counts, "no such name" too.
+    Modbus: function codes 1–4 only, never a write; each master keeps one
+    connection and a fixed set of 2–4 blocks, and drops a block the PLC refuses.
+  - *Seed.* Each pair has two generators seeded from the run's seed and the two
+    node ids, one for the moments and one for the choices, so the same seed
+    repeats the same moments even if a server answers differently, and a pair
+    keeps its pattern whoever else takes part. No seed: one is drawn and kept
+    on the run.
+  - *No answer.* A receiver that refuses, times out or is something else is
+    retried after 5, 10, 20… 60 s, shown with the reason on its pair
+    (`everyday_pairs` on the run, live over the WebSocket), and named in a
+    `traffic.no_answer` event at the end. It never fails the run.
+  - *Load.* The average is held under `MAX_RATE` (150 requests a second for
+    the whole run) by stretching every gap by one factor known before the
+    start (event `traffic.slowed`), and at most 256 KB of a file is read.
+  - Artifact: `requests.ndjson`, every request and every connection (ports and
+    when it was open).
+  - A web receiver is asked on its node type's `webUiPort` (an HMI: 8080), else 80.
 - **Environment.** Every capture, monitor, run and benchmark records its
   environment (`domain/environment.py`): host label, Docker/kernel/cgroup,
   Kathará version and network plugin, AE3GIS commit, each node's image id, the
@@ -647,8 +754,8 @@ browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis
   scripts must match the code that reads their output.
 
 - **Live lab view** (`services/pulse.py`, kind `pulse`, subject `pulse`: one
-  for the whole host). While someone has a lab's live view open (the Tutorials
-  panel), one collector runs with `--procs` and every sweep becomes, per
+  for the whole host). While someone has a lab's live view open (the Tutorials,
+  Datasets or Exercises panel), one collector runs with `--procs` and every sweep becomes, per
   watched topology, the links carrying traffic and what runs in each node
   (`domain/pulse.py`, pure). A link counts once its packet rate passed
   `ON_PPS` in two sweeps within five seconds (a lone ARP exchange does not; an
@@ -702,7 +809,7 @@ new backend capability is `engine.exec_stream` (see §5.7 intro).
   itself, or outlived a backend restart, is found by that marker and killed at
   the end of a run and before the next one (verified on Kathará: an orphaned
   loop died when the next run started). A tutorial's background traffic is one
-  such run (plus an ordinary traffic run for its iperf3 rows).
+  such run (plus an ordinary traffic run for its iperf3 and everyday rows).
 
 ### 5.7b Datasets: capture groups, recordings, the activity ledger, builds
 
@@ -713,7 +820,7 @@ recipe's default label (`unlabeled`) for what nothing explains. A recipe is
 stored in `topology.datasets` exactly as the API's `DatasetRecipe`
 (`api/schemas.py`, snake_case, the frontend types generated from it): its
 **capture groups** (`groups`), one **timeline** of `activity` (commands,
-iperf3 traffic and waits, each on devices, capture groups or subnets), the
+iperf3 or everyday traffic and waits, each on devices, capture groups or subnets), the
 ordered `labels` (priority), the `default_label`, `rules` for traffic no
 activity starts, and `options`. The browser sends it inline; the agent
 records a stored one by id or name (`recording.stored_recipe`). An older
@@ -756,7 +863,8 @@ recipe needs `options.duration_s` (`no_end`). A command on one device is a
 `{target}` (or `{to}`, its older name) is an address of the item's `to` targets: run once, the command runs once per
 target, in order; repeating, each device cycles through its own seeded order
 of up to 32, starts spread over the first interval. A traffic item is an
-iperf3 pattern from its devices to its targets. A command that drives
+iperf3 pattern from its devices to its targets; an everyday item (`service`,
+`pace`, `seed`) is the same kind of block with everyday pairs (§5.7). A command that drives
 another host with `ssh`/`sshpass … ssh [user@]host` (resolved through the
 address book by IP or node name) also labels that host's traffic while it
 runs (`attribution.via`), and `also` names more devices; `to` targets make
@@ -790,7 +898,7 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   10 GB, shown in the panel and the agent's reply, and is refused only under
   the floor itself), or when every point has stopped.
 - **Blocks** (`services/datasets/blocks.py`): command, loop, steps, traffic
-  (iperf3 through its own netns driver), wait, and `group`. Commands run with
+  (iperf3 or everyday requests through its own netns driver), wait, and `group`. Commands run with
   `exec_stream`, marked `AE3GIS_BG=ds-<recording>-<block>`
   (`services/marked.py`); a cut removes the stream and kills its marked
   processes, so a block's end time is taken after whatever it started is gone.
@@ -803,7 +911,9 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   intervals up to 5 s; each member's end is when it was seen gone).
 - **The activity ledger** (`ledger.ndjson`, `domain/datasets/ledger.py`): each
   block's and each command's start and end (epoch seconds), and each iperf3
-  connection with its ports (iperf3 names them in its `start` event). Pcap
+  connection with its ports (iperf3 names them in its `start` event). Everyday
+  traffic reports every connection it opens, refused ones too, with when it was
+  open. Pcap
   timestamps and the ledger share one clock: every container runs on the
   Docker host's kernel.
 - **The lab is the recording's.** While one runs, traffic, scenario and
@@ -835,7 +945,11 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   Inside the winning tier the label higher in the recipe's list wins; every
   label that matched is kept in `labels_matched`. Activity tiers need the flow
   to *start* during the activity. A traffic item claims only its own
-  connections. A window or count row takes the highest-priority label among
+  connections; everyday traffic only while each was open, and only at the
+  *exact* tier: it uses the services' real ports, so an HMI already polling the
+  same PLC, or a port number used again later, must not take its label. A
+  connection made by a traffic item *without* a label is left to the rules: a
+  command running on the same device does not claim it. A window or count row takes the highest-priority label among
   its packets (else the default), lists every label present (`labels`) and
   counts packets per label (`pkts_<label>`).
 - **Features** (`domain/datasets/features.py`, plugins with documented
@@ -852,6 +966,125 @@ recipe ──POST──► recording job ──► pcaps/<group>/<point>/*.pcap 
   checked). The download is a store-only zip streamed as it is written
   (nginx/vite pass it unbuffered): the whole dataset, one group's share
   (`?group=`), or the tables only (`?tables_only=true`).
+
+### 5.7c Link conditions
+
+A connection can carry `conditions` in the topology JSON (`delayMs`,
+`jitterMs`, `lossPct`, `rateMbit`, each optional), so links behave like a WAN,
+a satellite hop or a bad radio. In the editor they are set in the link's
+inspector or its right-click menu. `domain/link_conditions.py` checks them (bad
+values are a warning and count as none) and writes the `tc … netem` line;
+`services/link_conditions.py` puts it on both ends of the link. Values apply
+each way: a 40 ms delay adds about 80 ms to a ping.
+
+- **One helper per change, not one per link.** The netns driver's `commands`
+  mode runs every `tc` from the tools image, so node images need no `tc` and a
+  large lab costs one container.
+- **The running lab follows the saved design.** `EngineState.links` records what
+  each deployed link has; `sync` sets only the difference. It runs as the
+  deploy's last step (`links`, only when some link has conditions) and as a
+  `link_conditions` job after any save that changes them: the editor's
+  `PUT …/link-conditions`, a whole save, or the agent's edit. It never blocks
+  deploy or destroy. Save & destroy stores nothing about them: the next deploy
+  sets them again.
+- **Failures never fail the lab.** A Docker host whose kernel has no NetEm, or a
+  stopped node, leaves the link as it is; the reason is on the link
+  (`conditions_error`), in `/runtime`'s `link_errors` and in the inspector.
+- **Every parameter is always named, the rate included.** `tc qdisc replace`
+  keeps an earlier rate that the new command omits, and without a rate jitter
+  reorders packets, which TCP reads as loss. "No limit" is 10 Gbit/s.
+- **Open vSwitch resets queues it does not know** whenever it is reconfigured,
+  so its ports are first given the QoS type `linux-noop`.
+- **Not covered:** separate values per direction, conditions that change over
+  time, and a multi-homed device's extra legs (they are not connections).
+
+Exports: the lab spec has `conditions` on its links, Kathará startup files get
+the `tc` lines (for images that have `tc`), and the ContainerLab README lists
+the `containerlab tools netem set` commands.
+
+### 5.7d Exercises
+
+A tutorial shows the steps; an exercise names the goals and lets the student find
+the way. `domain/exercises.py` is the pure part, `services/exercises.py` the
+records, `services/exercise_runs.py` what runs in a lab.
+
+- **A goal** is met by a *check* (can one device reach another, or not, by ping or
+  a TCP port; or a command's exit code or output), by a *short answer* that
+  matches one of the accepted ones, or by a *person* reading a written answer.
+  Once met it stays met.
+- **`hold` goals are checked again at Submit** (a check goal's switch, for
+  something the student mustn't break on the way). `submit` always looks at the lab
+  first: goals not met yet, and met ones with `hold`. If one isn't met, is no
+  longer true (`held: "no"`, shown as `lost`, not counted) or couldn't be looked
+  at (`"error"`, still counted, and the instructor sees it), the try goes on
+  until the student fixes it or submits `anyway`, which looks again too, so no
+  call gets around it. The clock stops at the press, not when the look is over. "Test
+  this exercise" checks these goals again after every solution ran.
+- **The answers never leave the server.** Exercises have their own tables: a
+  lesson copy, an export and the topology's JSON don't hold them. What a student
+  gets is built field by field (`student_view`): titles, what is met, a hint
+  they opened, an explanation once the goal is met or the exercise submitted.
+  Checks and setups are not jobs, since jobs, logs and events are readable by the
+  lab's owner. The live lab view leaves out their commands: by command line
+  (`domain.exercises.traces`, per node, also as the kernel or the shell rewrites
+  it), and in a node the setup touches everything started before the setup ended,
+  since what a script leaves behind has a command line nobody knows. The traffic
+  they cause does show on its links. One limit: a
+  command check runs *in* the device, so its command shows in the device's
+  process list for that moment. The text it is compared with stays on the server,
+  and reach checks run from the tools image, outside every device.
+- **A check that can't run is not a failed goal.** The lab is looked at before and
+  after (deploy time and each container's PID); if it changed, or a device is
+  down, a command is missing or took over 20 s, the goal says why it couldn't be
+  checked and stays as it was. A backend restart ends a check and leaves the try
+  untouched.
+- **A try** runs from Start to Submit on the server's clock. Going over the time
+  limit is recorded and locks nothing. The first try and the latest are kept;
+  they belong to the student and the exercise, not to the lesson copy, so resetting or
+  unpublishing a lesson keeps them for the instructor. Deleting the
+  exercise, the topology or the account deletes them.
+- **The lab is kept at Submit**, for the instructor to open
+  ([`services/submissions.py`](../backend/services/submissions.py)). The try ends
+  first and never waits for it, nor fails because of it; then a `submission` job on the
+  topology's subject saves the running lab as a checkpoint does (§5.5b), so the
+  student can't destroy it or start over for those seconds, nor start another exercise
+  that prepares the lab: that would end up in the copy, or fail on a paused node. A lab that was saved and
+  destroyed is handed in as saved; with neither there is no copy, and the class
+  says so. At most two labs are saved at once on the host. Only students' tries have a
+  copy: nobody could open another.
+  - *It belongs to the try.* Its images are in a repository named after the try, its
+    record is `data/submissions/<try>.json`, so there are at most two per student and
+    exercise (first and latest), and they outlive a reset, a destroy and an
+    unpublished lesson. Whatever deletes tries calls `schedule_prune`, which removes
+    the copies whose try is gone.
+  - *Opening one* (`POST /exercises/{eid}/progress/{user}/tries/{n}/lab`) makes a topology
+    of the caller's own, with the design, a saved state that Resume starts from, and
+    a checkpoint "As submitted". It has its own tags on the images
+    (`engine.tag_images`), and an image goes with its last tag, so neither
+    deleting that topology nor clearing the try takes anything from the other. The
+    next click opens the same one, starting from what was submitted unless it is up or
+    has a save of its own.
+- **Editing** an exercise students are working on applies at once. `goal_key`
+  fingerprints what decides a goal (its check or accepted answers): change that
+  and it is checked anew, reword it and it stays met. A submitted try keeps the
+  goals it was submitted with.
+- **The lab setup** runs when the student starts, before the clock, in their lab:
+  commands in order, commands kept running (marked `AE3GIS_EX`), and everyday
+  traffic, which is an ordinary, visible traffic run. A lab deployed again
+  is prepared again in the same try. Each setup first ends what the last one in that
+  lab left running, its traffic too, whichever exercise it was. A lab has one traffic
+  run at a time, so a run someone started themselves is theirs to stop: the exercise
+  (or its test) is refused until then (409 `traffic_active`), never started without
+  its traffic. One exercise at a time prepares a lab (409 `job_active`). An exercise
+  still in progress whose traffic or kept commands ended that way, or whose traffic run
+  is over for another reason (stopped by hand, its time limit, a restart), says that
+  the lab has to be prepared again (`needs_setup_again`); that starts only what ended,
+  since the other commands would undo the student's work or fail the second time.
+- **The tutor** is refused on that copy (403 `tutor_paused`) while an exercise that
+  leaves it out is in progress. `get_exercises` gives it titles and what is
+  met, never the rest.
+- **Accounts off**: the one user writes them and works on them. Those tries go to
+  the admin when accounts are turned on.
 
 ### 5.8 Benchmarks
 
@@ -1096,6 +1329,18 @@ browser sidebar ──REST + WS /api/v1/agent──▶ services/agent/runner.py 
 - **Modes**: `full` for staff (and accounts off); `tutor` for a student whose
   class has `tutor_enabled` (off by default): read-only tools, a hints-first
   prompt, smaller step cap, and the panel says their instructor can read it.
+- **Explaining a command** (`explain.py`, `POST /agent/explain`) is one model call
+  with its own prompt, no tools and no chat, for whoever has the agent or the
+  tutor. The command comes inline (it may not be saved yet), with the ones typed
+  into the same terminal before it: after an `ssh` or a `python3` the same line
+  means something else. The prompt explains what is written and gives away no
+  result, so it does not undercut the tutor's hints-first rule: the student
+  already has the command. Nothing is stored; the caller keeps the text (§6.6).
+- **A question about a command** is not that: it is a tutor chat like any other
+  (saved, listed, read by the instructor), only shown under the step (§6.6). The
+  message's context carries the `step`: its command, the ones before it and the
+  explanation on screen. The tutor answers what the command means directly, and
+  keeps to hints on what it finds and what comes next.
 - **Tool output is data.** Lab nodes are often hostile by design; the prompts say
   so, and the approval gate plus per-user permissions are what actually bound an
   injected instruction.
@@ -1142,7 +1387,7 @@ One Zustand store (`store/index.ts`) built from slices:
 | `document` | Backend id, `version`, deploy status, live `containerStatus`, `activeJob`, `diagnostics` |
 | `view` | Selection, `expanded`, theme, icon style, tool, panel layout, zoom, open dialogs/sheets |
 | `dock` | Dock tabs: terminals, captures, traffic runs, monitors (`openTerminal` wraps it) |
-| `tutorial` | Tutorials UI: section open, open tabs, Edit toggles, steps run this session (not saved, not undoable) |
+| `tutorial` | Tutorials UI: section open, open tabs, Edit toggles, steps run, explanations asked for and chats opened under a step this session (not saved, not undoable) |
 | `activity` | Captures, traffic runs and monitors in progress (from `/runtime`) |
 | `catalog` | The fetched node catalog |
 | `images` | The `GET /images` report |
@@ -1166,9 +1411,10 @@ remounts the other). The dock (`features/dock/Dock.tsx`) holds typed tabs
 buffering while another tab is shown.
 
 `features/` holds the vertical slices: `deployment` (actions, runtime polling,
-validation and plan hooks, deployed interfaces), `topology` (dialogs,
+validation and plan hooks, deployed interfaces, link conditions sent as they
+change: `linkSync.ts`), `topology` (dialogs,
 add-entity flow), `terminal`, `capture` (start dialog, live packet table,
-Wireshark commands), `traffic` (flows or a pattern, live totals and per-flow
+Wireshark commands), `traffic` (flows, a pattern or everyday traffic, live totals and per-flow
 charts via `ui/charts/TimeSeriesChart` on uPlot, run summary), `monitor`
 (node selection, host / group / per-node charts, loaded history then live
 sweeps), `runs`
@@ -1263,10 +1509,28 @@ on an image that prints no markers, is only *sent*: nothing is claimed about how
 it went. BusyBox ash has no start marker, so a multi-line cell there counts as
 done at its first prompt.
 
-**The lab, live.** While the Tutorials panel is open on a deployed lab the
+**Explain.** A command cell can carry an `explanation` (Markdown: a sentence, then a
+line per option), opened under the command by one icon beside Run; nothing takes
+room until it is clicked. The icon is a hint (a light bulb) where there is an
+explanation, the AI's mark where there is none but the caller can get one, and
+absent otherwise. The author generates it in edit mode and edits it there; it saves
+with the topology like any other text. It belongs to its command: changing the
+command removes it in the same undo step (`updateTutorialCell`, and `update` in
+`domain/topology_edit.py` for the agent), so a student never reads about an older
+command. A student with the tutor can have one written where there is none; that
+text is theirs for the session (`tutorExplanations`) and never enters the topology.
+
+**Questions under a step** (`AskTutor`), for a student with the tutor, go to the
+tutor's ordinary chats (§5.11) rather than to a second, unseen tutor: the first one
+opens a chat named after the command, the answers show in place, and the same chat
+is in the tutor's panel, where the instructor reads it too (the box says so). Which
+chat belongs to which step lasts for the session (`stepChats`). The tutor only
+reads, so a question asked here doesn't pause editing as one from the panel does.
+
+**The lab, live.** While the Tutorials panel (or Datasets or Exercises) is open on a deployed lab the
 canvas follows the lab (§5.7 "Live lab view", `features/pulse`): a link is a
 solid line, and dashed and moving, in the direction of the traffic, only while
-it carries any; a device with something running wears a steady ring and a small
+it carries any (two thin lines moving opposite ways when it flows both ways); a device with something running wears a steady ring and a small
 chip naming it (`zeek +1`), and a collapsed subnet or site card shows one dot
 per busy device inside. Each node a tutorial names has one colour
 (`features/tutorials/colors.ts`, the theme's `--chart-N`, in order of first
@@ -1281,8 +1545,10 @@ order, when the student clicks **Configure lab**: one scenario run tagged
 (`{kind, from[], to[], …}`: every sender to every destination) start after it
 and by one switch: a `command` row runs its command on each sender (once per
 destination when it names `{to}`, replaced by the destination's IP) as a
-background run tagged `tutorial-traffic:<id>`; an `iperf3` row becomes a
-`clients_to_servers` pattern of an ordinary traffic run. Nothing is kept in the
+background run tagged `tutorial-traffic:<id>`; `iperf3` rows
+(`clients_to_servers` patterns) and `everyday` rows (`{service, pace}`, seed 1,
+so every student's lab sees the same) share one ordinary traffic run, and an
+everyday row says which destination does not answer. Nothing is kept in the
 browser: "configured" is a tagged run newer than `/runtime`'s `deployed_at`,
 and the traffic state is `/runtime`'s activity, so a reload keeps both and a
 redeploy starts them over. The block is one row until opened (it opens itself
@@ -1380,7 +1646,7 @@ Devices, groups and subnets are picked the same way everywhere
   (`groups.ts`: members, points over the deployed links, else the
   topology's).
 - **Activity** (`cards/ActivityCard.tsx`): one numbered timeline of commands,
-  iperf3 traffic and waits (+ Add, or a scenario phase's commands), drawn
+  iperf3 or everyday traffic and waits (+ Add, or a scenario phase's commands), drawn
   above it in label colours (`model.activityBlocks` → `planBlocks`, mirroring
   the backend's stages; an unfinished command is a 5 s guess; a bar is named
   by `model.itemTitle`, "4. attacker · nmap", and clicking it opens that
@@ -1392,7 +1658,8 @@ Devices, groups and subnets are picked the same way everywhere
   shown, with "Insert {target}" while the command lacks it), When (Repeat every
   N s, Start: After / With previous, Stop: When it exits / After N s / At the
   end; "When it exits" is off while it repeats) and Labeling (Label, and
-  under More options "Also label"). Traffic has From, To, protocol and rate.
+  under More options "Also label"). Traffic has From, To, protocol and rate;
+  everyday traffic From, To, type and pace, and under More options its seed.
   The card ends with "Recording ends: With the activity / After N min".
 - **Labeling** (`cards/LabelsCard.tsx`): the labels in priority order as
   coloured chips, with **Edit labels** (the ordered list: rename, move,
@@ -1426,6 +1693,20 @@ recipe is now, change each group's display filter, and change the tables.
 
 The agent drafts and records recipes too (§5.11): `draft_dataset` saves one
 and opens it here, `record_dataset` opens its recording in the dock.
+
+### 6.9 Exercises
+
+`features/exercises`, a lazy section of the right column (More → Exercises…, ⌘K,
+or the top bar's icon, which shows the running clock). The server holds a try;
+the `exercise` slice is its last word, so a reload or another tab loses nothing.
+`actions.ts` polls while a view says `busy`. While the section is open the canvas
+shows the lab live, exactly as with a tutorial. `ExerciseWork` is what a student
+sees and `ExerciseEditor` the form (its draft stays in the store until saved,
+and leaving the editor asks first). `ProgressSheet` is the class, where a student's
+row opens to their answers and **Open lab**, the lab as they submitted it. Exercises
+are exported to a file of their own from the section's ⋯ menu. The form shows what
+every exercise needs; a goal's hint, explanation and solution are in its ⋯ menu until
+they exist, and the time limit, tutor and lab preparation under More options.
 
 ## 7. From topology to running containers
 
@@ -1689,7 +1970,8 @@ Deferred features, with the seams already in place — see
 [`FUTURE_WORK.md`](../FUTURE_WORK.md):
 
 - **More traffic generators** behind `services/traffic_generators.py`: Locust
-  (HTTP), Modbus/TCP polling, pcap replay.
+  (HTTP load), pcap replay. Everyday traffic (§5.7) leaves out SSH (failed
+  logins would look like an attack), day/night cycles and custom distributions.
 - **Comparisons**: sweeps over image variants, resource limits and hosts; a
   compare view over benchmark exports (their fingerprints say what differs);
   a shared-LAN deploy mode (one collision domain per subnet instead of a link
@@ -1698,6 +1980,8 @@ Deferred features, with the seams already in place — see
 - **The agent** (§5.11, §6.7) is in: next, conversation compaction for very
   long chats, per-user token budgets, and pushing a tutor's hint into a
   student's terminal.
+- **Exercises** (§5.7d): values that differ per student, a live view of the class,
+  and authoring through the agent.
 - More accounts: several classes per instructor (the `classes` table allows
   it), moving a student to another class, sharing lessons between staff, lab
   caps per class.

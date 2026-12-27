@@ -2,7 +2,7 @@
 // OpenAPI document (npm run api:types -> ./schema.d.ts), so the backend is the
 // typed source of truth for the API; only `TopologyData` is frontend-owned.
 import type { components } from './schema';
-import type { TopologyData } from '../types/topology';
+import type { LinkConditions, TopologyData } from '../types/topology';
 import { getToken, notifyUnauthorized } from './session';
 
 type S = components['schemas'];
@@ -17,6 +17,25 @@ export type Job = S['JobOut'];
 export type NodeState = S['NodeState'];
 export type Runtime = S['RuntimeOut'];
 export type SavedState = S['SavedStateOut'];
+export type Checkpoint = S['CheckpointOut'];
+/** An exercise as whoever works on it sees it: no checks, no answers. */
+export type ExerciseView = S['ExerciseView'];
+export type GoalView = S['GoalView'];
+/** The whole exercise, for whoever writes it. */
+export type ExerciseDetail = S['ExerciseDetail'];
+export type ExerciseInput = S['ExerciseIn'];
+export type ExerciseGoal = S['ExerciseGoal'];
+export type ExerciseSetup = S['ExerciseSetup'];
+export type ExerciseTraffic = S['ExerciseTraffic'];
+export type SetupCommand = S['SetupCommand'];
+export type NodeCommand = S['NodeCommand'];
+export type GoalCheck = S['ReachCheck'] | S['CommandCheck'];
+export type CheckResult = S['CheckResultOut'];
+export type ExerciseTest = S['ExerciseTestOut'];
+export type ExerciseProgress = S['ExerciseProgressOut'];
+export type StudentProgress = S['StudentProgress'];
+export type ProgressTry = S['ProgressTry'];
+export type ProgressGoal = S['ProgressGoal'];
 export type TopologyEvent = S['EventOut'];
 export type PlanOut = S['PlanOut'];
 export type LabsReport = S['LabsReport'];
@@ -41,6 +60,8 @@ export type PacketSummary = S['PacketSummaryOut'];
 export type PacketPage = S['PacketPageOut'];
 export type TrafficRunRequest = S['TrafficRunRequest'];
 export type Iperf3Flow = S['Iperf3Flow'];
+export type EverydayTraffic = S['EverydayTraffic'];
+export type EverydayPair = S['EverydayPairOut'];
 export type TrafficRun = S['TrafficRunOut'];
 export type FlowSample = S['FlowSampleOut'];
 export type TrafficTotals = S['TrafficTotalsOut'];
@@ -74,6 +95,7 @@ export type AgentChat = S['AgentChatOut'];
 export type AgentChatDetail = S['AgentChatDetail'];
 export type AgentMessage = S['AgentMessageOut'];
 export type AgentContext = S['AgentContext'];
+export type AgentStepContext = S['AgentStepContext'];
 export type AgentSendResult = S['AgentSendOut'];
 export type AgentApproval = S['AgentApprovalOut'];
 export type ApiToken = S['ApiTokenOut'];
@@ -315,6 +337,11 @@ export function destroyTopology(id: string, opts: { save?: boolean } = {}): Prom
 export function discardSavedState(id: string): Promise<void> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/saved-state`, { method: 'DELETE' });
 }
+/** Save the conditions of some links (null: none), and nothing else of the
+ *  design; a running lab gets them at once. */
+export function setLinkConditions(id: string, connections: Record<string, LinkConditions | null>): Promise<S['LinkConditionsOut']> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/link-conditions`, json({ connections }, 'PUT'));
+}
 export function getRuntime(id: string): Promise<Runtime> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/runtime`);
 }
@@ -335,6 +362,90 @@ export function cancelJob(jobId: string): Promise<Job> {
 /** Stop an open-ended job (capture, traffic run): it keeps what it recorded. */
 export function stopJob(jobId: string): Promise<Job> {
   return request(`${V1}/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
+}
+/** A topology's named checkpoints, newest first. */
+export function listCheckpoints(id: string): Promise<Checkpoint[]> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/checkpoints`);
+}
+/** Save the running lab under a name; it keeps running. */
+export function saveCheckpoint(id: string, name: string): Promise<Job> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/checkpoints`, json({ name }));
+}
+/** Go back to a checkpoint: the lab is redeployed from it. `save` first keeps the
+ *  current state as a checkpoint of its own. */
+export function restoreCheckpoint(id: string, checkpointId: string, opts: { save?: boolean } = {}): Promise<Job> {
+  const q = opts.save ? '?save=true' : '';
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/checkpoints/${encodeURIComponent(checkpointId)}/restore${q}`, { method: 'POST' });
+}
+export function deleteCheckpoint(id: string, checkpointId: string): Promise<void> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/checkpoints/${encodeURIComponent(checkpointId)}`, { method: 'DELETE' });
+}
+
+// ── Exercises ─────────────────────────────────────
+const exercisesOf = (topologyId: string) => `${V1}/topologies/${encodeURIComponent(topologyId)}/exercises`;
+const exerciseAt = (topologyId: string, id: string) => `${exercisesOf(topologyId)}/${encodeURIComponent(id)}`;
+/** A topology's exercises (a lesson copy's: the lesson's) with its owner's current try. */
+export function listExercises(topologyId: string): Promise<ExerciseView[]> {
+  return request(exercisesOf(topologyId));
+}
+export function getExercise(topologyId: string, id: string): Promise<ExerciseView> {
+  return request(exerciseAt(topologyId, id));
+}
+/** Start the clock (after a lab setup, if it has one), or start over after submitting. */
+export function startExercise(topologyId: string, id: string): Promise<ExerciseView> {
+  return request(`${exerciseAt(topologyId, id)}/start`, { method: 'POST' });
+}
+/** Check the lab goals that aren't met; `busy` until it is done. */
+export function checkExercise(topologyId: string, id: string): Promise<ExerciseView> {
+  return request(`${exerciseAt(topologyId, id)}/check`, { method: 'POST' });
+}
+export function answerGoal(topologyId: string, id: string, goalId: string, answer: string): Promise<ExerciseView> {
+  return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/answer`, json({ answer }));
+}
+export function openGoalHint(topologyId: string, id: string, goalId: string): Promise<ExerciseView> {
+  return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/hint`, { method: 'POST' });
+}
+/** `busy` while the lab is looked at once more; not submitted if that finds a goal
+ *  unmet, no longer true or impossible to check, unless `anyway`. */
+export function submitExercise(topologyId: string, id: string, anyway: boolean): Promise<ExerciseView> {
+  return request(`${exerciseAt(topologyId, id)}/submit`, json({ anyway }));
+}
+export function createExercise(topologyId: string, exercise: ExerciseInput): Promise<ExerciseDetail> {
+  return request(exercisesOf(topologyId), json(exercise));
+}
+export function getExerciseDetail(id: string): Promise<ExerciseDetail> {
+  return request(`${V1}/exercises/${encodeURIComponent(id)}`);
+}
+export function updateExercise(id: string, exercise: ExerciseInput, version: number): Promise<ExerciseDetail> {
+  return request(`${V1}/exercises/${encodeURIComponent(id)}`, json({ ...exercise, version }, 'PUT'));
+}
+export function deleteExercise(id: string): Promise<void> {
+  return request(`${V1}/exercises/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+/** Run one goal's check now on the author's own running lab, saved or not. */
+export function tryGoal(topologyId: string, goal: ExerciseGoal): Promise<CheckResult> {
+  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-check`, json({ goal }));
+}
+/** Prove that every goal can be met (setup, then each solution and its check). */
+export function testExercise(topologyId: string, exercise: ExerciseInput): Promise<ExerciseTest> {
+  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-test`, json(exercise));
+}
+export function getExerciseTest(topologyId: string): Promise<ExerciseTest | null> {
+  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-test`);
+}
+/** Every student of the class: their first try and their latest. */
+export function getExerciseProgress(id: string): Promise<ExerciseProgress> {
+  return request(`${V1}/exercises/${encodeURIComponent(id)}/progress`);
+}
+export function reviewGoal(id: string, userId: string, goalId: string, review: S['GoalReviewIn']): Promise<void> {
+  return request(`${V1}/exercises/${encodeURIComponent(id)}/progress/${encodeURIComponent(userId)}/goals/${encodeURIComponent(goalId)}`, json(review, 'PUT'));
+}
+/** The lab as a student submitted it, as a topology of the caller's own. */
+export function openSubmittedLab(id: string, userId: string, number: number): Promise<TopologyRecord> {
+  return request(`${V1}/exercises/${encodeURIComponent(id)}/progress/${encodeURIComponent(userId)}/tries/${number}/lab`, { method: 'POST' });
+}
+export function clearExerciseProgress(id: string, userId: string): Promise<void> {
+  return request(`${V1}/exercises/${encodeURIComponent(id)}/progress/${encodeURIComponent(userId)}`, { method: 'DELETE' });
 }
 export function listArtifacts(jobId: string): Promise<Artifact[]> {
   return request(`${V1}/jobs/${encodeURIComponent(jobId)}/artifacts`);
@@ -598,6 +709,11 @@ export function deleteAgentChat(chatId: string): Promise<void> {
 }
 export function sendAgentMessage(chatId: string, text: string, context?: AgentContext): Promise<AgentSendResult> {
   return request(`${V1}/agent/chats/${encodeURIComponent(chatId)}/messages`, json({ text, context }));
+}
+/** What a tutorial's command and its options do (Markdown). `before`: the
+ *  commands already typed into the same terminal, oldest first. */
+export function explainCommand(command: string, before: string[], topologyId?: string | null): Promise<string> {
+  return request<S['AgentExplainOut']>(`${V1}/agent/explain`, json({ command, before, topology_id: topologyId ?? null })).then((r) => r.explanation);
 }
 export function decideAgentApproval(chatId: string, callId: string, approve: boolean): Promise<void> {
   return request(

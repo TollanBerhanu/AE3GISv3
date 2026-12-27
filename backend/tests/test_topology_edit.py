@@ -215,3 +215,19 @@ def test_tutorial_operations():
     assert tut["cells"][1]["source"] == "between"
     assert tut["cells"][2]["containerId"] == "hA"
     assert tut["setup"]["steps"][0]["containerId"] == "hB"
+
+
+def test_changing_a_steps_command_drops_its_explanation():
+    cell = {"id": "step1", "kind": "command", "containerId": "hA", "command": "id"}
+    data = {
+        **TWO_SUBNETS,
+        "tutorials": [{"id": "t1", "title": "T", "cells": [{**cell, "explanation": "Who?"}]}],
+    }
+
+    def after(**sets):
+        ops = [{"op": "update", "id": "step1", "set": sets}]
+        return apply_ops(data, ops).data["tutorials"][0]["cells"][0]
+
+    assert after(command="whoami") == {**cell, "command": "whoami"}
+    assert after(command="id", containerId="hB")["explanation"] == "Who?"
+    assert after(command="whoami", explanation="Your name.")["explanation"] == "Your name."

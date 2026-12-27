@@ -9,8 +9,10 @@ node and kills them: every marked process, those of one value, or of values
 sharing a prefix (a recording's ``ds-<job>-`` blocks).
 
 The scan is plain ``sh`` + ``tr`` + ``grep`` (present in every node image) and
-skips its own shell. Values are restricted to ``[A-Za-z0-9._-]`` so they are
-safe inside the single-quoted grep pattern.
+skips its own shell. An exercise's lab setup keeps its commands running under a
+variable of its own (``marker``), so a tutorial's background run, which first
+kills every marked process, leaves them alone. Values are restricted to
+``[A-Za-z0-9._-]`` so they are safe inside the single-quoted grep pattern.
 """
 
 from __future__ import annotations
@@ -39,27 +41,27 @@ def argv_for(command: str) -> list[str]:
     return ["sh", "-lc", command]
 
 
-def marked_argv(value: str, command: str) -> list[str]:
+def marked_argv(value: str, command: str, *, marker: str = MARKER) -> list[str]:
     """Run ``command`` through the node's shell, ``value`` marking that shell's
     own environment (and so everything it starts)."""
-    return ["env", f"{MARKER}={check_value(value)}", *argv_for(command)]
+    return ["env", f"{marker}={check_value(value)}", *argv_for(command)]
 
 
-def _match(value: str | None, prefix: bool) -> str:
+def _match(value: str | None, prefix: bool, marker: str = MARKER) -> str:
     if value is None:
-        return f"grep -q '^{MARKER}='"
+        return f"grep -q '^{marker}='"
     if prefix:
         escaped = check_value(value).replace(".", "\\.")
-        return f"grep -q '^{MARKER}={escaped}'"
-    return f"grep -qxF '{MARKER}={check_value(value)}'"
+        return f"grep -q '^{marker}={escaped}'"
+    return f"grep -qxF '{marker}={check_value(value)}'"
 
 
-def kill_script(value: str | None = None, *, prefix: bool = False) -> str:
+def kill_script(value: str | None = None, *, prefix: bool = False, marker: str = MARKER) -> str:
     """A shell loop killing the node's marked processes: all of them (no
     value), exactly ``value``, or every value starting with it (``prefix``)."""
     return (
         'for p in /proc/[0-9]*; do [ "$p" = "/proc/$$" ] && continue; '
-        f"tr '\\0' '\\n' <\"$p/environ\" 2>/dev/null | {_match(value, prefix)} "
+        f"tr '\\0' '\\n' <\"$p/environ\" 2>/dev/null | {_match(value, prefix, marker)} "
         '&& kill "${p#/proc/}" 2>/dev/null; done; true'
     )
 
@@ -82,11 +84,12 @@ async def kill_marked(
     prefix: bool = False,
     timeout: float = 5.0,
     parallel: int = PARALLEL,
+    marker: str = MARKER,
 ) -> None:
     """Kill marked processes in each node, ``parallel`` nodes at a time (a
     thousand at once would hold every thread of the app's executor). Best
     effort: a node that is down, or lacks ``tr``/``grep``, is skipped."""
-    script = kill_script(value, prefix=prefix)
+    script = kill_script(value, prefix=prefix, marker=marker)
     gate = asyncio.Semaphore(max(parallel, 1))
 
     async def one(node_id: str) -> None:

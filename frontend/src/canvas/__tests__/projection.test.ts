@@ -48,6 +48,20 @@ describe('project()', () => {
     expect(edges).toEqual([expect.objectContaining({ id: 'c-wan', source: 'sub-1', target: 'sub-2' })]);
   });
 
+  it('labels a link with its conditions, at every level it is drawn', () => {
+    const t = fixture();
+    t.sites[0].subnetConnections[0].conditions = { delayMs: 40, jitterMs: 2, rateMbit: 100 };
+    const label = (expanded: Record<string, true>) =>
+      project({ topology: t, scope: { level: 'site', siteId: 'site-a' }, expanded }).edges.find((e) => e.id === 'c-wan')?.data?.label;
+    expect(label({})).toBe('WAN 40 ms');
+    expect(label({ 'sub-1': true, 'sub-2': true })).toBe('WAN 40 ms');
+    t.sites[0].subnetConnections[0].label = 'Backbone';
+    expect(label({})).toBe('Backbone · WAN 40 ms');
+    delete t.sites[0].subnetConnections[0].conditions;
+    delete t.sites[0].subnetConnections[0].label;
+    expect(label({})).toBeUndefined();
+  });
+
   it('subnet scope: devices with link/uplink variants and stable ids', () => {
     const { nodes, edges } = project({ topology: fixture(), scope: { level: 'subnet', siteId: 'site-a', subnetId: 'sub-1' }, expanded: {} });
     expect(nodes.map((n) => n.id)).toEqual(['r1', 'sw1', 'h1']);

@@ -23,9 +23,11 @@ from api import (
     benchmarks,
     captures,
     catalog,
+    checkpoints,
     classroom,
     datasets,
     deployment,
+    exercises,
     images,
     jobs,
     monitors,
@@ -44,9 +46,9 @@ from config import API_VERSION, Settings, get_settings
 from db.migrations import run_migrations
 from db.models import Job
 from db.session import make_engine, make_session_factory
-from engine.base import DeploymentEngine
+from engine.base import DeploymentEngine, EngineState
 from engine.fake import make_engine as make_deployment_engine
-from services import accounts, capture, lessons, reconcile
+from services import accounts, capture, lessons, link_conditions, reconcile
 from services import background as background_service
 from services import benchmark as benchmark_service
 from services import monitor as monitor_service
@@ -56,15 +58,18 @@ from services import traffic as traffic_service
 from services.agent import mcp as agent_mcp
 from services.agent import runner as agent_runner
 from services.artifacts import ArtifactStore
+from services.checkpoints import Checkpoints
 from services.datasets import build as dataset_build
 from services.datasets import recording as dataset_recording
 from services.deployment import register_handlers
+from services.exercise_runs import ExerciseRuns
 from services.images import ImageManager
 from services.joblogs import JobLogStore
-from services.jobs import JobRunner, recover_stale_jobs
+from services.jobs import JobRunner, interrupted_saves, recover_stale_jobs
 from services.live import LiveHub
 from services.registries import RegistryManager
 from services.sources import Sources
+from services.submissions import Submissions
 
 # Job kinds whose artifacts are kept until deleted, never garbage-collected
 # (datasets: a recording's pcaps and ledger, a build's tables).
@@ -121,10 +126,18 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     benchmark_service.register(runner)
     scenario_service.register(runner)
     background_service.register(runner)
+    link_conditions.register(runner)
     dataset_recording.register(runner)
     dataset_build.register(runner)
     agent_runner.register(runner)
     pulse = pulse_service.register(runner)
+    runner.checkpoints = Checkpoints(
+        settings.checkpoints_dir, runner, limit=settings.max_checkpoints
+    )
+    runner.checkpoints.register()
+    runner.submissions = Submissions(settings.submissions_dir, runner)
+    runner.submissions.register()
+    runner.exercises = ExerciseRuns(runner)
     image_manager = ImageManager(settings, runner, Sources(settings, node_catalog.sources()))
     image_manager.register()
     runner.images = image_manager
@@ -151,6 +164,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
         runner.bind_loop(asyncio.get_running_loop())
         ok, detail = await engine.is_available()
         (log.info if ok else log.warning)("Deployment engine '%s': %s", engine.name, detail)
+        cut_off = interrupted_saves(session_factory)
         stale = recover_stale_jobs(session_factory)
         if stale:
             log.warning("Failed %d job(s) left running by a previous process", stale)
@@ -160,6 +174,12 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
             kept = set(db.scalars(select(Job.id).where(Job.kind.in_(KEPT_ARTIFACT_KINDS))))
         artifacts.gc(settings.artifact_retention_days, keep=kept)
         if ok:
+            for state in cut_off:
+                try:
+                    if n := await engine.end_interrupted_save(EngineState.from_dict(state)):
+                        log.warning("%d node(s) were still paused for a save; they go on", n)
+                except Exception as exc:  # pragma: no cover - environment dependent
+                    log.warning("A lab may still be paused for a save: %s", exc)
             # Capture/traffic jobs of a previous process were just failed; their
             # sidecars (this backend's, by owner label) go too.
             try:
@@ -179,6 +199,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
             if retired := lessons.resume(runner, engine):
                 log.info("Settling %d retired lesson cop(ies)", retired)
         yield
+        runner.exercises.cancel_all()
         # Long builds are cancelled rather than awaited, so a restart (or a dev
         # reload) does not hang on them; everything else finishes.
         await runner.shutdown(cancel_kinds=SHUTDOWN_CANCEL_KINDS, stop_kinds=SHUTDOWN_STOP_KINDS)
@@ -216,11 +237,13 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
         users.router,
         topologies.router,
         deployment.router,
+        checkpoints.router,
         jobs.router,
         captures.router,
         traffic.router,
         scenario.router,
         background.router,
+        exercises.router,
         datasets.router,
         pulse_api.router,
         webui.router,

@@ -35,7 +35,7 @@ from domain import saved_state, validation
 from domain.export import containerlab, kathara, labspec
 from domain.generator import GeneratorError, GeneratorParams, check_catalog, generate
 from engine.base import DeploymentEngine
-from services import deployment, events, lessons, topologies
+from services import deployment, events, lessons, link_conditions, topologies
 from services.accounts import Identity
 from services.jobs import JobRunner
 
@@ -137,8 +137,11 @@ def update_topology(
     body: TopologyUpdate,
     if_match: str | None = Header(default=None, alias="If-Match"),
     db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
     topo: Topology = Depends(owned_topology),
 ):
+    """Save the design. A running lab keeps the old one until it is redeployed,
+    except for link conditions, which it takes over at once."""
     expected = body.version
     if expected is None and if_match:
         try:
@@ -150,6 +153,7 @@ def update_topology(
     topo, diags = topologies.update(
         db, topo, name=body.name, data=body.data, expected_version=expected
     )
+    link_conditions.start_sync(db, runner, topo)
     return record_out(db, topo, diags)
 
 
@@ -162,9 +166,11 @@ async def delete_topology(
 ):
     """Delete a topology. Deleting a lesson removes the students' copies of it
     (their labs are destroyed in the background); their duplicates stay."""
-    refs = saved_state.refs(topo.saved_state)
+    topology_id, refs = topo.id, runner.checkpoints.images(topo)
     retired = topologies.delete(db, topo)
     lessons.schedule(runner, engine, retired)
+    runner.submissions.schedule_prune()  # its exercises went, with the class's tries
+    runner.checkpoints.forget(topology_id)
     await engine.remove_images(refs)
     return Response(status_code=204)
 
@@ -172,11 +178,12 @@ async def delete_topology(
 @router.delete("/{topology_id}/saved-state", status_code=204)
 async def discard_saved_state(
     db: Session = Depends(get_db),
-    engine: DeploymentEngine = Depends(get_engine),
+    runner: JobRunner = Depends(get_runner),
     topo: Topology = Depends(owned_topology),
 ):
-    """Forget the saved lab state (and remove its images): the next deploy starts fresh."""
-    await engine.remove_images(deployment.discard_saved_state_refs(db, topo))
+    """Forget the saved lab state (and remove its images, unless a checkpoint
+    holds them): the next deploy starts fresh."""
+    await runner.checkpoints.release(topo, deployment.discard_saved_state_refs(db, topo))
     return Response(status_code=204)
 
 
@@ -282,21 +289,21 @@ def copy_topology(
 @router.post("/{topology_id}/reset", response_model=TopologyRecord)
 async def reset_topology(
     db: Session = Depends(get_db),
-    engine: DeploymentEngine = Depends(get_engine),
+    runner: JobRunner = Depends(get_runner),
     identity: Identity = Depends(current_identity),
     topo: Topology = Depends(owned_topology),
 ):
     """Replace a copy's design with its source's latest (your edits to it are
     lost). The lab must be destroyed first (409 ``bad_state``); its saved
-    state is discarded. 409 ``no_source`` when it is not a copy or its source
-    is gone or no longer published."""
+    state is discarded; its checkpoints stay. 409 ``no_source`` when it is not
+    a copy or its source is gone or no longer published."""
     source = db.get(Topology, topo.source_id) if topo.source_id else None
     if source is None or not can_view(db, identity, source):
         raise Conflict(
             "This topology is not a copy of a topology published to you", code="no_source"
         )
     refs = topologies.reset_from_source(db, topo, source)
-    await engine.remove_images(refs)
+    await runner.checkpoints.release(topo, refs)
     return record_out(db, topo, topologies.diagnostics_for(topo.data))
 
 

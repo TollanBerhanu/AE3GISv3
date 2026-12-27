@@ -99,14 +99,20 @@ export function newActivity(kind: Activity['kind'], near?: string): Activity {
     command: '',
     repeat_s: null,
     start: 'after',
-    stop: kind === 'command' ? 'exit' : kind === 'traffic' ? 'end' : 'after',
+    stop: kind === 'command' ? 'exit' : kind === 'wait' ? 'after' : 'end',
     seconds: kind === 'wait' ? 30 : null,
     protocol: 'tcp',
     bitrate: '1M',
+    service: 'web',
+    pace: 'normal',
+    seed: 1,
     label: '',
     also: emptyTargets(),
   };
 }
+
+/** Whether an item sends from devices to devices (iperf3 or everyday traffic). */
+const sends = (a: Activity) => a.kind === 'traffic' || a.kind === 'everyday';
 
 function completeActivity(a: Partial<Activity>): Activity {
   const base = newActivity(a.kind ?? 'command');
@@ -343,14 +349,14 @@ export function endsByItself(a: Activity): boolean {
 
 export function activityProblem(a: Activity, ctx: RecipeContext, groups: readonly Group[] = []): string | null {
   if (a.kind === 'wait') return a.seconds && a.seconds > 0 ? null : 'No duration';
-  const on = a.kind === 'traffic' ? 'No senders' : 'No device';
+  const on = sends(a) ? 'No senders' : 'No device';
   if (!hasTargets(a.on)) return on;
   const bad = targetsProblem(a.on, ctx, groups) ?? targetsProblem(a.to, ctx, groups) ?? targetsProblem(a.also, ctx, groups);
   if (bad) return bad;
-  if (!targetDevices(a.on, groups, ctx.devices, ctx.topology).length) return a.kind === 'traffic' ? 'No senders' : 'No devices';
-  if (a.kind === 'traffic') {
+  if (!targetDevices(a.on, groups, ctx.devices, ctx.topology).length) return sends(a) ? 'No senders' : 'No devices';
+  if (sends(a)) {
     if (!hasTargets(a.to)) return 'No receivers';
-    if (a.bitrate && !RATE.test(a.bitrate.trim())) return 'Invalid rate (e.g. 1M, 500K)';
+    if (a.kind === 'traffic' && a.bitrate && !RATE.test(a.bitrate.trim())) return 'Invalid rate (e.g. 1M, 500K)';
   } else {
     if (!a.command.trim()) return 'No command';
     if (usesTarget(a.command) && !hasTargets(a.to)) return '{target} needs targets';
@@ -387,7 +393,7 @@ export function recipeProblems(r: Recipe, ctx: RecipeContext, views: readonly Gr
 /** How an item runs on the backend's time axis. */
 export function runOf(a: Activity): 'done' | 'for' | 'until_end' {
   if (a.kind === 'wait' || a.stop === 'after') return 'for';
-  if (a.stop === 'end' || a.kind === 'traffic' || a.repeat_s) return 'until_end';
+  if (a.stop === 'end' || sends(a) || a.repeat_s) return 'until_end';
   return 'done';
 }
 
@@ -429,7 +435,7 @@ export function activityTimings(items: readonly Activity[]): string[] {
  *  "ws-1 → web". */
 export function itemTitle(a: Activity, describe: (t: Targets) => string): string {
   if (a.kind === 'wait') return `Wait ${formatDuration(a.seconds ?? 0)}`;
-  if (a.kind === 'traffic') return `${describe(a.on)} → ${describe(a.to)}`;
+  if (sends(a)) return `${describe(a.on)} → ${describe(a.to)}`;
   return `${describe(a.on)} · ${programOf(a.command)}`;
 }
 

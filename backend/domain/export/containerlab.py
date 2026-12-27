@@ -13,6 +13,7 @@ from typing import Any
 
 import yaml
 
+from domain import link_conditions
 from domain.plan import LabPlan
 
 
@@ -66,10 +67,30 @@ Every node is a plain `linux` kind running the same image AE3GIS would use;
 keeps eth0 for its management network. Tear down with `containerlab destroy`.
 """
 
+CONDITIONS_README = """
+Link conditions
+---------------
+
+Some links have a delay, loss or a bandwidth limit. The topology file can't
+carry those; set them once the lab runs:
+
+"""
+
+
+def render_readme(plan: LabPlan, *, name: str | None = None) -> str:
+    commands = [
+        "    containerlab tools netem set"
+        f" -n clab-{name or plan.name}-{node.machine_name} -i {iface} "
+        + link_conditions.clab_flags(conditions)
+        for node in plan.nodes
+        for iface, conditions in plan.conditions_of(node)
+    ]
+    return README + (CONDITIONS_README + "\n".join(commands) + "\n" if commands else "")
+
 
 def build_zip(plan: LabPlan, *, name: str | None = None) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("topo.clab.yml", render_clab_yaml(plan, name=name))
-        zf.writestr("README.txt", README)
+        zf.writestr("README.txt", render_readme(plan, name=name))
     return buf.getvalue()

@@ -96,6 +96,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Explain
+         * @description What a tutorial's command and its options do, for whoever has the agent or
+         *     the tutor. Nothing is stored: an instructor saves the text with the step.
+         */
+        post: operations["explain_api_v1_agent_explain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/status": {
         parameters: {
             query?: never;
@@ -517,7 +538,7 @@ export interface paths {
         post?: never;
         /**
          * Remove Student
-         * @description Remove a student with their topologies and saved lab state. 409
+         * @description Remove a student with their topologies, saved and submitted labs. 409
          *     ``student_has_labs`` while any of their labs is up (destroy them first).
          */
         delete: operations["remove_student_api_v1_class_students__user_id__delete"];
@@ -623,6 +644,119 @@ export interface paths {
          *     outputs if given (otherwise the recipe's). 409 ``build_active`` while one runs.
          */
         post: operations["start_build_api_v1_datasets_recordings__job_id__builds_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Detail
+         * @description The whole exercise, answers and all.
+         */
+        get: operations["get_detail_api_v1_exercises__exercise_id__get"];
+        /**
+         * Update Exercise
+         * @description Save it; students see it at once. What they met stays met, except goals
+         *     whose check or accepted answers changed. 409 ``version_conflict``.
+         */
+        put: operations["update_exercise_api_v1_exercises__exercise_id__put"];
+        post?: never;
+        /**
+         * Delete Exercise
+         * @description Delete it with every student's tries and the labs they submitted.
+         */
+        delete: operations["delete_exercise_api_v1_exercises__exercise_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Progress
+         * @description Every student of the class: goals met, when, tries, hints opened, answers, and
+         *     whether the lab they submitted was kept.
+         */
+        get: operations["get_progress_api_v1_exercises__exercise_id__progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/progress/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Clear Progress
+         * @description Forget a student's tries, and the labs they submitted, so they start from nothing.
+         */
+        delete: operations["clear_progress_api_v1_exercises__exercise_id__progress__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/progress/{user_id}/goals/{goal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Review Goal
+         * @description Mark a student's goal met (or not) and leave them a comment.
+         */
+        put: operations["review_goal_api_v1_exercises__exercise_id__progress__user_id__goals__goal_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/progress/{user_id}/tries/{number}/lab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Submitted Lab
+         * @description The lab as a student submitted it, as a topology of the caller's own (the same
+         *     one each time, until they delete it): deploying it resumes the devices as they
+         *     were, and nothing done there reaches the student. 409 ``lab_not_saved``, or
+         *     ``lab_images_gone`` when its images were removed from the host.
+         */
+        post: operations["open_submitted_lab_api_v1_exercises__exercise_id__progress__user_id__tries__number__lab_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1231,7 +1365,11 @@ export interface paths {
         };
         /** Get Topology */
         get: operations["get_topology_api_v1_topologies__topology_id__get"];
-        /** Update Topology */
+        /**
+         * Update Topology
+         * @description Save the design. A running lab keeps the old one until it is redeployed,
+         *     except for link conditions, which it takes over at once.
+         */
         put: operations["update_topology_api_v1_topologies__topology_id__put"];
         post?: never;
         /**
@@ -1286,6 +1424,70 @@ export interface paths {
          *     capture (200). Stop it with ``POST /jobs/{id}/stop``: the pcap is kept.
          */
         post: operations["start_capture_api_v1_topologies__topology_id__captures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Checkpoints
+         * @description The topology's checkpoints, newest first.
+         */
+        get: operations["list_checkpoints_api_v1_topologies__topology_id__checkpoints_get"];
+        put?: never;
+        /**
+         * Save Checkpoint
+         * @description Save the running lab under a name (a job); it keeps running, each node
+         *     pausing for a moment. 409 ``checkpoint_limit`` at ``AE3GIS_MAX_CHECKPOINTS``.
+         */
+        post: operations["save_checkpoint_api_v1_topologies__topology_id__checkpoints_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/checkpoints/{checkpoint_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Checkpoint */
+        delete: operations["delete_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/checkpoints/{checkpoint_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Checkpoint
+         * @description Go back to a checkpoint (a job): destroys the running lab, puts the
+         *     checkpoint's devices and links in the topology (a new version) and deploys
+         *     it. Tutorials, datasets and scenarios stay as they are.
+         */
+        post: operations["restore_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1441,6 +1643,208 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/topologies/{topology_id}/exercise-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try Goal
+         * @description Run one goal's check now, saved or not, on your own running lab.
+         */
+        post: operations["try_goal_api_v1_topologies__topology_id__exercise_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercise-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Test
+         * @description The topology's last test (null: none since the server started).
+         */
+        get: operations["get_test_api_v1_topologies__topology_id__exercise_test_get"];
+        put?: never;
+        /**
+         * Test Exercise
+         * @description Prove that every goal can be met, on your own running lab (which it
+         *     changes): the setup, then goal by goal the solution and its check. Read it back
+         *     with GET until ``running`` is false.
+         */
+        post: operations["test_exercise_api_v1_topologies__topology_id__exercise_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Exercises
+         * @description The topology's exercises (a lesson copy's: the lesson's), with its owner's
+         *     current try at each.
+         */
+        get: operations["list_exercises_api_v1_topologies__topology_id__exercises_get"];
+        put?: never;
+        /**
+         * Create Exercise
+         * @description A new exercise. On a published lesson its students see it at once. 409
+         *     ``not_authorable`` on a student's topology.
+         */
+        post: operations["create_exercise_api_v1_topologies__topology_id__exercises_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Exercise */
+        get: operations["get_exercise_api_v1_topologies__topology_id__exercises__exercise_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Exercise
+         * @description Check every lab goal that isn't met yet (``busy`` until done; another click
+         *     joins it). A goal once met stays met. One that could not be checked says so
+         *     (``outcome`` ``error``) and doesn't count as a try.
+         */
+        post: operations["check_exercise_api_v1_topologies__topology_id__exercises__exercise_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/goals/{goal_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Goal
+         * @description Answer a question: a short answer is compared at once, a written one is kept
+         *     for the instructor (and can be changed until they mark it met).
+         */
+        post: operations["answer_goal_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/goals/{goal_id}/hint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Hint
+         * @description Open a goal's hint; the instructor sees that it was.
+         */
+        post: operations["open_hint_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__hint_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Exercise
+         * @description Start the clock, or, after submitting, a new try (the first one is kept). An
+         *     exercise with a lab setup runs that first (``busy``), and runs it again when the
+         *     lab was deployed since; when only what it had running there ended, that starts
+         *     again (``needs_setup_again`` says when either is due). 409 ``bad_state`` when it
+         *     needs a lab that isn't up, ``traffic_active`` when the setup has traffic and
+         *     someone's own run is on, ``job_active`` while another exercise prepares the lab.
+         */
+        post: operations["start_exercise_api_v1_topologies__topology_id__exercises__exercise_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Exercise
+         * @description Stop the clock. The view then has every goal's hint and explanation.
+         *
+         *     The lab is looked at once more first (``busy`` until done): goals not met yet,
+         *     and met ones with ``hold``. If one isn't met, no longer holds (``lost``) or
+         *     couldn't be looked at again, nothing is submitted and the clock goes on, until
+         *     it is sent with ``anyway``. A try with nothing to look at ends at once.
+         */
+        post: operations["submit_exercise_api_v1_topologies__topology_id__exercises__exercise_id__submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/topologies/{topology_id}/export": {
         parameters: {
             query?: never;
@@ -1492,6 +1896,29 @@ export interface paths {
         /** List Topology Jobs */
         get: operations["list_topology_jobs_api_v1_topologies__topology_id__jobs_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/link-conditions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Link Conditions
+         * @description Save delay, jitter, loss and bandwidth for some links, leaving the rest of
+         *     the design as it is. A running lab gets them at once (follow ``job``; what
+         *     could not be applied is in ``/runtime``'s ``link_errors``). Ids that are not
+         *     a saved connection are skipped.
+         */
+        put: operations["set_link_conditions_api_v1_topologies__topology_id__link_conditions_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1580,8 +2007,8 @@ export interface paths {
          * Reset Topology
          * @description Replace a copy's design with its source's latest (your edits to it are
          *     lost). The lab must be destroyed first (409 ``bad_state``); its saved
-         *     state is discarded. 409 ``no_source`` when it is not a copy or its source
-         *     is gone or no longer published.
+         *     state is discarded; its checkpoints stay. 409 ``no_source`` when it is not
+         *     a copy or its source is gone or no longer published.
          */
         post: operations["reset_topology_api_v1_topologies__topology_id__reset_post"];
         delete?: never;
@@ -1622,7 +2049,8 @@ export interface paths {
         post?: never;
         /**
          * Discard Saved State
-         * @description Forget the saved lab state (and remove its images): the next deploy starts fresh.
+         * @description Forget the saved lab state (and remove its images, unless a checkpoint
+         *     holds them): the next deploy starts fresh.
          */
         delete: operations["discard_saved_state_api_v1_topologies__topology_id__saved_state_delete"];
         options?: never;
@@ -2061,6 +2489,7 @@ export interface components {
             } | null;
             /** Selection */
             selection?: string[];
+            step?: components["schemas"]["AgentStepContext"] | null;
             /** Topology Id */
             topology_id?: string | null;
             /** Topology Name */
@@ -2070,6 +2499,23 @@ export interface components {
         AgentDecisionIn: {
             /** Approve */
             approve: boolean;
+        };
+        /**
+         * AgentExplainIn
+         * @description A tutorial's command to explain, sent inline: it may not be saved yet.
+         */
+        AgentExplainIn: {
+            /** Before */
+            before?: string[];
+            /** Command */
+            command: string;
+            /** Topology Id */
+            topology_id?: string | null;
+        };
+        /** AgentExplainOut */
+        AgentExplainOut: {
+            /** Explanation */
+            explanation: string;
         };
         /** AgentMessageOut */
         AgentMessageOut: {
@@ -2122,6 +2568,20 @@ export interface components {
             provider?: string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * AgentStepContext
+         * @description The tutorial step a question was asked under.
+         */
+        AgentStepContext: {
+            /** Before */
+            before?: string[];
+            /** Command */
+            command: string;
+            /** Explanation */
+            explanation?: string | null;
+            /** Topology Id */
+            topology_id?: string | null;
         };
         /** ApiTokenCreated */
         ApiTokenCreated: {
@@ -2750,6 +3210,54 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** CheckResultOut */
+        CheckResultOut: {
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Exit Code */
+            exit_code?: number | null;
+            /**
+             * Output
+             * @default
+             */
+            output: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "met" | "unmet" | "error";
+        };
+        /** CheckpointIn */
+        CheckpointIn: {
+            /** Name */
+            name: string;
+        };
+        /**
+         * CheckpointOut
+         * @description A named point of a lab to go back to: its devices and links, and each node's
+         *     files and firewall rules (``nodes`` of them).
+         */
+        CheckpointOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Nodes */
+            nodes: number;
+        };
         /** ClassSettingsIn */
         ClassSettingsIn: {
             /**
@@ -2774,6 +3282,27 @@ export interface components {
              */
             tutor_enabled: boolean;
         };
+        /**
+         * CommandCheck
+         * @description ``command`` on ``node`` succeeds, or, with ``contains``, prints that text
+         *     (ignoring case and extra spaces). Only the command enters the node.
+         */
+        CommandCheck: {
+            /** Command */
+            command: string;
+            /**
+             * Contains
+             * @default
+             */
+            contains: string;
+            /** Node */
+            node: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "command";
+        };
         /** ContextOut */
         ContextOut: {
             /** Events */
@@ -2795,6 +3324,10 @@ export interface components {
          *       each run, each device cycling through the targets in its own order.
          *     - ``traffic``: iperf3 from the devices of ``on`` to those of ``to``
          *       (round-robin), ``protocol`` at ``bitrate`` per flow.
+         *     - ``everyday``: ordinary requests from the devices of ``on`` to the
+         *       services running on those of ``to`` (every pair): ``service`` web pages,
+         *       dns lookups or modbus reads, at a ``pace``, with random gaps that the
+         *       same ``seed`` repeats.
          *     - ``wait``: ``seconds`` of nothing.
          *
          *     It starts ``after`` the previous item ends (the items still running till
@@ -2825,13 +3358,19 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "command" | "traffic" | "wait";
+            kind: "command" | "traffic" | "everyday" | "wait";
             /**
              * Label
              * @default
              */
             label: string;
             on?: components["schemas"]["DatasetTargets"];
+            /**
+             * Pace
+             * @default normal
+             * @enum {string}
+             */
+            pace: "quiet" | "normal" | "busy";
             /**
              * Protocol
              * @default tcp
@@ -2842,6 +3381,17 @@ export interface components {
             repeat_s?: number | null;
             /** Seconds */
             seconds?: number | null;
+            /**
+             * Seed
+             * @default 1
+             */
+            seed: number;
+            /**
+             * Service
+             * @default web
+             * @enum {string}
+             */
+            service: "web" | "dns" | "modbus";
             /**
              * Start
              * @default after
@@ -3508,6 +4058,318 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * EverydayPairOut
+         * @description One sender and receiver of everyday traffic, so far.
+         */
+        EverydayPairOut: {
+            /** Answered */
+            answered: number;
+            /** Bytes */
+            bytes: number;
+            /** Client */
+            client: string;
+            /** Id */
+            id: string;
+            /** Ms */
+            ms?: number | null;
+            /** Port */
+            port: number;
+            /** Problem */
+            problem?: string | null;
+            /** Requests */
+            requests: number;
+            /** Server */
+            server: string;
+            /**
+             * Service
+             * @enum {string}
+             */
+            service: "web" | "dns" | "modbus";
+        };
+        /**
+         * EverydayTraffic
+         * @description Ordinary requests from ``senders`` to the services that really run on
+         *     ``receivers`` (every sender to every receiver but itself): ``web`` pages,
+         *     ``dns`` lookups or ``modbus`` reads (never writes), at random moments the
+         *     way people and SCADA masters make them. Nothing is started on a receiver;
+         *     one that does not answer is reported. Node sets are selectors, as in a
+         *     ``TrafficPattern``.
+         */
+        EverydayTraffic: {
+            /** Id */
+            id: string;
+            /**
+             * Pace
+             * @default normal
+             * @enum {string}
+             */
+            pace: "quiet" | "normal" | "busy";
+            /** Receivers */
+            receivers: "all" | string[] | components["schemas"]["NodeSelector"];
+            /** Seed */
+            seed?: number | null;
+            /** Senders */
+            senders: "all" | string[] | components["schemas"]["NodeSelector"];
+            /**
+             * Service
+             * @enum {string}
+             */
+            service: "web" | "dns" | "modbus";
+        };
+        /** ExerciseAnswerIn */
+        ExerciseAnswerIn: {
+            /** Answer */
+            answer: string;
+        };
+        /** ExerciseBusy */
+        ExerciseBusy: {
+            /**
+             * What
+             * @enum {string}
+             */
+            what: "setup" | "check" | "submit";
+        };
+        /**
+         * ExerciseDetail
+         * @description The whole exercise, answers and all: for whoever writes it.
+         */
+        ExerciseDetail: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Goals */
+            goals: components["schemas"]["ExerciseGoal"][];
+            /** Id */
+            id: string;
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            setup?: components["schemas"]["ExerciseSetup"];
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+            /** Topology Id */
+            topology_id: string;
+            /**
+             * Tutor Allowed
+             * @default false
+             */
+            tutor_allowed: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** ExerciseGoal */
+        ExerciseGoal: {
+            /** Answers */
+            answers?: string[];
+            /** Check */
+            check?: (components["schemas"]["ReachCheck"] | components["schemas"]["CommandCheck"]) | null;
+            /**
+             * Explanation
+             * @default
+             */
+            explanation: string;
+            /**
+             * Hint
+             * @default
+             */
+            hint: string;
+            /**
+             * Hold
+             * @default false
+             */
+            hold: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "written";
+            /** Solution */
+            solution?: components["schemas"]["NodeCommand"][];
+            /** Title */
+            title: string;
+        };
+        /** ExerciseIn */
+        ExerciseIn: {
+            /** Goals */
+            goals: components["schemas"]["ExerciseGoal"][];
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            setup?: components["schemas"]["ExerciseSetup"];
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Tutor Allowed
+             * @default false
+             */
+            tutor_allowed: boolean;
+        };
+        /** ExerciseProgressOut */
+        ExerciseProgressOut: {
+            /** Goals */
+            goals: components["schemas"]["GoalTitle"][];
+            /** Id */
+            id: string;
+            /** Students */
+            students: components["schemas"]["StudentProgress"][];
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+        };
+        /**
+         * ExerciseSetup
+         * @description What happens in the lab when a student starts, unseen by them.
+         */
+        ExerciseSetup: {
+            /** Steps */
+            steps?: components["schemas"]["SetupCommand"][];
+            /** Traffic */
+            traffic?: components["schemas"]["ExerciseTraffic"][];
+        };
+        /** ExerciseSubmitIn */
+        ExerciseSubmitIn: {
+            /**
+             * Anyway
+             * @default false
+             */
+            anyway: boolean;
+        };
+        /** ExerciseTestGoal */
+        ExerciseTestGoal: {
+            /** Id */
+            id: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Output
+             * @default
+             */
+            output: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "running" | "ok" | "already" | "failed" | "error" | "skipped";
+        };
+        /** ExerciseTestOut */
+        ExerciseTestOut: {
+            /** Finished At */
+            finished_at?: string | null;
+            /** Goals */
+            goals: components["schemas"]["ExerciseTestGoal"][];
+            /** Problem */
+            problem?: string | null;
+            /** Running */
+            running: boolean;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /**
+         * ExerciseTraffic
+         * @description Everyday traffic while the exercise runs (see ``EverydayTraffic``).
+         */
+        ExerciseTraffic: {
+            /**
+             * Pace
+             * @default normal
+             * @enum {string}
+             */
+            pace: "quiet" | "normal" | "busy";
+            /** Receivers */
+            receivers: string[];
+            /** Senders */
+            senders: string[];
+            /**
+             * Service
+             * @default web
+             * @enum {string}
+             */
+            service: "web" | "dns" | "modbus";
+        };
+        /** ExerciseUpdate */
+        ExerciseUpdate: {
+            /** Goals */
+            goals: components["schemas"]["ExerciseGoal"][];
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            setup?: components["schemas"]["ExerciseSetup"];
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+            /**
+             * Tutor Allowed
+             * @default false
+             */
+            tutor_allowed: boolean;
+            /** Version */
+            version?: number | null;
+        };
+        /**
+         * ExerciseView
+         * @description An exercise as whoever works on it sees it. Never what is checked, the
+         *     accepted answers, a solution or the lab setup's commands.
+         */
+        ExerciseView: {
+            busy?: components["schemas"]["ExerciseBusy"] | null;
+            current_try?: components["schemas"]["TryView"] | null;
+            /** Goals */
+            goals: components["schemas"]["GoalView"][];
+            /** Has Setup */
+            has_setup: boolean;
+            /** Id */
+            id: string;
+            /** Instructions */
+            instructions: string;
+            /** Needs Lab */
+            needs_lab: boolean;
+            /**
+             * Needs Setup Again
+             * @default false
+             */
+            needs_setup_again: boolean;
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            /** Problem */
+            problem?: string | null;
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+            /** Tutor Allowed */
+            tutor_allowed: boolean;
+        };
         /** FlowSampleOut */
         FlowSampleOut: {
             /** Bps */
@@ -3683,6 +4545,71 @@ export interface components {
             ref: string;
             /** Url */
             url: string;
+        };
+        /** GoalReviewIn */
+        GoalReviewIn: {
+            /** Comment */
+            comment?: string | null;
+            /** Met */
+            met?: boolean | null;
+            /** Number */
+            number: number;
+        };
+        /** GoalTitle */
+        GoalTitle: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "written";
+            /** Title */
+            title: string;
+        };
+        /**
+         * GoalView
+         * @description A goal as a student sees it. ``hint`` once they opened it, ``explanation``
+         *     once they met it (both, for every goal, once they submitted).
+         */
+        GoalView: {
+            /** Answer */
+            answer?: string | null;
+            /** Comment */
+            comment?: string | null;
+            /** Explanation */
+            explanation?: string | null;
+            /** Has Hint */
+            has_hint: boolean;
+            /** Hint */
+            hint?: string | null;
+            /**
+             * Hold
+             * @default false
+             */
+            hold: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "written";
+            /**
+             * Lost
+             * @default false
+             */
+            lost: boolean;
+            /** Met */
+            met: boolean;
+            /** Met At */
+            met_at?: string | null;
+            /** Outcome */
+            outcome?: ("unmet" | "error") | null;
+            /** Problem */
+            problem?: string | null;
+            /** Title */
+            title: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3976,6 +4903,49 @@ export interface components {
             /** Stale */
             stale: components["schemas"]["StaleOut"][];
         };
+        /**
+         * LinkConditionsIn
+         * @description A link's network conditions, each way. A field left out (or 0) is not
+         *     limited; ``domain.link_conditions`` checks the values.
+         */
+        LinkConditionsIn: {
+            /**
+             * Delayms
+             * @description 0 to 10000.
+             */
+            delayMs?: number | null;
+            /**
+             * Jitterms
+             * @description At most the delay.
+             */
+            jitterMs?: number | null;
+            /**
+             * Losspct
+             * @description 0 to 100.
+             */
+            lossPct?: number | null;
+            /**
+             * Ratembit
+             * @description 0.001 to 10000.
+             */
+            rateMbit?: number | null;
+        };
+        /** LinkConditionsOut */
+        LinkConditionsOut: {
+            job?: components["schemas"]["JobOut"] | null;
+            /** Version */
+            version: number;
+        };
+        /**
+         * LinkConditionsUpdate
+         * @description Connection id -> its conditions, or null for none.
+         */
+        LinkConditionsUpdate: {
+            /** Connections */
+            connections: {
+                [key: string]: components["schemas"]["LinkConditionsIn"] | null;
+            };
+        };
         /** LinkEndpointOut */
         LinkEndpointOut: {
             /** Interface */
@@ -4176,6 +5146,13 @@ export interface components {
             nodes: {
                 [key: string]: unknown;
             }[];
+        };
+        /** NodeCommand */
+        NodeCommand: {
+            /** Command */
+            command: string;
+            /** Node */
+            node: string;
         };
         /**
          * NodeSelector
@@ -4383,6 +5360,76 @@ export interface components {
              */
             site_count: number;
         };
+        /** ProgressGoal */
+        ProgressGoal: {
+            /** Answer */
+            answer?: string | null;
+            /** Answered At */
+            answered_at?: string | null;
+            /** Comment */
+            comment?: string | null;
+            /** Held */
+            held?: ("yes" | "no" | "error") | null;
+            /** Hint At */
+            hint_at?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "written";
+            /** Met */
+            met: boolean;
+            /** Met At */
+            met_at?: string | null;
+            /** Met By */
+            met_by?: ("check" | "answer" | "instructor") | null;
+            /** Outcome */
+            outcome?: ("unmet" | "error") | null;
+            /** Problem */
+            problem?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * To Read
+             * @default false
+             */
+            to_read: boolean;
+            /** Took S */
+            took_s?: number | null;
+            /**
+             * Tries
+             * @default 0
+             */
+            tries: number;
+        };
+        /** ProgressTry */
+        ProgressTry: {
+            /** Goals */
+            goals: components["schemas"]["ProgressGoal"][];
+            lab?: components["schemas"]["SubmittedLab"] | null;
+            /** Met */
+            met: number;
+            /** Number */
+            number: number;
+            /**
+             * Over By S
+             * @default 0
+             */
+            over_by_s: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Time S */
+            time_s?: number | null;
+            /** Total */
+            total: number;
+        };
         /** PublishIn */
         PublishIn: {
             /** Published */
@@ -4407,6 +5454,28 @@ export interface components {
             routers?: components["schemas"]["PoolEntry"][] | null;
             /** Switches */
             switches?: components["schemas"]["PoolEntry"][] | null;
+        };
+        /**
+         * ReachCheck
+         * @description ``node`` can reach ``to`` (``blocked``: can't): on a TCP port, or by ping.
+         */
+        ReachCheck: {
+            /**
+             * Blocked
+             * @default false
+             */
+            blocked: boolean;
+            /** Node */
+            node: string;
+            /** Port */
+            port?: number | null;
+            /** To */
+            to: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "reach";
         };
         /** ReconcileResult */
         ReconcileResult: {
@@ -4523,6 +5592,13 @@ export interface components {
             activity: components["schemas"]["ActivityOut"][];
             /** Deployed At */
             deployed_at?: string | null;
+            /**
+             * Link Errors
+             * @default {}
+             */
+            link_errors: {
+                [key: string]: string;
+            };
             /** Nodes */
             nodes: components["schemas"]["NodeState"][];
             saved?: components["schemas"]["SavedStateOut"] | null;
@@ -4700,6 +5776,18 @@ export interface components {
             token: string;
             user: components["schemas"]["UserOut"];
         };
+        /** SetupCommand */
+        SetupCommand: {
+            /** Command */
+            command: string;
+            /**
+             * Keep
+             * @default false
+             */
+            keep: boolean;
+            /** Node */
+            node: string;
+        };
         /** SignupIn */
         SignupIn: {
             /** Join Code */
@@ -4831,12 +5919,36 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** StudentProgress */
+        StudentProgress: {
+            first?: components["schemas"]["ProgressTry"] | null;
+            /** Id */
+            id: string;
+            latest?: components["schemas"]["ProgressTry"] | null;
+            /** Username */
+            username: string;
+        };
         /** StudentsOut */
         StudentsOut: {
             /** Max Labs */
             max_labs: number;
             /** Students */
             students: components["schemas"]["StudentOut"][];
+        };
+        /**
+         * SubmittedLab
+         * @description The copy of a student's lab kept at Submit (``none``: there was no lab).
+         */
+        SubmittedLab: {
+            /** Error */
+            error?: string | null;
+            /** Saved At */
+            saved_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "saving" | "saved" | "none" | "failed";
         };
         /** TemporaryPasswordOut */
         TemporaryPasswordOut: {
@@ -5018,6 +6130,18 @@ export interface components {
         TrafficRunOut: {
             /** Duration S */
             duration_s: number | null;
+            /**
+             * Everyday
+             * @default []
+             */
+            everyday: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Everyday Pairs
+             * @default []
+             */
+            everyday_pairs: components["schemas"]["EverydayPairOut"][];
             /** Flow Count */
             flow_count: number;
             /** Flows */
@@ -5063,6 +6187,8 @@ export interface components {
              * @default 30
              */
             duration_s: number | null;
+            /** Everyday */
+            everyday?: components["schemas"]["EverydayTraffic"][];
             /** Flows */
             flows?: components["schemas"]["Iperf3Flow"][];
             /**
@@ -5108,6 +6234,27 @@ export interface components {
             offered_bps?: number | null;
             /** T */
             t: number;
+        };
+        /** TryGoalIn */
+        TryGoalIn: {
+            goal: components["schemas"]["ExerciseGoal"];
+        };
+        /** TryView */
+        TryView: {
+            /** Number */
+            number: number;
+            /**
+             * Over By S
+             * @default 0
+             */
+            over_by_s: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Submitted At */
+            submitted_at?: string | null;
         };
         /** UserOut */
         UserOut: {
@@ -5401,6 +6548,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentSendOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    explain_api_v1_agent_explain_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentExplainIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentExplainOut"];
                 };
             };
             /** @description Validation Error */
@@ -6378,6 +7560,244 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetBuildOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_detail_api_v1_exercises__exercise_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_exercise_api_v1_exercises__exercise_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExerciseUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_exercise_api_v1_exercises__exercise_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_progress_api_v1_exercises__exercise_id__progress_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseProgressOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_progress_api_v1_exercises__exercise_id__progress__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                user_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_goal_api_v1_exercises__exercise_id__progress__user_id__goals__goal_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                user_id: string;
+                goal_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_submitted_lab_api_v1_exercises__exercise_id__progress__user_id__tries__number__lab_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                user_id: string;
+                number: number;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopologyRecord"];
                 };
             };
             /** @description Validation Error */
@@ -7693,6 +9113,145 @@ export interface operations {
             };
         };
     };
+    list_checkpoints_api_v1_topologies__topology_id__checkpoints_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckpointOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_checkpoint_api_v1_topologies__topology_id__checkpoints_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckpointIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                checkpoint_id: string;
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_checkpoint_api_v1_topologies__topology_id__checkpoints__checkpoint_id__restore_post: {
+        parameters: {
+            query?: {
+                /** @description First keep the current state as a checkpoint of its own. */
+                save?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                checkpoint_id: string;
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_context_api_v1_topologies__topology_id__context_get: {
         parameters: {
             query?: never;
@@ -7976,6 +9535,397 @@ export interface operations {
             };
         };
     };
+    try_goal_api_v1_topologies__topology_id__exercise_check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TryGoalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResultOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_test_api_v1_topologies__topology_id__exercise_test_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseTestOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_exercise_api_v1_topologies__topology_id__exercise_test_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExerciseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_exercises_api_v1_topologies__topology_id__exercises_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_exercise_api_v1_topologies__topology_id__exercises_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExerciseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_exercise_api_v1_topologies__topology_id__exercises__exercise_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_exercise_api_v1_topologies__topology_id__exercises__exercise_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_goal_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__answer_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+                topology_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExerciseAnswerIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_hint_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__hint_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+                topology_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_exercise_api_v1_topologies__topology_id__exercises__exercise_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_exercise_api_v1_topologies__topology_id__exercises__exercise_id__submit_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ExerciseSubmitIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExerciseView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_topology_api_v1_topologies__topology_id__export_get: {
         parameters: {
             query?: {
@@ -8064,6 +10014,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_link_conditions_api_v1_topologies__topology_id__link_conditions_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkConditionsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkConditionsOut"];
                 };
             };
             /** @description Validation Error */

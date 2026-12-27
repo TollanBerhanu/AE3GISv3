@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
-export function Section({ title, children, defaultOpen = true, action, className }: { title: string; children: React.ReactNode; defaultOpen?: boolean; action?: React.ReactNode; className?: string }) {
+export function Section({ title, children, defaultOpen = true, reveal = false, action, className }: { title: string; children: React.ReactNode; defaultOpen?: boolean; /** Unfold it if it is folded (something links here). */ reveal?: boolean; action?: React.ReactNode; className?: string }) {
   const [open, setOpen] = useState(defaultOpen);
+  if (reveal && !open) setOpen(true);
   return (
     <section className={cn('border-b border-border', className)}>
       <div className="flex items-center gap-1 px-3 py-2">

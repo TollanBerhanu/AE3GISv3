@@ -13,7 +13,7 @@ import { RebuildDialog } from './RebuildDialog';
 import { useBuildStream, useRecordingStream, type GroupLive } from './streams';
 import { TimelinePreview } from './TimelinePreview';
 
-interface ResultBlock { id: string; status?: string | null; skipped?: string | null; start_s?: number | null; end_s?: number | null }
+interface ResultBlock { id: string; status?: string | null; skipped?: string | null; start_s?: number | null; end_s?: number | null; note?: string }
 interface ResultGroup {
   id: string;
   name: string;
@@ -229,7 +229,8 @@ function BlockList({ blocks, order, defaultLabel, stream, result, origin }: {
         const status = r ? (r.skipped ? 'skipped' : r.status ?? 'unknown') : l?.status ?? 'pending';
         const start = r?.start_s ?? (l?.started_at && origin ? l.started_at - origin : null);
         const end = r?.end_s ?? (l?.ended_at && origin ? l.ended_at - origin : null);
-        const out = (stream.output[b.id] ?? '').trim().split('\n').pop();
+        // After a reload only the result's own note is left (who did not answer).
+        const out = (stream.output[b.id] ?? '').trim().split('\n').pop() || r?.note;
         return (
           <li key={b.id} className="space-y-0.5 px-2.5 py-1.5">
             <div className="flex items-center gap-2">
@@ -253,7 +254,7 @@ function BlockList({ blocks, order, defaultLabel, stream, result, origin }: {
               <span className="truncate">{(b.nodes ?? []).map(name).join(', ') || b.kind}</span>
               {start != null ? <span className="ml-auto shrink-0">{formatDuration(start)} → {end != null ? formatDuration(end) : '…'}</span> : null}
             </div>
-            {out ? <div className="truncate font-mono text-2xs text-fg-muted" title={stream.output[b.id]}>{out}</div> : null}
+            {out ? <div className="truncate font-mono text-2xs text-fg-muted" title={stream.output[b.id] ?? out}>{out}</div> : null}
           </li>
         );
       })}

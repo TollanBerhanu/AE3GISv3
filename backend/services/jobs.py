@@ -37,14 +37,19 @@ from services.joblogs import JobLogStore
 if TYPE_CHECKING:
     from config import Settings
     from services.artifacts import ArtifactStore
+    from services.checkpoints import Checkpoints
+    from services.exercise_runs import ExerciseRuns
     from services.images import ImageManager
     from services.live import LiveHub
+    from services.submissions import Submissions
 
 log = logging.getLogger(__name__)
 
 Handler = Callable[["JobRunner", str], Awaitable[None]]
 
 ACTIVE = ("queued", "running")
+# Jobs that may save a lab, pausing its nodes one moment each.
+SAVING_KINDS = ("checkpoint", "submission", "restore", "destroy")
 
 
 def topology_subject(topology_id: str) -> str:
@@ -95,7 +100,11 @@ def last_deploy_finished(db: Session, topology_id: str) -> datetime | None:
     age, while it is deployed)."""
     stmt = (
         select(Job.finished_at)
-        .where(Job.topology_id == topology_id, Job.kind == "deploy", Job.status == "succeeded")
+        .where(
+            Job.topology_id == topology_id,
+            Job.kind.in_(("deploy", "restore")),
+            Job.status == "succeeded",
+        )
         .order_by(Job.created_at.desc())
     )
     return db.scalars(stmt).first()
@@ -135,6 +144,22 @@ def job_to_dict(job: Job) -> dict:
         "started_at": job.started_at,
         "finished_at": job.finished_at,
     }
+
+
+def interrupted_saves(session_factory: sessionmaker[Session]) -> list[dict[str, Any]]:
+    """After a restart, before ``recover_stale_jobs``: the engine state of each lab
+    that may have been in the middle of a save, with nodes still paused for it."""
+    with session_factory() as db:
+        states = db.scalars(
+            select(Topology.engine_state).where(
+                Topology.id.in_(
+                    select(Job.topology_id).where(
+                        Job.status.in_(ACTIVE), Job.kind.in_(SAVING_KINDS)
+                    )
+                )
+            )
+        )
+        return [s for s in states if s]
 
 
 def recover_stale_jobs(session_factory: sessionmaker[Session]) -> int:
@@ -189,6 +214,13 @@ class JobRunner:
         self.artifacts: ArtifactStore | None = None
         self.settings: Settings | None = None
         self.live: LiveHub | None = None
+        # Named checkpoints (services.checkpoints), set by the app too: destroys
+        # let it remove the snapshot images nothing refers to any more.
+        self.checkpoints: Checkpoints | None = None
+        # Labs kept at Submit (services.submissions), set by the app.
+        self.submissions: Submissions | None = None
+        # Exercise runs in progress (services.exercise_runs), set by the app.
+        self.exercises: ExerciseRuns | None = None
         # The live lab view (services.pulse.PulseService), set by its ``register``.
         self.pulse: Any = None
         self._handlers: dict[str, Handler] = {}

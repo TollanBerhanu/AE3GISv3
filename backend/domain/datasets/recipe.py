@@ -20,6 +20,8 @@ blocks with timing (``domain.datasets.schedule``), labeling and outputs.
   run once, the command runs once per target, in order; repeating, each
   device cycles through its own seeded order of them, starts spread over the
   first interval.
+- Everyday traffic is one ``everyday`` item of the traffic run's own kind
+  (``domain.traffic.everyday``), in a ``traffic`` block too.
 - Traffic is an iperf3 pattern from its devices to its targets
   (``traffic.plan_flows`` fills ``planned_flows`` and ``nodes``); a wait is
   a ``wait`` block.
@@ -415,6 +417,7 @@ def activity_of(raw: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+EVERYDAY_WORDS = {"web": "Web pages", "dns": "DNS lookups", "modbus": "Modbus polling"}
 RUN_OF_STOP = {"exit": "done", "after": "for", "end": "until_end"}
 
 
@@ -513,13 +516,13 @@ def expand(
                 timing={"start": start, "offset_s": 0.0, "run": "for", "seconds": float(seconds)},
             )
             continue
-        if kind not in ("command", "traffic"):
+        if kind not in ("command", "traffic", "everyday"):
             raise RecipeError(f"{what} has an unknown kind {kind!r}", "bad_kind")
 
         repeat = item.get("repeat_s") if kind == "command" else None
         every = float(repeat) if repeat else None
-        if run == "done" and (every or kind == "traffic"):
-            run = "until_end"  # a repeating command, or iperf3, never ends by itself
+        if run == "done" and (every or kind != "command"):
+            run = "until_end"  # a repeating command, or traffic, never ends by itself
         if run == "for" and not (seconds and float(seconds) > 0):
             raise RecipeError(f"{what}: say how long it runs", "bad_timing")
         timing = {
@@ -531,7 +534,7 @@ def expand(
         section = "background" if run == "until_end" else "steps"
         on = item.get("on") or {}
 
-        if kind == "traffic":
+        if kind in ("traffic", "everyday"):
             flows = item.get("_flows")
             if flows is not None:  # an older recipe's own flows
                 if not flows:
@@ -558,6 +561,32 @@ def expand(
             servers = deployed_in(
                 targets(item.get("to"), what), what, "no receiving device is deployed"
             )
+            if kind == "everyday":
+                if len(clients) == 1 and clients == servers:
+                    raise RecipeError(f"{what}: it sends to itself", "empty_traffic")
+                service, pace = item.get("service") or "web", item.get("pace") or "normal"
+                block(
+                    **common,
+                    section=section,
+                    kind="traffic",
+                    name=f"Everyday traffic {describe(on)} → {describe(item.get('to'))}",
+                    who=f"{describe(on)} → {describe(item.get('to'))}",
+                    shown=f"{EVERYDAY_WORDS[service]}, {pace} pace",
+                    timing=timing,
+                    flows=[],
+                    patterns=[],
+                    everyday=[
+                        {
+                            "id": "e1",
+                            "senders": clients,
+                            "receivers": servers,
+                            "service": service,
+                            "pace": pace,
+                            "seed": int(item.get("seed", 1)),
+                        }
+                    ],
+                )
+                continue
             block(
                 **common,
                 section=section,

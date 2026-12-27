@@ -24,8 +24,10 @@ reports running. Test hooks:
   command line)] it runs. A long-running ``exec_stream`` shows up as both.
 - ``traffic_interval``: seconds between iperf3 intervals of the fake driver;
   ``fail_listen``: nodes whose traffic servers never listen; ``unreachable``:
-  nodes whose readiness probes fail; ``unstarted_clients``: how many of a
+  nodes whose readiness probes (and exercises' reach checks) fail; ``unstarted_clients``: how many of a
   run's last clients the driver never gets to start.
+- ``qdiscs``: (node id, interface) -> the ``tc`` line in effect there (link
+  conditions); ``no_netem``: the kernel refuses them all.
 
 A capture sidecar behaves like tcpdump: it streams a pcap and prints its
 totals when signalled. Helpers (``start_helper``: the collector and the netns
@@ -362,11 +364,17 @@ class FakeEngine:
         self.running_execs: list[FakeExec] = []
         self.fail_listen: set[str] = set()  # nodes whose traffic servers never listen
         self.unreachable: set[str] = set()  # nodes whose readiness probes fail
+        # An exercise's reach checks: (address, port or 0) that don't answer.
+        self.no_answer: set[tuple[str, int]] = set()
+        self.qdiscs: dict[tuple[str, str], str] = {}  # link conditions in effect
+        self.no_netem = False
         self.unstarted_clients = 0  # a run's last clients the fake driver never starts
         self._pids: dict[tuple[str, str], int] = {}
         # Saved state: snapshots committed (ref -> node id), images removed, and
         # a failure to raise from ``snapshot_nodes``.
         self.snapshots: dict[str, str] = {}
+        # Lab hash -> nodes a save left paused (as when the backend died during it).
+        self.paused: dict[str, set[str]] = {}
         self.removed_images: list[str] = []
         self.fail_snapshot: Exception | None = None
 
@@ -400,6 +408,7 @@ class FakeEngine:
             raise self.fail_destroy
         await self.remove_sidecars(lab_hash=self._hash(state))
         self.calls.append(("destroy", self._hash(state)))
+        self.qdiscs = {k: v for k, v in self.qdiscs.items() if k[0] not in state.nodes}
         self.labs.pop(self._hash(state), None)
 
     async def status(self, state: EngineState) -> list[NodeStatus]:
@@ -521,8 +530,26 @@ class FakeEngine:
             out[nid] = ref
         return out
 
+    async def end_interrupted_save(self, state: EngineState) -> int:
+        return len(self.paused.pop(self._hash(state), ()))
+
+    async def snapshot_refs(self, repository: str) -> list[str]:
+        return sorted(r for r in self.snapshots if r.startswith(f"{repository}:"))
+
+    async def tag_images(self, tags: dict[str, str]) -> None:
+        for ref, new in tags.items():
+            if ref not in self.snapshots:
+                raise LookupError(f"No such image: {ref}")
+            self.snapshots[new] = self.snapshots[ref]
+            self.built[normalize_ref(new)] = ImageInfo(
+                ref=new, id=self.built[normalize_ref(ref)].id
+            )
+
     async def remove_images(self, refs: list[str]) -> None:
+        in_use = {n.image for lab in self.labs.values() if lab.plan for n in lab.plan.nodes}
         for ref in refs:
+            if ref in in_use:
+                continue
             self.removed_images.append(ref)
             self.snapshots.pop(ref, None)
             self.built.pop(normalize_ref(ref), None)
@@ -620,7 +647,8 @@ class FakeEngine:
                 continue
             self.detached.append((node_id, list(argv)))
             self.calls.append(("exec_detached", f"{node_id} {' '.join(argv)}"))
-            marker = next((a.split("=", 1)[1] for a in argv if a.startswith("AE3GIS_BG=")), None)
+            marks = ("AE3GIS_BG=", "AE3GIS_EX=")
+            marker = next((a.split("=", 1)[1] for a in argv if a.startswith(marks)), None)
             command = argv[-1] if argv else ""
             if marker and ("while :" in command or command in self.detached_running):
                 self.marked_alive.setdefault(node_id, set()).add(marker)
@@ -630,16 +658,19 @@ class FakeEngine:
     def _marked_script(self, node_id: str, script: str) -> tuple[int, bytes, bytes] | None:
         """Play ``services.marked``'s kill and count scripts against
         ``marked_alive`` (None: not one of them)."""
+        alive = self.marked_alive.get(node_id, set())
+        if "'^AE3GIS_EX='" in script and "kill " in script:  # an exercise's lab setup
+            alive -= {v for v in alive if v.startswith("ex-")}
+            return 0, b"", b""
         if "AE3GIS_BG=" not in script or "/proc/" not in script:
             return None
-        alive = self.marked_alive.get(node_id, set())
         if m := re.search(r"grep -qxF 'AE3GIS_BG=([^']*)'", script):
             hits = {v for v in alive if v == m.group(1)}
         elif m := re.search(r"grep -q '\^AE3GIS_BG=([^']*)'", script):
             start = m.group(1).replace("\\.", ".")
             hits = {v for v in alive if v.startswith(start)}
         else:
-            hits = set(alive)
+            hits = {v for v in alive if not v.startswith("ex-")}
         if "kill " in script:
             alive -= hits
             return 0, b"", b""
@@ -711,7 +742,9 @@ class FakeEngine:
             "collector": FakeCollector,
             "driver": FakeDriver,
             "probe": FakeDriver,
+            "check": FakeDriver,
             "capture": FakeCapture,
+            "links": FakeDriver,
         }
         helper = kinds.get(spec.purpose, FakeHelper)(self, spec)
         self.helpers[helper.name] = helper

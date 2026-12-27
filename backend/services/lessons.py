@@ -4,7 +4,7 @@ When the instructor unpublishes or deletes a lesson, every student's copy of it
 is retired at once (``topologies.retire_copies``: hidden from everyone, students
 included). This finishes the job without holding the request: per copy, wait
 for a running job, destroy a lab that is still up (without saving), then delete
-the row and its saved-state images. A republished lesson starts students
+the row, its checkpoints and its saved images. A republished lesson starts students
 afresh; what a student duplicated is theirs and stays.
 
 A copy whose destroy keeps failing is left (still retired, its lab listed in
@@ -18,7 +18,6 @@ import logging
 
 from api.errors import Conflict
 from db.models import Topology
-from domain import saved_state
 from engine.base import DeploymentEngine
 from services import deployment, jobs, topologies
 from services.accounts import holds_lab
@@ -53,13 +52,14 @@ async def settle(runner: JobRunner, engine: DeploymentEngine, topology_id: str) 
                 except Conflict:
                     wait_for = None  # raced with another request: look again
             else:
-                refs = saved_state.refs(topo.saved_state)
+                refs = runner.checkpoints.images(topo)
                 try:
                     topologies.delete(db, topo)
                     removed = refs
                 except Conflict:
                     removed = None
         if removed is not None:
+            runner.checkpoints.forget(topology_id)
             await engine.remove_images(removed)
             return
         if wait_for:

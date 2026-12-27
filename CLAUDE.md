@@ -62,10 +62,13 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   `topo.clab.yml`; ContainerLab uses `iface_base=1`). Plan links carry their
   `connection_id`; `links.py` resolves capture targets against them. Also
   `pcap.py`/`packets.py` (pcap framing, packet summaries), `traffic/` (iperf3
-  argv incl. paced bursts `-b rate/N -l len` + json-stream parser, `patterns` → flows, incremental flow summaries),
+  argv incl. paced bursts `-b rate/N -l len` + json-stream parser, `patterns` → flows, incremental flow summaries; `everyday`:
+  web/DNS/Modbus requests to the services nodes really run, client end only
+  (one `ae3gis-everyday` process in the driver plays every pair),
+  paces, seeds, who did not answer; ARCHITECTURE §5.7),
   `telemetry.py` (counters → rates), `monitor.py` (collector sweeps → host
   rates, container groups, aggregates), `selectors.py` (node sets by id /
-  type / subnet / role), `generator.py` (parametric benchmark topologies,
+  type / subnet / role), `link_conditions.py` (a connection's `conditions` → `tc` lines), `generator.py` (parametric benchmark topologies,
   optionally a seeded mix of types/images by weight, or random pools: each
   node draws a type with equal odds, then an image),
   `benchmark.py` (step metrics, stop criteria, adaptive next scale and
@@ -75,7 +78,7 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   nothing; `$N` names what op N made), `agent_views.py` (bounded text views a
   tool hands a model: an outline with ids in `[brackets]`, job/runtime digests),
   `datasets/` (`recipe.expand`: the simple recipe (capture groups, one activity
-  timeline of commands / iperf3 / waits on devices, groups or subnets, each
+  timeline of commands / iperf3 / everyday traffic / waits on devices, groups or subnets, each
   after or with the previous one, stopping when it exits, after N s or at the
   end; `{target}` targets (`{to}` still read); custom labels, ssh-reached hosts; older background +
   steps read as a timeline) → staged blocks; `groups`: a group's members (subnets, sites, types, Purdue levels,
@@ -95,7 +98,11 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   `engine_state` is saved before the engine runs so failures clean up and leave
   `status=error`; `destroy?save=true` first commits every node to
   `ae3gis.local/snapshot/…` (`domain/saved_state.py`, `Topology.saved_state`) and
-  the next deploy resumes nodes from those images, see ARCHITECTURE §5.5a), `jobs` (`JobRunner`: in-process asyncio tasks, one per job
+  the next deploy resumes nodes from those images, see ARCHITECTURE §5.5a),
+  `checkpoints` (named saves of a running lab as files in `data/checkpoints/`; going
+  back = the checkpoint becomes the `saved_state` and its devices and links the
+  design's, then an ordinary deploy; an image goes when no record names it,
+  ARCHITECTURE §5.5b), `jobs` (`JobRunner`: in-process asyncio tasks, one per job
   **subject** — `topology:<id>`, `image:<ref>`, `source:<name>`,
   `registry:<id>`, `capture:<topo>:<node>:<iface>`, `traffic:<topo>`, `monitor:<topo>`,
   `scenario:<topo>`, `background:<topo>`, `dataset:<topo>`, `dataset-build:<rec>`,
@@ -108,6 +115,8 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   whose standard images join the catalog, see below), `capture` (sidecar job), `monitor` (collector
   helper → `MonitorSession`: CSVs + live sweeps; benchmarks embed one),
   `traffic` (+ `traffic_generators`; flows/patterns through the netns driver),
+  `link_conditions` (a running lab's links follow the saved `conditions`: the deploy's
+  `links` step and a job after any save that changes them; see ARCHITECTURE §5.7c),
   `netns_driver` (the driver helper: iperf3 runs, readiness pings),
   `scenario` (classroom step-through: run a step or a stored phase in order via
   `engine.exec_stream`, streaming each command's output; stoppable, one per topology;
@@ -117,6 +126,13 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   output tail on the job; each starts as `env AE3GIS_BG=<job> sh -lc …` so the shell
   itself is marked and leftovers are found and killed (`marked`: by value or
   prefix); stopped in parallel; a tutorial's background traffic),
+  `exercises` + `exercise_runs` (goals students meet in their own lab, ARCHITECTURE
+  §5.7d: `exercises` = writing them, tries, what a student may see, the class's
+  progress; `exercise_runs` = checks, the lab setup, "Try it now" and "Test this
+  exercise", in memory and **never jobs**, because students read jobs, logs and
+  events), `submissions` (the lab kept at Submit, per try, as files in `data/submissions/`
+  with images of its own; `prune` after anything that deletes tries; opening one makes the
+  instructor their own topology of it, ARCHITECTURE §5.7d),
   `datasets/` (ARCHITECTURE §5.7b: `recording` plays a recipe sent inline, or a
   stored one by id (`stored_recipe`, the agent's way):
   every group's capture points through one helper (`capture`: the netns
@@ -147,7 +163,7 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   `agent/` (see The agent below), `api_tokens` (staff tokens for external agents:
   a `sessions` row with `purpose` `api`).
 - `db/` — SQLAlchemy models (`Topology`, `Job`, `Event`, `Registry`, `User`,
-  `UserSession`, `AppSetting`, `AgentChat`, `AgentMessage`) and **Alembic**
+  `UserSession`, `AppSetting`, `AgentChat`, `AgentMessage`, `Exercise`, `ExerciseTry`) and **Alembic**
   migrations run at startup (`db/migrations`). Add a migration for any schema
   change; `0001` is a baseline that tolerates pre-migration databases.
 - `engine/` — the seam. `DeploymentEngine` takes a `LabPlan` and returns an
@@ -187,8 +203,9 @@ every call gets a result row. `llm/` providers behind a neutral transcript:
 eager tool input, refusal fallbacks; turns replayed from `provider_raw`
 unchanged), `openai_compat` (Ollama/vLLM/LM Studio; trims old tool output),
 `fake` (scripted for tests; plays add/deploy/destroy demos for UI work).
-`prompts.py` keeps the system prompt byte-stable; context goes in the user's
-message. `access.py`: mode `full` for staff, `tutor` for a student whose class has
+`explain.py` (`POST /agent/explain`) explains one tutorial command in a single
+call, no tools, no chat, nothing stored. `prompts.py` keeps the system prompt
+byte-stable; context goes in the user's message. `access.py`: mode `full` for staff, `tutor` for a student whose class has
 `tutor_enabled`; a chat is read by its owner, their instructor and admins, driven
 by its owner. Settings `AE3GIS_AGENT_*` (`provider` off by default, `model`,
 `tutor_model`, `base_url`, `api_key`, `effort`, step/time caps). Tests drive it with
@@ -202,7 +219,9 @@ list_sidecars/remove_sidecars/node_runtime_info/environment for captures, and
 start_helper/node_pids/list_containers for monitors, traffic and benchmarks,
 exec_detached/data_mount for dataset recordings (a command in many nodes with
 nothing attached; the backend's data volume, mounted writable into a helper),
-snapshot_nodes/remove_images for saved lab state).
+snapshot_nodes/snapshot_refs/tag_images/remove_images for saved lab state, checkpoints and
+submitted labs;
+`engine/docker_volumes.py` puts a node's volumes, e.g. its databases, in the image).
 Routers never
 import an engine; services get it from `app.state`. Re-homing a deferred
 feature (exec/script runner, packet capture, telemetry) = extend this
@@ -224,7 +243,7 @@ would slow every poll and load the daemon being measured.
   (never `app=kathara`). Helpers: the monitor's collector (`ae3gis-collect`:
   host PID + cgroup namespaces, cgroupfs read-only; reads /proc and cgroups,
   never the Docker API) and the traffic driver (`ae3gis-netns`: host PID +
-  `CAP_SYS_ADMIN` + `CAP_SYS_PTRACE`; runs start processes through `nsenter`
+  `CAP_SYS_ADMIN` + `CAP_SYS_PTRACE`, and `CAP_NET_ADMIN` for link conditions' `tc`; runs start processes through `nsenter`
   (posix_spawn, ~2000/s), probes with `setns` in a fork; not privileged;
   `AE3GIS_DRIVER_SECURITY_OPT` for AppArmor/SELinux hosts; in `capture` mode a
   tcpdump per dataset capture point writes rotating pcap chunks onto the data
@@ -312,13 +331,16 @@ reintroduce a Pydantic mirror of the topology.
 **DB:** SQLite via Alembic. `Topology.data` (JSON) holds the topology,
 `Topology.engine_state` the engine's bookkeeping, `Topology.version` the
 revision, `Topology.saved_state` the per-node snapshot images of a "save &
-destroy" (filesystem + iptables rules; never processes or hand-typed `ip` state), and the
+destroy" (filesystem, Docker volumes + iptables rules; never processes or hand-typed `ip` state), and the
 account columns `owner_id` (the owning user; NULL only with accounts off),
 `published`, `source_id`/`source_version` (a student's copy); `User.role`,
 `class_id`, `env_managed`, `must_change_password`, and `Class` (a staff
 member's join code and sign-up switch). Status lifecycle: `idle → deploying → deployed → destroying → idle`,
 any failure → `error` (destroy from `error` cleans up). `jobs` and `events`
-tables record every long operation.
+tables record every long operation. Exercises are the one thing about a topology
+that is **not** in its JSON: students can read that, and an exercise holds the
+answers (`exercises`, `exercise_tries`; a student's view (`ExerciseView`) never carries a check, an
+accepted answer or an unopened hint).
 
 ### Frontend (`frontend/src`, feature-based)
 - **Design system.** Tailwind v4 + Radix primitives in `ui/` (Button, Dialog,
@@ -341,7 +363,7 @@ tables record every long operation.
   as device accents. No CSS filters or per-node continuous animation on canvas
   nodes/edges (zoom re-rasterizes them; a few selected/attacker nodes are fine).
   **An edge is solid; dashes (moving) mean it carries traffic right now** and
-  nothing else, so edge variants differ by colour and width only; a busy node
+  nothing else (two thin lines when it flows both ways), so edge variants differ by colour and width only; a busy node
   gets a steady ring, never a pulse. `styles/reactflow.css`
   themes React Flow through its `--xy-*` variables. A DEV-only `/_gallery` route
   shows every primitive, and each theme side by side.
@@ -359,9 +381,11 @@ tables record every long operation.
   source / update_available), `tutorial` (Tutorials section open, open tabs, Edit
   toggles, steps run this session and each cell's status, which terminals are
   busy; not saved, not undoable), `pulse` (the live lab view: `linkTraffic`,
-  `nodeProcesses`, fed by `features/pulse/pulse.ts` while the Tutorials or
-  Datasets panel is open on a deployed lab), `dataset` (the Datasets section open,
-  its recipe tabs; it and Tutorials share the right column, one at a time),
+  `nodeProcesses`, fed by `features/pulse/pulse.ts` while the Tutorials,
+  Datasets or Exercises panel is open on a deployed lab), `dataset` (the Datasets section open,
+  its recipe tabs), `exercise` (the Exercises section open, the open topology's
+  exercises as the server last said, the one being written; Tutorials, Datasets and
+  Exercises share the right column, one at a time),
   `agent` (the agent panel open, its chat, the editor
   lock `agentLock`; chats and live runs are `features/agent/agentStore.ts`'s own
   store), `activity` (running
@@ -422,18 +446,24 @@ tables record every long operation.
   the tab ends one. `features/topology/AddEntityProvider` owns every "add…" dialog so
   toolbar, palette, menus and drops share one flow. Deployment actions are plain
   functions in `features/deployment/actions.ts`; status polling is a singleton.
+  Link conditions (`lib/linkConditions.ts`: presets, labels; the inspector's
+  Conditions section, and the link's context menu, whose "Custom…" opens it): stored on `Connection.conditions`; on a deployed lab
+  `features/deployment/linkSync.ts` sends each change (undo too) at once, leaving
+  other edits unsaved. The canvas shows them in the link's label only.
   Images: `features/images` (ImagesSheet: sources on the left from
   `sources.ts` (all, each Docker Hub registry, each build source, public), the
   selected one's header (`RegistryHeader`, build source + host) and images on
   the right; variant `ImagePicker`, status line, `RequiredImagesBanner` over
   the canvas, build/sync/cancel actions);
   `features/jobs/JobLog` follows any job's log; the TopBar status badge opens
-  `JobDetailsPopover` (steps + deploy/build logs).
+  `JobDetailsPopover` (steps + deploy/build logs). Checkpoints: `CheckpointsButton`
+  beside Destroy + `deployment/checkpoints.ts`.
   Capture: `features/capture` (StartCaptureDialog from edge/device menus and the
   inspector, CaptureView = live windowed packet table over the capture
   WebSocket, pcap download, "Open in Wireshark" curl commands). Traffic:
   `features/traffic` (explicit flows saved in `topology.traffic.flows`, or a
-  pattern: clients → servers / mesh; live totals and per-flow charts via
+  pattern: clients → servers / mesh, or everyday traffic, which has a table of
+  pairs instead of charts; live totals and per-flow charts via
   `ui/charts/TimeSeriesChart` on uPlot with `--chart-N` tokens, run summary +
   environment). Monitor: `features/monitor` (one click records every device,
   nothing to pick up front; the view pins devices (picker, canvas selection,
@@ -451,15 +481,24 @@ tables record every long operation.
   save needed; More → Tutorials… / ⌘K. The shells print OSC 133 prompt markers
   (`engine/terminal.py`), so a cell shows running (Stop = Ctrl-C) / ✓ / `exit N`,
   or just "sent" when the shell can't tell (typed into an ssh, no markers).
+  A cell's `explanation` (Markdown) opens under it from one icon beside Run: a hint
+  where there is one, the AI's mark where the caller can get one (an author in edit
+  mode, who also edits it there; a student with the tutor, whose text stays in the
+  `tutorial` slice), else none. It is removed with the command it explains. A student
+  with the tutor can also ask questions there (`AskTutor`): an ordinary tutor chat
+  shown in place (`stepChats`), the step sent as `context.step`.
   While the panel is open the canvas shows the lab live (`features/pulse`):
   links dashed and moving only with traffic, busy devices ringed in their
   tutorial colour (`tutorials/colors.ts`: one `--chart-N` per node, shared with
   its cells) with a chip naming what runs, dots on collapsed subnet/site cards.
   `tutorial.setup` (`tutorials/setup/`): steps run headless by "Configure lab"
   (one tagged scenario run) and background traffic rows (from nodes → to nodes;
-  a command with `{to}` = each destination's IP, or iperf3) behind one switch;
+  a command with `{to}` = each destination's IP, everyday traffic, or iperf3) behind one switch;
   state is read back from tagged runs + `/runtime` (`deployed_at`, activity),
-  never kept in the browser). Benchmarks
+  never kept in the browser). Exercises: `features/exercises` (ARCHITECTURE
+  §6.9; `useExercises` keeps them current, `model.ts` is the pure part):
+  Start, goals, Check my work, Submit, a clock that also shows in the top bar;
+  the author's form and the class's progress. Benchmarks
   have no UI on main: run and read them headless (`./bench.sh`).
   Datasets: `features/datasets` (ARCHITECTURE §6.8; staff): recipes in
   `topology.datasets`, stored as the API's `DatasetRecipe` (undoable,
@@ -530,19 +569,28 @@ tables record every long operation.
   `{id}/reset` (copy ← its source's latest), `PUT {id}/published`. Summaries carry
   `owner`, `published`, `source_id`, `update_available`.
 - `topologies/{id}/deploy|destroy[?save=true]` → 202 with a job;
-  `DELETE topologies/{id}/saved-state`; `jobs/{id}`,
+  `DELETE topologies/{id}/saved-state`;
+  `topologies/{id}/checkpoints` (GET, POST `{name}` → 202 + a job), `…/{cid}/restore[?save=true]`
+  (202 + a job), `DELETE …/{cid}`; `jobs/{id}`,
   `jobs/{id}/log?offset=`, `jobs/{id}/cancel`, `jobs/{id}/stop`,
   `jobs/{id}/artifacts[/{name}]`; `topologies/{id}/jobs`, `topologies/{id}/interfaces`;
-  WebSocket `topologies/ws/{id}/exec/{container}`.
+  `PUT topologies/{id}/link-conditions` (saves just those, applied live; failures in
+  `/runtime`'s `link_errors`); WebSocket `topologies/ws/{id}/exec/{container}`.
 - `topologies/{id}/captures`, `captures/{id}`, `captures/{id}/pcap?follow=`
   (whole-record pcap, live for `curl … | wireshark -k -i -`), `captures/{id}/packets`;
-  `topologies/{id}/traffic/runs` (flows and/or patterns), `traffic/runs/{id}[/samples|/export]`;
+  `topologies/{id}/traffic/runs` (flows, patterns and/or everyday), `traffic/runs/{id}[/samples|/export]`;
   `topologies/{id}/monitors`, `monitors/{id}[/samples|/export]`;
   `topologies/{id}/scenario/steps/run`, `…/scenario/run` (several inline steps, `tag`,
   `stop_on_failure`) and `…/scenario/phases/{phaseId}/run` (202 + a
   run job), `scenario/runs/{id}[/samples|/export]`;
   `topologies/{id}/background/runs` (202 + a run of commands kept running; stop via
   `jobs/{id}/stop`), `background/runs/{id}`;
+  `topologies/{id}/exercises` (list; POST: staff, own topology), `…/{eid}` (a try as
+  its student sees it; `busy` while something runs: poll), `…/{eid}/start|check|submit` (submit looks at the lab once more; `anyway`),
+  `…/{eid}/goals/{gid}/answer|hint`; `exercises/{eid}` (GET/PUT/DELETE, the author's),
+  `…/progress` (the class), `…/progress/{user}[/goals/{gid}]` (clear; met + comment),
+  `…/progress/{user}/tries/{n}/lab` (the submitted lab as a topology of the caller's own);
+  `topologies/{id}/exercise-check` (one goal now), `…/exercise-test` (solutions, then checks);
   `topologies/{id}/webui/{node}/{path}` (GET/POST: relay a node's own web UI, §ARCHITECTURE 5.9);
   WebSockets `topologies/ws/{id}/captures/{job}`, `…/traffic/{job}`,
   `…/monitors/{job}`, `…/scenario/{job}` and `topologies/ws/{id}/pulse` (the live lab
@@ -569,6 +617,7 @@ tables record every long operation.
 - `agent` — `status`, `chats` (`?topology_id=`, staff `?owner=<student>`),
   `chats/{id}` (GET/PATCH title, auto_approve/DELETE), `chats/{id}/messages`
   (202 + a run, or `queued` into the running one), `chats/{id}/approvals/{call}`;
+  `explain` (a tutorial command → Markdown);
   WebSocket `agent/ws/{chat}/{job}` (own nginx/vite proxy rules); stop via
   `jobs/{id}/stop`. `auth/tokens` (staff API tokens). `/api/v1/mcp` (MCP, outside
   the OpenAPI document).
@@ -619,12 +668,16 @@ capability (staff: author, publish, class, images; admins add
 New routes must resolve the caller (`tests/test_route_auth.py`). The agent acts
 as its user: a run re-resolves them at start, MCP resolves every request's
 bearer; a class's `tutor_enabled` (off by default) gives its students the
-read-only tutor.
+read-only tutor. Exercises: written and read whole by whoever owns the topology
+(staff); a student works on the exercises of their lesson copy's lesson, and the
+tutor answers 403 `tutor_paused` there while one that leaves it out is in progress.
 
 ## Deferred (rebuild on the engine abstraction later)
 Firewall editor, live classroom sessions (pushing steps to every student's terminal),
+exercises: values that differ per student, a
+live class view (the tries hold what each needs), authoring them through the agent,
 several classes per instructor / moving students between classes / lessons shared between staff, a full web-UI proxy (node web UIs are
 viewable via an exec relay, see ARCHITECTURE §5.9; a port-publishing proxy for
 complex apps is still deferred),
-more traffic generators (Locust, Modbus, pcap replay), comparison views over
+more traffic generators (Locust, pcap replay), comparison views over
 benchmark exports, a shared-LAN deploy mode and per-node resource limits. Keep the `DeploymentEngine` seam and the catalog when adding them back.

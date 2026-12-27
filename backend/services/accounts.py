@@ -166,6 +166,9 @@ def bootstrap_admin(db: Session, settings: Settings) -> None:
         .where(User.role == "student", User.class_id.is_(None))
         .values(class_id=cls.id)
     )
+    from services import exercises  # it reads accounts itself
+
+    exercises.adopt_tries(db, row.id)
     db.commit()
 
 
@@ -603,7 +606,14 @@ def student_for_removal(
     return user, topos
 
 
+def _forget_tries(db: Session, user_id: str) -> None:
+    from services import exercises  # it reads accounts itself
+
+    exercises.forget_user(db, user_id)
+
+
 def delete_user(db: Session, user: User) -> None:
+    _forget_tries(db, user.id)
     db.query(UserSession).filter(UserSession.user_id == user.id).delete()
     db.delete(user)
     db.commit()
@@ -757,6 +767,7 @@ def delete_staff(
         new = class_of(db, heir.id)
         db.execute(sql_update(User).where(User.class_id == old.id).values(class_id=new.id))
         db.delete(old)
+    _forget_tries(db, user.id)  # their own practice; their students' tries stay
     db.query(UserSession).filter(UserSession.user_id == user.id).delete()
     db.delete(user)
     db.commit()

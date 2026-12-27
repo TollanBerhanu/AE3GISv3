@@ -9,7 +9,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 
 class Diagnostic(BaseModel):
@@ -89,6 +96,20 @@ class SavedStateOut(BaseModel):
 
     created_at: str
     nodes: int
+
+
+class CheckpointOut(BaseModel):
+    """A named point of a lab to go back to: its devices and links, and each node's
+    files and firewall rules (``nodes`` of them)."""
+
+    id: str
+    name: str
+    created_at: datetime
+    nodes: int
+
+
+class CheckpointIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
 
 
 class TopologyRecord(TopologySummary):
@@ -270,11 +291,37 @@ class RuntimeOut(BaseModel):
     # Captures and traffic runs (they never block deploy or destroy).
     activity: list[ActivityOut] = []
     nodes: list[NodeState]
+    # Links running without the conditions the design gives them, and why, by
+    # connection id.
+    link_errors: dict[str, str] = {}
     # Set when the next deploy resumes nodes from a saved state.
     saved: SavedStateOut | None = None
     # While deployed: when the running lab's deploy finished. Anything run in
     # the lab before it (a tutorial's setup) was run in an earlier lab.
     deployed_at: datetime | None = None
+
+
+class LinkConditionsIn(BaseModel):
+    """A link's network conditions, each way. A field left out (or 0) is not
+    limited; ``domain.link_conditions`` checks the values."""
+
+    delayMs: float | None = Field(default=None, description="0 to 10000.")
+    jitterMs: float | None = Field(default=None, description="At most the delay.")
+    lossPct: float | None = Field(default=None, description="0 to 100.")
+    rateMbit: float | None = Field(default=None, description="0.001 to 10000.")
+
+
+class LinkConditionsUpdate(BaseModel):
+    """Connection id -> its conditions, or null for none."""
+
+    connections: dict[str, LinkConditionsIn | None] = Field(min_length=1)
+
+
+class LinkConditionsOut(BaseModel):
+    # The saved topology's version after the change.
+    version: int
+    # The job applying it to the running lab, if there is one.
+    job: JobOut | None = None
 
 
 class LinkEndpointOut(BaseModel):
@@ -606,11 +653,34 @@ class TrafficPattern(BaseModel):
         return self
 
 
+EverydayService = Literal["web", "dns", "modbus"]
+EverydayPace = Literal["quiet", "normal", "busy"]
+
+
+class EverydayTraffic(BaseModel):
+    """Ordinary requests from ``senders`` to the services that really run on
+    ``receivers`` (every sender to every receiver but itself): ``web`` pages,
+    ``dns`` lookups or ``modbus`` reads (never writes), at random moments the
+    way people and SCADA masters make them. Nothing is started on a receiver;
+    one that does not answer is reported. Node sets are selectors, as in a
+    ``TrafficPattern``."""
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,16}$")
+    senders: Literal["all"] | list[str] | NodeSelector
+    receivers: Literal["all"] | list[str] | NodeSelector
+    service: EverydayService
+    pace: EverydayPace = "normal"
+    # The same seed repeats the same pattern; null: a new one every run (told
+    # in the run's ``everyday``).
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+
+
 class TrafficRunRequest(BaseModel):
     label: str = Field(default="", max_length=80)
     notes: str = Field(default="", max_length=2000)
     flows: list[Iperf3Flow] = Field(default_factory=list, max_length=64)
     patterns: list[TrafficPattern] = Field(default_factory=list, max_length=16)
+    everyday: list[EverydayTraffic] = Field(default_factory=list, max_length=64)
     # Seconds; null runs until stopped (capped by the server's limit).
     duration_s: int | None = Field(default=30, ge=1)
     # iperf3 report interval (the samples' resolution).
@@ -618,13 +688,12 @@ class TrafficRunRequest(BaseModel):
     # Clients start spread over this many seconds (servers first, all at once).
     ramp_s: float = Field(default=0.0, ge=0, le=600)
 
-    @field_validator("patterns")
-    @classmethod
-    def _unique_patterns(cls, v: list[TrafficPattern]) -> list[TrafficPattern]:
-        ids = [p.id for p in v]
+    @model_validator(mode="after")
+    def _unique_ids(self):
+        ids = [p.id for p in [*self.patterns, *self.everyday]]
         if len(ids) != len(set(ids)):
-            raise ValueError("pattern ids must be unique")
-        return v
+            raise ValueError("pattern and everyday ids must be unique")
+        return self
 
 
 class FlowSampleOut(BaseModel):
@@ -659,6 +728,22 @@ class TrafficSamplesOut(BaseModel):
     totals: list[TrafficTotalsOut]
 
 
+class EverydayPairOut(BaseModel):
+    """One sender and receiver of everyday traffic, so far."""
+
+    id: str
+    client: str  # node id
+    server: str  # node id
+    service: EverydayService
+    port: int
+    requests: int
+    answered: int
+    bytes: int  # of the answers
+    ms: float | None = None  # median time to an answer
+    # Why the last request had no answer, in words; null when it had one.
+    problem: str | None = None
+
+
 class TrafficRunOut(BaseModel):
     id: str  # the run's job id
     topology_id: str
@@ -669,6 +754,10 @@ class TrafficRunOut(BaseModel):
     flows: list[dict[str, Any]]
     flow_count: int
     patterns: list[dict[str, Any]] = []
+    # The everyday traffic asked for ({id, service, pace, seed…}), and how each
+    # pair is doing (live while running, at most 200; empty in listings).
+    everyday: list[dict[str, Any]] = []
+    everyday_pairs: list[EverydayPairOut] = []
     duration_s: int | None
     interval_s: float
     ramp_s: float = 0.0
@@ -1333,6 +1422,20 @@ class AgentStatusOut(BaseModel):
     mcp_path: str
 
 
+class AgentStepContext(BaseModel):
+    """The tutorial step a question was asked under."""
+
+    command: str = Field(min_length=1, max_length=8000)
+    # The commands before it on the same device, oldest first.
+    before: list[Annotated[str, Field(max_length=8000)]] = Field(
+        default_factory=list, max_length=20
+    )
+    # Where the tutorial is open: refused there while an exercise pauses the tutor.
+    topology_id: str | None = Field(default=None, max_length=64)
+    # The explanation shown with it, if any (Markdown).
+    explanation: str | None = Field(default=None, max_length=20_000)
+
+
 class AgentContext(BaseModel):
     """What the user is looking at when they send a message."""
 
@@ -1341,6 +1444,7 @@ class AgentContext(BaseModel):
     scope: dict[str, str] | None = None
     selection: list[str] = Field(default_factory=list, max_length=200)
     page: str | None = Field(default=None, max_length=40)
+    step: AgentStepContext | None = None
 
 
 class AgentChatIn(BaseModel):
@@ -1399,6 +1503,23 @@ class AgentSendOut(BaseModel):
     # True: the message went to the run already in progress (it reads it next turn).
     queued: bool
     message: AgentMessageOut
+
+
+class AgentExplainIn(BaseModel):
+    """A tutorial's command to explain, sent inline: it may not be saved yet."""
+
+    command: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+    # The commands before it on the same device, oldest first.
+    before: list[Annotated[str, Field(max_length=8000)]] = Field(
+        default_factory=list, max_length=20
+    )
+    # Where the tutorial is open: refused there while an exercise pauses the tutor.
+    topology_id: str | None = Field(default=None, max_length=64)
+
+
+class AgentExplainOut(BaseModel):
+    # Markdown: a sentence, then a line per option.
+    explanation: str
 
 
 class AgentDecisionIn(BaseModel):
@@ -1562,6 +1683,10 @@ class DatasetActivity(BaseModel):
       each run, each device cycling through the targets in its own order.
     - ``traffic``: iperf3 from the devices of ``on`` to those of ``to``
       (round-robin), ``protocol`` at ``bitrate`` per flow.
+    - ``everyday``: ordinary requests from the devices of ``on`` to the
+      services running on those of ``to`` (every pair): ``service`` web pages,
+      dns lookups or modbus reads, at a ``pace``, with random gaps that the
+      same ``seed`` repeats.
     - ``wait``: ``seconds`` of nothing.
 
     It starts ``after`` the previous item ends (the items still running till
@@ -1572,7 +1697,7 @@ class DatasetActivity(BaseModel):
     devices of ``also`` start."""
 
     id: ItemId = ""
-    kind: Literal["command", "traffic", "wait"]
+    kind: Literal["command", "traffic", "everyday", "wait"]
     on: DatasetTargets = Field(default_factory=DatasetTargets)
     to: DatasetTargets = Field(default_factory=DatasetTargets)
     command: str = Field(default="", max_length=4000)
@@ -1582,6 +1707,9 @@ class DatasetActivity(BaseModel):
     seconds: float | None = Field(default=None, gt=0, le=172800)
     protocol: Literal["tcp", "udp"] = "tcp"
     bitrate: str = Field(default="1M", pattern=r"^\d+(\.\d+)?[KMGkmg]?$")
+    service: EverydayService = "web"
+    pace: EverydayPace = "normal"
+    seed: int = Field(default=1, ge=0, le=2**31 - 1)
     label: Label = ""
     also: DatasetTargets = Field(default_factory=DatasetTargets)
 
@@ -1792,3 +1920,299 @@ class DatasetRecordingOut(BaseModel):
     builds: list[DatasetBuildOut] = []
     job: JobOut
     ws_path: str
+
+
+# ── exercises ──────────────────────────────────────────────────────────
+
+NodeId = Annotated[str, Field(min_length=1, max_length=128)]
+GoalId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+CommandLine = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
+]
+
+
+class ReachCheck(BaseModel):
+    """``node`` can reach ``to`` (``blocked``: can't): on a TCP port, or by ping."""
+
+    type: Literal["reach"]
+    node: NodeId
+    to: NodeId
+    port: int | None = Field(default=None, ge=1, le=65535)
+    blocked: bool = False
+
+    @model_validator(mode="after")
+    def _two_nodes(self):
+        if self.node == self.to:
+            raise ValueError("pick two different devices")
+        return self
+
+
+class CommandCheck(BaseModel):
+    """``command`` on ``node`` succeeds, or, with ``contains``, prints that text
+    (ignoring case and extra spaces). Only the command enters the node."""
+
+    type: Literal["command"]
+    node: NodeId
+    command: CommandLine
+    contains: str = Field(default="", max_length=500)
+
+
+class NodeCommand(BaseModel):
+    node: NodeId
+    command: CommandLine
+
+
+class SetupCommand(NodeCommand):
+    # Keeps running until the lab is destroyed or the exercise starts again.
+    keep: bool = False
+
+
+class ExerciseTraffic(BaseModel):
+    """Everyday traffic while the exercise runs (see ``EverydayTraffic``)."""
+
+    senders: list[NodeId] = Field(min_length=1, max_length=200)
+    receivers: list[NodeId] = Field(min_length=1, max_length=200)
+    service: EverydayService = "web"
+    pace: EverydayPace = "normal"
+
+
+class ExerciseSetup(BaseModel):
+    """What happens in the lab when a student starts, unseen by them."""
+
+    steps: list[SetupCommand] = Field(default_factory=list, max_length=50)
+    traffic: list[ExerciseTraffic] = Field(default_factory=list, max_length=16)
+
+
+GoalKind = Literal["check", "answer", "written"]
+AcceptedAnswer = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
+class ExerciseGoal(BaseModel):
+    id: GoalId
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    kind: GoalKind
+    # A ``check`` goal's.
+    check: Annotated[ReachCheck | CommandCheck, Field(discriminator="type")] | None = None
+    # An ``answer`` goal's: any of them, ignoring case and extra spaces.
+    answers: list[AcceptedAnswer] = Field(default_factory=list, max_length=20)
+    # A ``check`` goal's: checked again when the student submits, for something
+    # they mustn't break on the way. Without it a goal stays met once met.
+    hold: bool = False
+    hint: str = Field(default="", max_length=4000)
+    # Shown once the goal is met, or the exercise submitted.
+    explanation: str = Field(default="", max_length=8000)
+    # The instructor's own way to meet it, run by "Test this exercise".
+    solution: list[NodeCommand] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def _whole(self):
+        if self.kind == "check":
+            if self.check is None:
+                raise ValueError("say what to check")
+        else:
+            self.check = None
+            self.hold = False
+        if self.kind != "answer":
+            self.answers = []
+        elif not self.answers:
+            raise ValueError("give at least one accepted answer")
+        return self
+
+
+class ExerciseIn(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    instructions: str = Field(default="", max_length=20_000)
+    goals: list[ExerciseGoal] = Field(min_length=1, max_length=40)
+    setup: ExerciseSetup = Field(default_factory=ExerciseSetup)
+    time_limit_min: int | None = Field(default=None, ge=1, le=1440)
+    tutor_allowed: bool = False
+
+    @model_validator(mode="after")
+    def _unique_goals(self):
+        ids = [g.id for g in self.goals]
+        if len(ids) != len(set(ids)):
+            raise ValueError("goal ids must be unique")
+        return self
+
+
+class ExerciseUpdate(ExerciseIn):
+    # The version this edit started from: 409 ``version_conflict`` if it moved.
+    version: int | None = None
+
+
+class ExerciseDetail(ExerciseIn):
+    """The whole exercise, answers and all: for whoever writes it."""
+
+    id: str
+    topology_id: str
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class GoalView(BaseModel):
+    """A goal as a student sees it. ``hint`` once they opened it, ``explanation``
+    once they met it (both, for every goal, once they submitted)."""
+
+    id: str
+    title: str
+    kind: GoalKind
+    has_hint: bool
+    hint: str | None = None
+    explanation: str | None = None
+    # Checked again at Submit; ``lost``: it was met, and isn't true any more.
+    hold: bool = False
+    lost: bool = False
+    met: bool
+    met_at: datetime | None = None
+    # The last check: "unmet", or "error" when it could not run (``problem`` says why;
+    # on a met goal: it couldn't be checked again at Submit).
+    outcome: Literal["unmet", "error"] | None = None
+    problem: str | None = None
+    answer: str | None = None
+    comment: str | None = None
+
+
+class TryView(BaseModel):
+    number: int
+    started_at: datetime
+    submitted_at: datetime | None = None
+    over_by_s: int = 0
+
+
+class ExerciseBusy(BaseModel):
+    what: Literal["setup", "check", "submit"]
+
+
+class ExerciseView(BaseModel):
+    """An exercise as whoever works on it sees it. Never what is checked, the
+    accepted answers, a solution or the lab setup's commands."""
+
+    id: str
+    title: str
+    instructions: str
+    time_limit_min: int | None = None
+    tutor_allowed: bool
+    needs_lab: bool
+    has_setup: bool
+    # The lab was deployed again since its setup ran, or what the setup had running
+    # has ended (another exercise prepared the lab): start sees to it.
+    needs_setup_again: bool = False
+    goals: list[GoalView]
+    current_try: TryView | None = None
+    # A setup or check in progress: ask again until it is null.
+    busy: ExerciseBusy | None = None
+    problem: str | None = None
+    now: datetime
+
+
+class ExerciseAnswerIn(BaseModel):
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+
+
+class ExerciseSubmitIn(BaseModel):
+    # Submit even if a goal isn't met, no longer holds or couldn't be checked.
+    anyway: bool = False
+
+
+class TryGoalIn(BaseModel):
+    goal: ExerciseGoal
+
+
+class CheckResultOut(BaseModel):
+    status: Literal["met", "unmet", "error"]
+    reason: str = ""
+    detail: str = ""
+    exit_code: int | None = None
+    output: str = ""
+
+
+class ExerciseTestGoal(BaseModel):
+    id: str
+    status: Literal["waiting", "running", "ok", "already", "failed", "error", "skipped"]
+    message: str = ""
+    output: str = ""
+
+
+class ExerciseTestOut(BaseModel):
+    running: bool
+    started_at: datetime
+    finished_at: datetime | None = None
+    problem: str | None = None
+    goals: list[ExerciseTestGoal]
+
+
+class ProgressGoal(BaseModel):
+    id: str
+    title: str
+    kind: GoalKind
+    met: bool
+    met_at: datetime | None = None
+    met_by: Literal["check", "answer", "instructor"] | None = None
+    # A goal checked again at Submit: did it still hold? "error": nobody could tell.
+    held: Literal["yes", "no", "error"] | None = None
+    outcome: Literal["unmet", "error"] | None = None
+    problem: str | None = None
+    tries: int = 0
+    hint_at: datetime | None = None
+    answer: str | None = None
+    answered_at: datetime | None = None
+    comment: str | None = None
+    # A written answer waiting for the instructor.
+    to_read: bool = False
+    # Seconds from the goal met before it (the first: from the start).
+    took_s: int | None = None
+
+
+class SubmittedLab(BaseModel):
+    """The copy of a student's lab kept at Submit (``none``: there was no lab)."""
+
+    status: Literal["saving", "saved", "none", "failed"]
+    # Before the submission when the student had saved and destroyed the lab.
+    saved_at: datetime | None = None
+    error: str | None = None
+
+
+class ProgressTry(BaseModel):
+    number: int
+    started_at: datetime
+    submitted_at: datetime | None = None
+    over_by_s: int = 0
+    # Start to submit; while in progress, to the last goal met.
+    time_s: int | None = None
+    met: int
+    total: int
+    goals: list[ProgressGoal]
+    # Null while in progress, and for tries submitted before labs were kept.
+    lab: SubmittedLab | None = None
+
+
+class StudentProgress(BaseModel):
+    id: str
+    username: str
+    first: ProgressTry | None = None
+    # Only when they started over.
+    latest: ProgressTry | None = None
+
+
+class GoalTitle(BaseModel):
+    id: str
+    title: str
+    kind: GoalKind
+
+
+class ExerciseProgressOut(BaseModel):
+    id: str
+    title: str
+    time_limit_min: int | None = None
+    goals: list[GoalTitle]
+    students: list[StudentProgress]
+
+
+class GoalReviewIn(BaseModel):
+    # Which of the student's tries.
+    number: int = Field(ge=1)
+    met: bool | None = None
+    comment: str | None = Field(default=None, max_length=4000)

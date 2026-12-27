@@ -41,8 +41,11 @@ def run_out(job: Job, *, full: bool = True) -> dict[str, Any]:
     params = job.params or {}
     flows = params.get("flows") or []
     result = job.result
-    if not full and result:
-        result = {k: v for k, v in result.items() if k != "flows"}
+    pairs = (result or {}).get("everyday") or []
+    if full and (recorder := traffic.active_recorder(job.id)) is not None:
+        pairs = recorder.everyday_views()
+    if result:
+        result = {k: v for k, v in result.items() if k != "everyday" and (full or k != "flows")}
     return {
         "id": job.id,
         "topology_id": job.topology_id,
@@ -52,6 +55,8 @@ def run_out(job: Job, *, full: bool = True) -> dict[str, Any]:
         "flows": flows if full else [],
         "flow_count": len(flows),
         "patterns": params.get("patterns") or [],
+        "everyday": params.get("everyday") or [],
+        "everyday_pairs": pairs if full else [],
         "duration_s": params.get("duration_s"),
         "interval_s": params.get("interval_s") or 1.0,
         "ramp_s": params.get("ramp_s") or 0.0,
@@ -168,7 +173,7 @@ async def traffic_live(
     """Live samples. Messages (JSON): ``hello`` {run, backlog: {flows, totals}},
     ``flow`` {samples} (runs of up to 16 flows), ``status`` {elapsed, total:
     {delivered_bps, offered_bps, active}, flows: {id: {fwd, rev}} (the busiest
-    200)}, ``end`` {result}."""
+    200), everyday: [pairs, as in the run]}, ``end`` {result}."""
     if not await ws_guard(websocket, token, topology_id):
         return
     hub: LiveHub = websocket.app.state.live

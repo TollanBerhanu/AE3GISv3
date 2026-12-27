@@ -112,7 +112,12 @@ class AnthropicProvider:
             "max_tokens": MAX_TOKENS,
             "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             "messages": to_anthropic(history),
-            "tools": [
+            "thinking": {"type": "adaptive", "display": "summarized"},
+            "output_config": {"effort": self.effort},
+            "cache_control": {"type": "ephemeral"},
+        }
+        if tools:
+            params["tools"] = [
                 {
                     "name": t.name,
                     "description": t.description,
@@ -120,11 +125,7 @@ class AnthropicProvider:
                     "eager_input_streaming": True,
                 }
                 for t in tools
-            ],
-            "thinking": {"type": "adaptive", "display": "summarized"},
-            "output_config": {"effort": self.effort},
-            "cache_control": {"type": "ephemeral"},
-        }
+            ]
         if self.fallbacks:
             params["betas"] = [FALLBACK_BETA]
             params["fallbacks"] = "default"

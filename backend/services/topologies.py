@@ -23,7 +23,7 @@ from domain import saved_state, validation
 from domain.plan import LabPlan, build_lab_plan
 from domain.validation import Diagnostic
 from engine.kathara.naming import lab_name
-from services import events, jobs
+from services import events, exercises, jobs
 from services.accounts import Identity, holds_lab, owner_out, owners, student_ids_of
 
 
@@ -205,7 +205,8 @@ def copy_for(
     their lesson copy: the one they started, else a new one linked to the
     lesson. It lives as long as the lesson stays published (``retire_copies``).
     ``duplicate``, or anyone else copying (staff, a student their own), makes a
-    plain, unlinked duplicate that the caller owns.
+    plain, unlinked duplicate that the caller owns; only a staff member's gets
+    the exercises too, since those hold the answers.
     """
     personal = not duplicate and identity.is_student and source.owner_id != identity.user_id
     if personal:
@@ -242,6 +243,8 @@ def copy_for(
         data=copy.deepcopy(source.data or {}),
         owner_id=identity.owner_id,
     )
+    if identity.is_staff:
+        exercises.copy_all(db, source.id, topo.id)
     return topo, True
 
 

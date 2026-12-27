@@ -70,7 +70,7 @@ function schedule() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   const s = useAppStore.getState();
-  if (s.imagesOpen || busy(s.images) || s.activeJob?.kind === 'deploy') {
+  if (s.imagesOpen || busy(s.images) || s.activeJob?.kind === 'deploy' || s.activeJob?.kind === 'restore') {
     timer = setTimeout(() => void refreshImages(), ACTIVE_MS);
   }
 }

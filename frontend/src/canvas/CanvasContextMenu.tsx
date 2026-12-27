@@ -1,12 +1,14 @@
-import { Activity, ArrowDownRight, Boxes, Cable, Copy, Gauge, ListPlus, Maximize2, Minimize2, MousePointerSquareDashed, Plus, Radio, Sparkles, Square, Terminal, Trash2, Maximize } from 'lucide-react';
+import { useRef } from 'react';
+import { Activity, ArrowDownRight, Boxes, Cable, Copy, Gauge, ListPlus, Maximize2, Minimize2, MousePointerSquareDashed, Plus, Radio, SlidersHorizontal, Sparkles, Square, Terminal, Trash2, Maximize } from 'lucide-react';
 import { useReactFlow } from '@xyflow/react';
 import type { Position } from '@/types/topology';
 import type { Scope } from '@/lib/topology';
+import { CONDITION_CHOICES, type ConditionChoice } from '@/lib/linkConditions';
 import { colorFor } from '@/catalog/catalog';
 import { useCatalogTree } from '@/catalog/useCatalogTree';
 import { NodeGlyph } from '@/catalog/icons';
 import {
-  ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuSub,
+  ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuSub,
   ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
 } from '@/ui';
 import type { PaletteItem } from './interactions/dnd';
@@ -33,6 +35,9 @@ export interface CanvasContextMenuProps {
   onDrill: (id: string) => void;
   onToggleExpand: (id: string) => void;
   onTerminal: (nodeId: string) => void;
+  /** What a link's conditions are set to (undefined: it can't have any, e.g. an interface leg). */
+  conditionsOf: (connectionId: string) => ConditionChoice | undefined;
+  onConditions: (connectionId: string, choice: ConditionChoice) => void;
   onCaptureLink: (connectionId: string) => void;
   onCaptureNode: (nodeId: string) => void;
   onOpenCapture: (jobId: string) => void;
@@ -53,11 +58,14 @@ export interface CanvasContextMenuProps {
 
 export function CanvasContextMenu({
   scope, target, readOnly, isExpanded, canOpenTerminal, canCapture, captureOf, children,
-  onAdd, onDrill, onToggleExpand, onTerminal, onCaptureLink, onCaptureNode, onOpenCapture, onStopCapture, onTraffic, onMonitor,
+  onAdd, onDrill, onToggleExpand, onTerminal, conditionsOf, onConditions, onCaptureLink, onCaptureNode, onOpenCapture, onStopCapture, onTraffic, onMonitor,
   onDuplicate, onDelete, onSelectAll, onAutoLayout, onBulkDevices, onBulkConnections, datasetGroups, onAddToGroup,
 }: CanvasContextMenuProps) {
   const { fitView } = useReactFlow();
   const tree = useCatalogTree();
+  // "Custom…" moves the focus to the inspector, so it waits until the menu has closed
+  // (which would otherwise take the focus back).
+  const customFor = useRef<string | null>(null);
 
   /** "Add to group ▸": the open dataset recipe's groups, and a new one. */
   const groupItems = (ids: string[]) =>
@@ -157,9 +165,28 @@ export function CanvasContextMenu({
     );
   } else if (target?.kind === 'edge') {
     const capture = captureOf('edge', target.id);
+    const conditions = readOnly ? undefined : conditionsOf(target.id);
     content = (
       <>
         <ContextMenuLabel>Connection</ContextMenuLabel>
+        {conditions ? (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger><SlidersHorizontal /> Link conditions</ContextMenuSubTrigger>
+            <ContextMenuSubContent className="min-w-44">
+              <ContextMenuRadioGroup
+                value={conditions}
+                onValueChange={(v) => {
+                  if (v === 'custom') customFor.current = target.id;
+                  else if (v !== conditions) onConditions(target.id, v as ConditionChoice);
+                }}
+              >
+                {CONDITION_CHOICES.map((c) => <ContextMenuRadioItem key={c.id} value={c.id}>{c.name}</ContextMenuRadioItem>)}
+                <ContextMenuSeparator />
+                <ContextMenuRadioItem value="custom">Custom…</ContextMenuRadioItem>
+              </ContextMenuRadioGroup>
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        ) : null}
         {capture ? (
           <>
             <ContextMenuItem onSelect={() => onOpenCapture(capture)}><Radio /> View capture</ContextMenuItem>
@@ -194,7 +221,17 @@ export function CanvasContextMenu({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="min-w-52">{content}</ContextMenuContent>
+      <ContextMenuContent
+        className="min-w-52"
+        onCloseAutoFocus={(e) => {
+          if (!customFor.current) return;
+          e.preventDefault();
+          onConditions(customFor.current, 'custom');
+          customFor.current = null;
+        }}
+      >
+        {content}
+      </ContextMenuContent>
     </ContextMenu>
   );
 }

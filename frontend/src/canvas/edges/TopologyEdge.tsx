@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn';
 import { Tooltip } from '@/ui';
 import { openCaptureTab } from '@/features/capture/actions';
 import type { CanvasEdge, EdgeVariant } from '../projection';
-import { floatingEdgeParams } from './geometry';
+import { floatingEdgeParams, lane } from './geometry';
 
 // A line is solid unless it carries traffic: dashes are kept for that, so a
 // variant shows through colour and width only.
@@ -18,41 +18,55 @@ const VARIANT: Record<EdgeVariant, { className: string; width: number }> = {
 };
 /** Dashes of a link carrying traffic; `ae-dash` moves them by two periods. */
 const TRAFFIC_DASH = '6 4';
+/** Two-way traffic is two thin lines, this far either side of the link. */
+const LANE_OFFSET = 2;
+const LANE_THINNER = 0.5;
 
 export const TopologyEdge = memo(function TopologyEdge({ id, source, target, data, selected }: EdgeProps<CanvasEdge>) {
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
   if (!sourceNode || !targetNode) return null;
 
-  const { sx, sy, tx, ty } = floatingEdgeParams(sourceNode, targetNode);
+  const line = floatingEdgeParams(sourceNode, targetNode);
+  const { sx, sy, tx, ty } = line;
   const [path, labelX, labelY] = getStraightPath({ sourceX: sx, sourceY: sy, targetX: tx, targetY: ty });
   const variant = VARIANT[data?.variant ?? 'link'];
   const traffic = data?.traffic;
   // A link the marked dataset group captures on: its colour, a little wider.
   const mark = selected ? undefined : data?.mark;
   const width = (selected ? variant.width + 0.75 : variant.width) + (mark ? 1 : 0);
+  // The link itself, and with two-way traffic the lane coming back beside it.
+  const both = traffic === 'both';
+  const lanePath = (by: number) => { const l = lane(line, by); return getStraightPath({ sourceX: l.sx, sourceY: l.sy, targetX: l.tx, targetY: l.ty })[0]; };
+  const lines = both
+    ? [{ id, path: lanePath(LANE_OFFSET), rev: false }, { id: `${id}-back`, path: lanePath(-LANE_OFFSET), rev: true }]
+    : [{ id, path, rev: traffic === 'rev' }];
 
   return (
     <>
       {selected ? <BaseEdge id={`${id}-halo`} path={path} className="!stroke-accent/25" style={{ strokeWidth: variant.width + 6 }} interactionWidth={0} /> : null}
-      <BaseEdge
-        id={id}
-        path={path}
-        className={cn(
-          'transition-[stroke] duration-100',
-          selected ? '!stroke-accent' : variant.className,
-          // The dashes crawl the way the traffic flows (both ways: along the edge).
-          traffic && 'edge-traffic',
-          traffic === 'rev' && 'edge-traffic-rev',
-        )}
-        style={{
-          strokeWidth: width,
-          strokeDasharray: traffic ? TRAFFIC_DASH : undefined,
-          stroke: mark,
-          opacity: data?.dimmed ? 0.25 : undefined,
-        }}
-        interactionWidth={16}
-      />
+      {lines.map((l) => (
+        <BaseEdge
+          key={l.id}
+          id={l.id}
+          path={l.path}
+          className={cn(
+            'transition-[stroke] duration-100',
+            selected ? '!stroke-accent' : variant.className,
+            // The dashes crawl the way the traffic flows.
+            traffic && 'edge-traffic',
+            both && 'edge-traffic-lane',
+            l.rev && 'edge-traffic-rev',
+          )}
+          style={{
+            strokeWidth: both ? width - LANE_THINNER : width,
+            strokeDasharray: traffic ? TRAFFIC_DASH : undefined,
+            stroke: mark,
+            opacity: data?.dimmed ? 0.25 : undefined,
+          }}
+          interactionWidth={16}
+        />
+      ))}
       {data?.captureJobId ? (
         <EdgeLabelRenderer>
           <Tooltip content="Capturing: click to view" side="top">
@@ -74,7 +88,7 @@ export const TopologyEdge = memo(function TopologyEdge({ id, source, target, dat
           <div
             className={cn(
               'nodrag nopan pointer-events-auto absolute rounded-md border px-1.5 py-0.5 text-2xs font-medium shadow-sm',
-              selected ? 'border-accent bg-accent-soft text-accent' : 'border-border bg-surface text-fg-muted',
+              selected ? 'border-accent bg-surface text-accent' : 'border-border bg-surface text-fg-muted',
             )}
             style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
           >

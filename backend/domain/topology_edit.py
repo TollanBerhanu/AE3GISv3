@@ -482,6 +482,10 @@ class _Editor:
             raise EditError(
                 f"cannot set {', '.join(bad)} with update; use the dedicated operations"
             )
+        if "command" in sets and sets["command"] != obj.get("command"):
+            # A tutorial step's explanation is of the command it had: it goes
+            # with it, as in the editor's updateTutorialCell.
+            obj.pop("explanation", None)
         for key, value in sets.items():
             obj[key] = value
         for key in op.get("unset") or []:

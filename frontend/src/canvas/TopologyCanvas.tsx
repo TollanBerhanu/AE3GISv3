@@ -8,7 +8,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Plus } from 'lucide-react';
 import type { Position } from '@/types/topology';
-import { locate, type Scope } from '@/lib/topology';
+import { locate, locateConnection, type Scope } from '@/lib/topology';
+import { choiceOf, CONDITION_CHOICES } from '@/lib/linkConditions';
 import { applySelectChanges } from './interactions/selection';
 import { useAppStore, undo, redo } from '@/store';
 import { useAppShallow } from '@/store/selectors';
@@ -70,11 +71,12 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const activity = useMemo(() => activityIndex(activityList), [activityKey]);
 
-  // The live lab view, while the Tutorials or Datasets panel is open: links
-  // carrying traffic, and nodes with something running in the open tutorial's colours.
-  const { tutorialsOpen, datasetsOpen, activeTutorialId, activeRecipeId, activeGroupId, previewGroupId, groupFocus, linkTraffic, nodeProcesses, busyTerminals } = useAppShallow((s) => ({
+  // The live lab view, while the Tutorials, Datasets or Exercises panel is open:
+  // links carrying traffic, and nodes with something running in the open tutorial's colours.
+  const { tutorialsOpen, datasetsOpen, exercisesOpen, activeTutorialId, activeRecipeId, activeGroupId, previewGroupId, groupFocus, linkTraffic, nodeProcesses, busyTerminals } = useAppShallow((s) => ({
     tutorialsOpen: s.tutorialsOpen,
     datasetsOpen: s.datasetsOpen,
+    exercisesOpen: s.exercisesOpen,
     activeTutorialId: s.activeTutorialId,
     activeRecipeId: s.activeRecipeId,
     activeGroupId: s.activeGroupId,
@@ -86,10 +88,10 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   }));
   const activeTutorial = useMemo(() => topology.tutorials?.find((t) => t.id === activeTutorialId), [topology.tutorials, activeTutorialId]);
   const live = useMemo(
-    () => ((tutorialsOpen || datasetsOpen) && deployStatus === 'deployed'
+    () => ((tutorialsOpen || datasetsOpen || exercisesOpen) && deployStatus === 'deployed'
       ? liveIndex({ linkTraffic, nodeProcesses, busyTerminals, colors: tutorialsOpen ? nodeColors(activeTutorial) : undefined })
       : undefined),
-    [tutorialsOpen, datasetsOpen, deployStatus, linkTraffic, nodeProcesses, busyTerminals, activeTutorial],
+    [tutorialsOpen, datasetsOpen, exercisesOpen, deployStatus, linkTraffic, nodeProcesses, busyTerminals, activeTutorial],
   );
   // The open dataset recipe's groups, for "Add to capture group".
   const datasetGroups = useMemo(() => {
@@ -418,6 +420,12 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
         canOpenTerminal={deployStatus === 'deployed'}
         canCapture={deployStatus === 'deployed'}
         captureOf={(kind, id) => (kind === 'edge' ? activity.captureConnections.get(id) : activity.captureNodes.get(id))}
+        conditionsOf={(id) => { const hit = locateConnection(topology, id); return hit ? choiceOf(hit.connection.conditions) : undefined; }}
+        onConditions={(id, choice) => {
+          const st = useAppStore.getState();
+          if (choice === 'custom') st.openLinkConditions(id);
+          else st.updateConnection(id, { conditions: CONDITION_CHOICES.find((c) => c.id === choice)?.conditions });
+        }}
         onCaptureLink={(connectionId) => useAppStore.getState().openCaptureDialog({ kind: 'link', connectionId })}
         onCaptureNode={(nodeId) => useAppStore.getState().openCaptureDialog({ kind: 'interface', nodeId })}
         onOpenCapture={(jobId) => openCaptureTab(jobId)}

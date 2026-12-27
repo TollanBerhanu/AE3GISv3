@@ -15,9 +15,10 @@ Commands run with the engine's ``exec_stream`` (``docker exec`` in the node),
 marked ``AE3GIS_BG=ds-<recording>-<block>`` (``services.marked``): cutting a
 block removes the stream and kills its marked processes, so a loop, a server
 or whatever it detached really ends, and the ledger's end time is taken after
-that. Traffic runs through its own netns driver (iperf3 in the nodes' network
-namespaces, as traffic runs do), whose events carry exact process times, and
-iperf3 itself names each connection's ports.
+that. Traffic runs through its own netns driver (iperf3 or everyday requests in
+the nodes' network namespaces, as traffic runs do), whose events carry exact
+process times; iperf3 itself names each connection's ports, and everyday
+traffic reports every connection it makes.
 
 The recording loop decides when a block starts and when it is cut
 (``cut(reason)``): ``deadline`` (its ``for`` time is up: it ran as asked,
@@ -37,8 +38,9 @@ from pathlib import Path
 from typing import Any
 
 from config import Settings
-from domain.datasets.ledger import conns_from_iperf
+from domain.datasets.ledger import conn_from_everyday, conns_from_iperf
 from domain.datasets.recipe import group_command
+from domain.traffic import everyday
 from domain.traffic.iperf3 import Iperf3StreamParser
 from engine.base import EngineState
 from services import marked
@@ -62,7 +64,8 @@ class LedgerWriter:
 
     def write(self, event: dict[str, Any]) -> None:
         with self._lock:
-            self.events.append(event)
+            if event.get("e") != "conn":  # read back from the file, by the build
+                self.events.append(event)
             self._fh.write(json.dumps(event) + "\n")
             self._fh.flush()
 
@@ -83,6 +86,8 @@ class RecordingContext:
     publish: Callable[[dict[str, Any]], None]  # live messages (thread-safe)
     pids: dict[str, int] = field(default_factory=dict)
     driver_image: str = ""
+    names: list[list[str]] = field(default_factory=list)  # the lab's (host name, address)
+    titles: dict[str, str] = field(default_factory=dict)  # node id -> its name
 
 
 def marker(job_id: str, block_id: str) -> str:
@@ -325,18 +330,31 @@ class BlockRun:
         by_id = {f["id"]: f for f in flows}
         timing = self.block["timing"]
         duration = int(timing["seconds"]) if timing["run"] == "for" else None
-        spec = driver_spec(flows, ctx.pids, duration=duration, interval=1.0, ramp=0.0)
+        spec = driver_spec(
+            flows, ctx.pids, duration=duration, interval=1.0, ramp=0.0, names=ctx.names
+        )
+        load = [f["id"] for f in flows if not everyday.is_everyday(f)]
+        tally = everyday.Tally(flows)
         parsers = {
-            **{client_proc(fid): Iperf3StreamParser(fid, "client") for fid in by_id},
-            **{server_proc(fid): Iperf3StreamParser(fid, "server") for fid in by_id},
+            **{client_proc(fid): Iperf3StreamParser(fid, "client") for fid in load},
+            **{server_proc(fid): Iperf3StreamParser(fid, "server") for fid in load},
         }
+        crashed: list[bool] = []
         raw = (ctx.directory / f"traffic-{self.id}.ndjson").open("a")
         lock = threading.Lock()
 
         def on_event(evt: dict[str, Any]) -> None:  # the driver's output thread
-            with lock:
-                raw.write(json.dumps(evt) + "\n")
             proc = evt.get("p")
+            with lock:
+                if proc == everyday.PROC and evt.get("k") == "out":
+                    line = str(evt.get("line") or "")
+                    raw.write(line + "\n")
+                    if (conn := tally.read(line)) is not None:
+                        self._everyday_conn(by_id, conn)
+                    return
+                raw.write(json.dumps(evt) + "\n")
+            if proc == everyday.PROC and evt.get("k") == "exit":
+                crashed.append(evt.get("code") not in (0, -2))  # -2: stopped while starting
             if not proc or proc not in parsers:
                 return
             fid, role = split_proc(proc)
@@ -378,6 +396,10 @@ class BlockRun:
             lab_hash=ctx.state.lab_hash,
             purpose="driver",
         )
+        for pair in tally.pairs.values():
+            self._proc(pair.flow["id"], pair.flow["client"], "start", command="everyday traffic")
+        if everyday.stretch([p.flow for p in tally.pairs.values()]) > 1:
+            self._output("")(b"Too many busy pairs: slowed to spare the host\n")
         try:
             await driver.start(spec, on_event)
             await driver.wait_ready(spec["ready_timeout_s"] + 30)
@@ -390,8 +412,10 @@ class BlockRun:
                 cut.cancel()
             if not driver.done_event().is_set():
                 await driver.stop(DRIVER_STOP_S)
-            if driver.error:
+            if driver.error or any(crashed):
                 return "failed"
+            if tally.pairs and not any(p.answered for p in tally.pairs.values()):
+                return "failed" if tally.requests() else self._cut_status()
             if self.was_cut:
                 return self._cut_status()
             failed = [p for p in parsers.values() if p.errors and p.start is None]
@@ -400,3 +424,28 @@ class BlockRun:
             await driver.remove()
             with lock:
                 raw.close()
+                for conn in tally.still_open():
+                    self._everyday_conn(by_id, conn)
+            self._everyday_end(tally)
+
+    def _everyday_conn(self, flows: dict[str, dict[str, Any]], row: dict[str, Any]) -> None:
+        conn = conn_from_everyday(block=self.id, flow=flows[row["f"]], row=row)
+        self.ctx.ledger.write(conn.to_dict())
+
+    def _everyday_end(self, tally: everyday.Tally) -> None:
+        """Each pair's end, and which receivers never answered, by name."""
+        note = everyday.silent_text(tally.silent(), lambda n: self.ctx.titles.get(n, n))
+        if note:
+            self._output("")(f"{note}\n".encode())
+        t = time.time()
+        for pair in tally.pairs.values():
+            ok = pair.answered or not pair.requests
+            self._proc(
+                pair.flow["id"],
+                pair.flow["client"],
+                "end",
+                status="ok" if ok else "failed",
+                exit=None,
+                t=t,
+                **({"note": note} if note else {}),
+            )

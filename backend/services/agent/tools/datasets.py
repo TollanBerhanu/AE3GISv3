@@ -121,6 +121,11 @@ def _activity_line(
                 f"traffic {where(a.get('on'))} → {where(a.get('to'))} "
                 f"({a.get('protocol') or 'tcp'} {a.get('bitrate') or '1M'})"
             )
+    elif a.get("kind") == "everyday":
+        what = (
+            f"everyday {a.get('service') or 'web'} traffic {where(a.get('on'))} → "
+            f"{where(a.get('to'))} ({a.get('pace') or 'normal'} pace)"
+        )
     else:
         what = f"on {where(a.get('on'))} $ {a.get('command', '')}"
         if a.get("repeat_s"):
@@ -229,7 +234,7 @@ def _fill_ids(recipe: dict[str, Any]) -> dict[str, Any]:
     "Create or replace a dataset recipe in a topology: its capture groups (devices by subnet, "
     "site, type, Purdue level or by hand; captured on each device or at the group's edge; "
     "with a capture filter and an optional display filter), its activity timeline (commands, "
-    "iperf3 traffic and waits on devices, groups or subnets; each starting after or with the "
+    "iperf3 load, everyday traffic and waits on devices, groups or subnets; each starting after or with the "
     "previous one and stopping when it exits, after some seconds or at the end; {target} for "
     "targets), and the label each item's traffic gets. It is saved with the topology and "
     "opens in the user's Datasets panel for review; record it with record_dataset. Read the "

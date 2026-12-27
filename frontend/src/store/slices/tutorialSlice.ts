@@ -8,13 +8,18 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
   editingTutorials: {},
   tutorialProgress: {},
   cellStatus: {},
+  tutorExplanations: {},
+  stepChats: {},
   busyTerminals: {},
 
-  // Tutorials and Datasets share the right column: opening one closes the other.
+  // Tutorials, Datasets and Exercises share the right column: opening one closes the others.
   setTutorialsOpen: (tutorialsOpen) =>
     set((s) => {
       s.tutorialsOpen = tutorialsOpen;
-      if (tutorialsOpen) s.datasetsOpen = false;
+      if (tutorialsOpen) {
+        s.datasetsOpen = false;
+        s.exercisesOpen = false;
+      }
     }, false, 'setTutorialsOpen'),
 
   openTutorial: (tutorialId, options) =>
@@ -23,6 +28,7 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
       s.activeTutorialId = tutorialId;
       s.tutorialsOpen = true;
       s.datasetsOpen = false;
+      s.exercisesOpen = false;
       if (options?.edit) s.editingTutorials[tutorialId] = true;
     }, false, 'openTutorial'),
 
@@ -54,6 +60,16 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
       (s.cellStatus[tutorialId] ??= {})[cellId] = status;
     }, false, 'setCellStatus'),
 
+  setTutorExplanation: (cellId, explanation) =>
+    set((s) => {
+      s.tutorExplanations[cellId] = explanation;
+    }, false, 'setTutorExplanation'),
+
+  setStepChat: (cellId, chatId) =>
+    set((s) => {
+      s.stepChats[cellId] = chatId;
+    }, false, 'setStepChat'),
+
   setTerminalBusy: (containerId, busy) =>
     set((s) => {
       if (busy) s.busyTerminals[containerId] = true;
@@ -68,5 +84,5 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
 
   // `busyTerminals` follows the terminal sessions, which outlive this reset.
   resetTutorialSession: () =>
-    set({ openTutorialIds: [], activeTutorialId: null, editingTutorials: {}, tutorialProgress: {}, cellStatus: {} }, false, 'resetTutorialSession'),
+    set({ openTutorialIds: [], activeTutorialId: null, editingTutorials: {}, tutorialProgress: {}, cellStatus: {}, tutorExplanations: {}, stepChats: {} }, false, 'resetTutorialSession'),
 });

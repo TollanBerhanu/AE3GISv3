@@ -236,3 +236,47 @@ def test_0009_without_accounts_changes_no_data(tmp_path):
     with engine.begin() as c:
         assert _rows(c, "SELECT id, owner_id FROM topologies") == [("t1", None)]
         assert _rows(c, "SELECT count(*) FROM classes") == [(0,)]
+
+
+def test_0011_adds_exercises_and_can_be_taken_back(tmp_path):
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = alembic_config(url)
+    command.upgrade(cfg, "0010_agent")
+    engine = sa.create_engine(url)
+    before = set(sa.inspect(engine).get_table_names())
+    with engine.begin() as c:
+        c.execute(
+            sa.text(
+                "INSERT INTO topologies (id, name, data, status, version, published) "
+                "VALUES ('t1', 'T', '{}', 'idle', 1, 1)"
+            )
+        )
+
+    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "head")  # a no-op
+    assert set(sa.inspect(engine).get_table_names()) - before == {"exercises", "exercise_tries"}
+    with engine.connect() as c:
+        c.exec_driver_sql("PRAGMA foreign_keys=ON")
+        c.execute(
+            sa.text(
+                "INSERT INTO exercises (id, topology_id, title, instructions, goals, version, "
+                "created_at, updated_at) VALUES ('e1', 't1', 'E', '', '[]', 1, "
+                "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+            )
+        )
+        row = (
+            "INSERT INTO exercise_tries (id, exercise_id, user_id, number, started_at, progress) "
+            "VALUES ('{}', 'e1', 'u1', 1, CURRENT_TIMESTAMP, '{{}}')"
+        )
+        c.execute(sa.text(row.format("a1")))
+        with pytest.raises(sa.exc.IntegrityError), c.begin_nested():
+            c.execute(sa.text(row.format("a2")))  # one try of each number
+        c.execute(sa.text("DELETE FROM topologies WHERE id = 't1'"))
+        assert _rows(c, "SELECT id FROM exercises") == _rows(c, "SELECT id FROM exercise_tries")
+        assert _rows(c, "SELECT id FROM exercises") == []
+        c.rollback()
+
+    command.downgrade(cfg, "0010_agent")
+    assert set(sa.inspect(engine).get_table_names()) == before
+    with engine.connect() as c:
+        assert _rows(c, "SELECT id, published FROM topologies") == [("t1", 1)]

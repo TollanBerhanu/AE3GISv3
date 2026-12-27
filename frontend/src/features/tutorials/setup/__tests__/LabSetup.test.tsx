@@ -16,6 +16,7 @@ vi.mock('@/api/client', async (original) => ({
   startBackgroundRun: vi.fn(),
   getBackgroundRun: vi.fn(),
   startTrafficRun: vi.fn(),
+  getTrafficRun: vi.fn(),
   stopJob: vi.fn(),
 }));
 vi.mock('@/features/deployment/statusPolling', () => ({ startPolling: vi.fn() }));
@@ -193,6 +194,33 @@ describe('Lab setup', () => {
     expect(m.stopJob.mock.calls.map((c) => c[0]).sort()).toEqual(['bg1', 'tr1']);
     act(() => S().setActivity([]));
     await waitFor(() => expect(toggle).not.toBeChecked());
+  });
+
+  it('everyday rows join the iperf3 ones in one run, and say who does not answer', async () => {
+    build();
+    act(() => S().updateTutorialSetup(ids.tutorial, (s) => {
+      s.traffic = [
+        { id: 'r2', kind: 'iperf3', from: [ids.ew], to: [ids.rtu] },
+        { id: 'r3', kind: 'everyday', from: [ids.ew], to: [ids.rtu], service: 'modbus' },
+      ];
+    }));
+    m.startTrafficRun.mockResolvedValue({} as api.TrafficRun);
+    m.getTrafficRun.mockResolvedValue({
+      everyday_pairs: [{ id: 'r1.1', client: ids.ew, server: ids.rtu, service: 'modbus', port: 502, requests: 2, answered: 0, bytes: 0, ms: null, problem: 'nothing listens on port 502' }],
+    } as unknown as api.TrafficRun);
+    renderNotebook();
+    deploy();
+    const toggle = screen.getByRole('switch', { name: 'Background traffic' });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    fireEvent.click(toggle);
+    await waitFor(() => expect(m.startTrafficRun).toHaveBeenCalledTimes(1));
+    expect(m.startBackgroundRun).not.toHaveBeenCalled();
+    expect(m.startTrafficRun.mock.calls[0][1]).toMatchObject({ patterns: [{ id: 'r0' }], everyday: [{ id: 'r1', service: 'modbus' }] });
+    act(() => {
+      S().setActivity([{ job_id: 'tr1', kind: 'traffic', status: 'running', label: 'Background traffic: Industroyer', node_ids: [], connection_ids: [] }] as api.Activity[]);
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Lab setup/ }));
+    await waitFor(() => expect(screen.getByText("rtu doesn't answer: nothing listens on port 502")).toBeInTheDocument());
   });
 
   it('is edited in place, undoable, and a duplicate gets its own ids', () => {

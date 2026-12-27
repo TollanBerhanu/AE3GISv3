@@ -15,7 +15,7 @@ from domain import saved_state, validation
 from domain.plan import LabPlan
 from domain.topology import images_in
 from engine.base import DeploymentEngine, EngineState, NodeLog
-from services import activity, events, jobs, topologies
+from services import activity, events, jobs, link_conditions, topologies
 from services.jobs import JobRunner
 
 VERIFY_TIMEOUT_S = 15.0
@@ -70,8 +70,13 @@ def start_destroy(db: Session, runner: JobRunner, topo: Topology, *, save: bool 
     """Start a destroy job; ``save`` first commits every node (see ``domain.saved_state``)."""
     with runner.admission:
         db.refresh(topo)
-        if jobs.active_job(db, topo.id):
-            raise Conflict("A job is already running for this topology", code="job_active")
+        if job := jobs.active_job(db, topo.id):
+            raise Conflict(
+                "The lab is still being copied for the instructor; try again in a moment"
+                if job.kind == "submission"
+                else "A job is already running for this topology",
+                code="job_active",
+            )
         if topo.status not in ("deployed", "error") or not topo.engine_state:
             raise Conflict(
                 "Nothing is deployed for this topology", code="bad_state", status=topo.status
@@ -162,7 +167,7 @@ async def run_deploy(runner: JobRunner, job_id: str) -> None:
                 engine=engine.name,
                 lab_name=plan.name,
                 nodes={n.id: n.machine_name for n in plan.nodes},
-                links=plan.links(),
+                links=link_conditions.without_conditions(plan.links()),
                 deployed_version=deployed_version,
                 base_images=base_images,
             )
@@ -170,7 +175,7 @@ async def run_deploy(runner: JobRunner, job_id: str) -> None:
             state = await engine.deploy(
                 plan, lambda m, jid=job_id: runner.progress(jid, "deploy", m)
             )
-            state.links = plan.links()
+            state.links = provisional.links
             state.deployed_version = deployed_version
             state.base_images = base_images
             _set_topology(runner, topology_id, engine_state=state.to_dict(), status="deployed")
@@ -202,6 +207,10 @@ async def run_deploy(runner: JobRunner, job_id: str) -> None:
                     )
                     break
                 await asyncio.sleep(VERIFY_POLL_S)
+
+        if any(link.get("conditions") for link in plan.links()):
+            async with runner.step(job_id, "links"):
+                await link_conditions.sync(runner, job_id, topology_id)
     except (Exception, asyncio.CancelledError) as exc:
         # Leave nothing half-deployed behind; the user sees status=error and can retry.
         with runner.session_factory() as db:
@@ -251,6 +260,7 @@ async def _restore_saved_state(
             data={"nodes": restore.applied},
         )
     if restore.skipped:
+        runner.set_result(job_id, {"fresh": sorted(restore.skipped)})
         runner.event(
             job_id,
             "deploy.saved_state_skipped",
@@ -275,6 +285,24 @@ async def _crashed_nodes(runner: JobRunner, job_id: str, state: EngineState) -> 
     return crashed
 
 
+async def stop_activity(runner: JobRunner, job_id: str, topology_id: str) -> None:
+    """The ``stop`` step: captures and traffic runs keep what they recorded; their
+    sidecars go before the lab does."""
+    async with runner.step(job_id, "stop"):
+        stopped = await activity.stop_all(runner, topology_id)
+        runner.progress(
+            job_id,
+            "stop",
+            f"Stopped {stopped} capture/traffic job(s)" if stopped else "Nothing running",
+        )
+
+
+async def check_gone(runner: JobRunner, state: EngineState) -> None:
+    left = [s.name for s in await runner.engine.status(state) if s.state == "running"]
+    if left:
+        raise RuntimeError(f"Still running: {', '.join(left)}")
+
+
 async def run_destroy(runner: JobRunner, job_id: str) -> None:
     engine = runner.engine
     topology_id, _, raw_state, _ = _load(runner, job_id)
@@ -282,26 +310,23 @@ async def run_destroy(runner: JobRunner, job_id: str) -> None:
     with runner.session_factory() as db:
         job = db.get(Job, job_id)
         save = bool((job.params or {}).get("save"))
-        topo = db.get(Topology, topology_id)
-        previous = topo.saved_state if topo else None
+    saved = None
     try:
-        async with runner.step(job_id, "stop"):
-            # Captures and traffic runs keep what they recorded; their sidecars
-            # go before the lab does.
-            stopped = await activity.stop_all(runner, topology_id)
-            runner.progress(
-                job_id,
-                "stop",
-                f"Stopped {stopped} capture/traffic job(s)" if stopped else "Nothing running",
-            )
+        await stop_activity(runner, job_id, topology_id)
         if save and state:
             try:
                 async with runner.step(job_id, "save"):
-                    saved = await _save_state(runner, job_id, topology_id, state)
+                    saved = await save_nodes(runner, job_id, topology_id, state)
             except Exception:
                 # Nothing was removed: the lab stays up, and so does the old save.
                 _set_topology(runner, topology_id, status="deployed")
                 raise
+            runner.event(
+                job_id,
+                "destroy.saved_state",
+                f"Saved the state of {len(saved['nodes'])} node(s)",
+                data={"nodes": sorted(saved["nodes"])},
+            )
             _set_topology(runner, topology_id, saved_state=saved)
         async with runner.step(job_id, "undeploy"):
             if state:
@@ -310,17 +335,16 @@ async def run_destroy(runner: JobRunner, job_id: str) -> None:
                 runner.progress(job_id, "undeploy", "No engine state; nothing to remove")
         async with runner.step(job_id, "verify"):
             if state:
-                left = [s.name for s in await engine.status(state) if s.state == "running"]
-                if left:
-                    raise RuntimeError(f"Still running: {', '.join(left)}")
+                await check_gone(runner, state)
         # A save replaces the previous one; a plain destroy discards it, so only
-        # an explicit save can be resumed. Either way the old images are unused now.
-        kept = set(saved_state.refs(saved)) if save and state else set()
-        await engine.remove_images([r for r in saved_state.refs(previous) if r not in kept])
+        # an explicit save can be resumed. Images that no save or checkpoint
+        # names are unused now.
         patch: dict[str, Any] = {"status": "idle", "engine_state": None}
-        if not kept:
+        if not saved_state.refs(saved):
             patch["saved_state"] = None
         _set_topology(runner, topology_id, **patch)
+        assert runner.checkpoints is not None
+        await runner.checkpoints.sweep(topology_id)
     except Exception:
         with runner.session_factory() as db:
             topo = db.get(Topology, topology_id)
@@ -330,10 +354,17 @@ async def run_destroy(runner: JobRunner, job_id: str) -> None:
         raise
 
 
-async def _save_state(
-    runner: JobRunner, job_id: str, topology_id: str, state: EngineState
+async def save_nodes(
+    runner: JobRunner,
+    job_id: str,
+    topology_id: str,
+    state: EngineState,
+    *,
+    repository: str | None = None,
 ) -> dict[str, Any]:
-    """Commit every node; return the new ``Topology.saved_state`` record."""
+    """Inside a ``save`` step: commit every node, leaving the lab as it was; returns
+    the saved-state record (``domain.saved_state``). ``repository``: where the images
+    go, if not to the topology's own."""
     now = datetime.now(UTC)
     base_images = dict(state.base_images)
     if not base_images:  # a lab deployed before base images were recorded
@@ -342,22 +373,16 @@ async def _save_state(
         base_images = {n.id: n.image for n in plan.nodes}
     refs = await runner.engine.snapshot_nodes(
         state,
-        saved_state.repository(topology_id),
+        repository or saved_state.repository(topology_id),
         saved_state.tag_suffix(now),
         lambda m, jid=job_id: runner.progress(jid, "save", m),
     )
     runner.progress(job_id, "save", f"Saved {len(refs)} node(s)")
-    runner.event(
-        job_id,
-        "destroy.saved_state",
-        f"Saved the state of {len(refs)} node(s)",
-        data={"nodes": sorted(refs)},
-    )
     return saved_state.make(refs, base_images, deployed_version=state.deployed_version, now=now)
 
 
 def discard_saved_state_refs(db: Session, topo: Topology) -> list[str]:
-    """Clear a topology's saved state; return the images to remove.
+    """Clear a topology's saved state; return the images it named.
 
     Not while a job runs or a lab is up (its containers may run those images).
     """
@@ -406,6 +431,7 @@ async def runtime_view(db: Session, engine: DeploymentEngine, topo: Topology) ->
         "active_job": jobs.job_to_dict(job) if job else None,
         "activity": activity.active_for_topology(db, topo.id),
         "nodes": nodes,
+        "link_errors": link_conditions.errors(state),
         "saved": saved_state.summary(topo.saved_state),
         "deployed_at": (
             jobs.last_deploy_finished(db, topo.id) if topo.status == "deployed" else None

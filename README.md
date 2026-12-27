@@ -34,7 +34,8 @@ deploy them as live containers via **Kathara**.
   (live packet list in the browser, pcap download, or stream straight into
   Wireshark with `curl -N …/pcap?follow=true | wireshark -k -i -`), and run
   iperf3 traffic between nodes with live throughput and per-node CPU, memory
-  and interface charts. Both run as sidecar containers in a node's network
+  and interface charts, or everyday traffic: web, DNS and Modbus requests at
+  random moments to the services your nodes really run. Both run as sidecar containers in a node's network
   namespace, so they work with any node image. Every run records its
   environment for before/after comparisons (`backend/scripts/run_baseline.py`,
   `docs/baselines/`).
@@ -105,6 +106,11 @@ AE3GIS_ADMIN_PASSWORD='choose-one' ./start.sh
   or deleting it removes those copies (running labs are destroyed);
   republishing starts students afresh. Students keep what they *Duplicate to
   My topologies*.
+- Add **exercises** to a lesson (More → Exercises…): goals students reach in their
+  own lab, checked by AE3GIS, with a clock they start and submit, an optional
+  time limit, and hints. **Class** shows each student's goals, times and answers,
+  and opens a copy of the lab they submitted. Students never receive the checks or
+  the answers. Unpublishing keeps this progress and those labs.
 - Students also create, import and export their own topologies. They run
   tutorials and scenarios but don't author them, and can't manage images, the
   host's labs or a class. Instructors build images; registries, the host's

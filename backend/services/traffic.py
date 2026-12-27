@@ -1,4 +1,4 @@
-"""Traffic between deployed nodes (iperf3 for now), as a job.
+"""Traffic between deployed nodes (iperf3 load, everyday requests), as a job.
 
 A run's flows come from an explicit list and/or patterns (clients → servers,
 mesh; see ``domain/traffic/patterns``). One netns driver helper
@@ -6,7 +6,9 @@ mesh; see ``domain/traffic/patterns``). One netns driver helper
 the nodes' network namespaces, so traffic leaves from each client's addresses
 and follows the lab's real routes (through routers, firewalls…) whatever images
 the nodes run, and a thousand flows cost one container rather than two
-thousand. Resource use is the Monitor's job (``services/monitor``); a run
+thousand. Everyday traffic (``domain/traffic/everyday``: web, DNS and Modbus
+requests to the nodes' own services) is one more process of the same driver,
+playing every sender. Resource use is the Monitor's job (``services/monitor``); a run
 notes its start and end on any monitor of the topology.
 
 Everything lands in the job's artifacts:
@@ -15,6 +17,7 @@ Everything lands in the job's artifacts:
 - ``totals.ndjson``: once per interval, what arrived over all flows
   (receiver-measured) vs. what the flows were asked to carry
 - ``raw.ndjson``: the driver's events, iperf3's own output inside, verbatim
+- ``requests.ndjson``: everyday traffic's requests and connections, one a line
 - ``run.json``: the request, the environment (host, versions, images; see
   domain/environment) and, once done, the result with every flow's summary
 
@@ -29,6 +32,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import random
 import threading
 import time
 from collections import deque
@@ -42,7 +46,8 @@ import catalog
 from api.errors import Conflict, Invalid
 from db.models import Job, Topology
 from domain import selectors
-from domain.topology import find_container
+from domain.topology import find_container, iter_containers
+from domain.traffic import everyday
 from domain.traffic.iperf3 import Iperf3StreamParser, burst_shape, is_interrupt
 from domain.traffic.patterns import PatternError, assign_ports, expand, offered_bps
 from domain.traffic.summary import FlowSummary, run_aggregates
@@ -50,7 +55,7 @@ from engine.base import EngineState
 from services import activity, environment, events, jobs, monitor
 from services.jobs import JobRunner
 from services.live import Channel
-from services.netns_driver import NetnsDriver, ready_timeout
+from services.netns_driver import SPEC_PATH, NetnsDriver, ready_timeout
 from services.traffic_generators import GENERATORS
 
 log = logging.getLogger(__name__)
@@ -60,6 +65,7 @@ RUN_NAME = "run.json"
 FLOWS_NAME = "flows.ndjson"
 TOTALS_NAME = "totals.ndjson"
 RAW_NAME = "raw.ndjson"
+REQUESTS_NAME = "requests.ndjson"
 END_GRACE_S = 15.0
 DRIVER_STOP_S = 30.0
 LIVE_FLOW_LIMIT = 16  # per-flow samples go to live views up to this many flows
@@ -99,15 +105,17 @@ class RunRecorder:
     def __init__(self, directory: Path, flows: list[dict[str, Any]], interval: float) -> None:
         self.dir = directory
         directory.mkdir(parents=True, exist_ok=True)
-        self.flows = {f["id"]: f for f in flows}
+        self.flows = {f["id"]: f for f in flows if not everyday.is_everyday(f)}  # iperf3's
+        self.everyday = everyday.Tally(flows)
         self.interval = interval
         self.t0 = time.time()
-        self.live_samples = len(flows) <= LIVE_FLOW_LIMIT
+        self.live_samples = len(self.flows) <= LIVE_FLOW_LIMIT
         self.channel: Channel | None = None
         self._lock = threading.Lock()
         self._flows_fh = (directory / FLOWS_NAME).open("a")
         self._totals_fh = (directory / TOTALS_NAME).open("a")
         self._raw_fh = (directory / RAW_NAME).open("a")
+        self._requests_fh = (directory / REQUESTS_NAME).open("a") if self.everyday.pairs else None
         self._parsers: dict[str, Iperf3StreamParser] = {}
         for fid in self.flows:
             self._parsers[client_proc(fid)] = Iperf3StreamParser(fid, "client")
@@ -127,9 +135,15 @@ class RunRecorder:
     # ── driver events (any thread) ──
     def on_event(self, evt: dict[str, Any]) -> None:
         rows: list[dict[str, Any]] = []
+        k, proc = evt.get("k"), evt.get("p")
         with self._lock:
+            if k == "out" and proc == everyday.PROC and self._requests_fh is not None:
+                line = str(evt.get("line") or "")
+                self.everyday.read(line)
+                self._requests_fh.write(line + "\n")
+                self._requests_fh.flush()
+                return
             self._raw_fh.write(json.dumps(evt, separators=(",", ":")) + "\n")
-            k, proc = evt.get("k"), evt.get("p")
             if k == "out" and proc in self._parsers:
                 event = self._parsers[proc].parse_line(evt.get("line", ""))
                 if event is not None and event.samples:
@@ -207,9 +221,10 @@ class RunRecorder:
                 "offered_bps": None if any(r is None for r in rates) else round(sum(rates), 1),
                 "active": len(running),
             }
-            self._totals_fh.write(json.dumps(row) + "\n")
-            self._totals_fh.flush()
-            self.totals.append(row)
+            if self.flows:
+                self._totals_fh.write(json.dumps(row) + "\n")
+                self._totals_fh.flush()
+                self.totals.append(row)
         return row
 
     def latest_rates(self, limit: int = STATUS_FLOW_LIMIT) -> dict[str, dict[str, float]]:
@@ -234,11 +249,16 @@ class RunRecorder:
             out += self.proc_errors.get(proc, []) if self.exited.get(proc, 0) not in (0,) else []
         return list(dict.fromkeys(out))
 
+    def everyday_views(self, limit: int | None = everyday.VIEW_LIMIT) -> list[dict[str, Any]]:
+        with self._lock:
+            return self.everyday.views(limit)
+
     def close(self) -> None:
         with self._lock:
-            for fh in (self._flows_fh, self._totals_fh, self._raw_fh):
+            for fh in (self._flows_fh, self._totals_fh, self._raw_fh, self._requests_fh):
                 with contextlib.suppress(OSError):
-                    fh.close()
+                    if fh is not None:
+                        fh.close()
 
 
 def read_backlog(
@@ -271,11 +291,20 @@ def _node_ip(data: dict[str, Any], node_id: str) -> str | None:
     return str(ip).strip() if ip else None
 
 
+def _service_port(data: dict[str, Any], node_id: str, service: str) -> int:
+    """Where a node serves ``service``: its type's web UI port for ``web``
+    (an HMI's is 8080), else the protocol's own."""
+    if service == "web":
+        kind = str((find_container(data or {}, node_id) or {}).get("type") or "")
+        return catalog.web_ui_port(kind) or everyday.PORTS["web"]
+    return everyday.PORTS[service]
+
+
 def plan_flows(
     topo: Topology, state: EngineState, req: dict[str, Any], max_flows: int
 ) -> list[dict[str, Any]]:
-    """The request's flows (explicit + expanded patterns), checked, with the
-    server address and port each client connects to."""
+    """The request's flows (explicit, expanded patterns and everyday pairs),
+    checked, with the server address and port each client connects to."""
     flows: list[dict[str, Any]] = []
     ids: set[str] = set()
     for f in req.get("flows") or []:
@@ -289,6 +318,9 @@ def plan_flows(
 
     try:
         flows += expand(req.get("patterns") or [], pick)
+        flows += everyday.expand(
+            req.get("everyday") or [], pick, lambda n, s: _service_port(topo.data, n, s)
+        )
     except PatternError as exc:
         raise Invalid(str(exc), code=exc.code) from exc
     except ValueError as exc:
@@ -317,6 +349,9 @@ def plan_flows(
                 f"{f['server']!r} has no IP address to send to; set server_address",
                 code="no_address",
             )
+        if everyday.is_everyday(f):
+            f["server_address"] = str(server_ip)
+            continue
         # The node's own address: its server binds to it (see iperf3.server_argv).
         f["bind_server"] = not f.get("server_address")
         f["server_address"] = str(server_ip)
@@ -333,7 +368,7 @@ def plan_flows(
             except ValueError as exc:
                 raise Invalid(f"Flow {f['id']!r}: {exc}", code="bad_burst") from exc
             f["burst"] = {"count": n, "length": length, "bytes": n * length}
-    assign_ports(flows)
+    assign_ports([f for f in flows if not everyday.is_everyday(f)])
     return flows
 
 
@@ -358,6 +393,9 @@ def start_run(db: Session, runner: JobRunner, topo: Topology, req: dict[str, Any
             )
         state = EngineState.from_dict(topo.engine_state)
         assert state is not None
+        for item in req.get("everyday") or []:
+            if item.get("seed") is None:
+                item["seed"] = random.randrange(1, 100_000)
         flows = plan_flows(topo, state, req, settings.traffic_max_flows)
         node_ids = list(dict.fromkeys(n for f in flows for n in (f["client"], f["server"])))
         duration = req.get("duration_s")
@@ -366,6 +404,7 @@ def start_run(db: Session, runner: JobRunner, topo: Topology, req: dict[str, Any
             "notes": req.get("notes") or "",
             "flows": flows,
             "patterns": req.get("patterns") or [],
+            "everyday": req.get("everyday") or [],
             "duration_s": min(duration, settings.traffic_max_seconds) if duration else None,
             "interval_s": req.get("interval_s") or 1.0,
             "ramp_s": req.get("ramp_s") or 0.0,
@@ -412,8 +451,12 @@ def driver_spec(
     duration: int | None,
     interval: float,
     ramp: float,
+    names: list[list[str]] | None = None,
 ) -> dict[str, Any]:
+    """What the driver runs. ``names``: the lab's host names, for lookups."""
     procs: list[dict[str, Any]] = []
+    daily = [f for f in flows if everyday.is_everyday(f)]
+    flows = [f for f in flows if not everyday.is_everyday(f)]
     for f in flows:
         gen = GENERATORS[f.get("generator") or "iperf3"]
         procs.append(
@@ -438,13 +481,25 @@ def driver_spec(
                 ),
             }
         )
-    return {
+    spec = {
         "mode": "run",
         "ramp_s": ramp,
         "ready_timeout_s": ready_timeout(len(flows)),
         "grace_s": 10,
         "procs": procs,
     }
+    if daily:
+        # One process for all of them; it enters each sender's namespace itself.
+        procs.append(
+            {
+                "id": everyday.PROC,
+                "pid": pids[daily[0]["client"]],
+                "role": "client",
+                "argv": ["ae3gis-everyday", "--spec", SPEC_PATH],
+            }
+        )
+        spec["everyday"] = everyday.spec(daily, pids, names or [], duration)
+    return spec
 
 
 async def run_traffic(runner: JobRunner, job_id: str) -> None:
@@ -489,7 +544,17 @@ async def run_traffic(runner: JobRunner, job_id: str) -> None:
                 duration=duration,
                 interval=interval,
                 ramp=float(params.get("ramp_s") or 0.0),
+                names=everyday.lab_names(topo.data or {}),
             )
+            slower = everyday.stretch([f for f in flows if everyday.is_everyday(f)])
+            if slower > 1:
+                runner.event(
+                    job_id,
+                    "traffic.slowed",
+                    f"These senders would make {slower * everyday.MAX_RATE:.0f} requests a "
+                    f"second; slowed to {everyday.MAX_RATE:.0f} to spare the host",
+                    level="warning",
+                )
             driver = NetnsDriver(
                 engine,
                 settings,
@@ -508,7 +573,7 @@ async def run_traffic(runner: JobRunner, job_id: str) -> None:
                     f"The traffic server for flow {first['id']!r} on {first['server']} "
                     "did not start listening"
                 )
-                if len(failed_servers) == len(flows):
+                if len(failed_servers) == len(flows):  # (everyday flows have no server)
                     raise RuntimeError(message)
                 runner.event(
                     job_id,
@@ -517,9 +582,9 @@ async def run_traffic(runner: JobRunner, job_id: str) -> None:
                     level="warning",
                     data={"flows": failed_servers[:100]},
                 )
-            runner.progress(
-                job_id, "prepare", f"{len(flows) - len(failed_servers)} server(s) listening"
-            )
+            if recorder.flows:
+                listening = len(recorder.flows) - len(failed_servers)
+                runner.progress(job_id, "prepare", f"{listening} server(s) listening")
             versions = {}
             with contextlib.suppress(Exception):
                 _, text = await driver.helper.exec(["iperf3", "--version"])
@@ -558,10 +623,13 @@ async def run_traffic(runner: JobRunner, job_id: str) -> None:
                 runner, job_id, driver, recorder, channel, duration, settings
             )
             await driver.stop(DRIVER_STOP_S)
-            ok = [fid for fid in recorder.flows if not recorder.errors(fid)]
-            if not ok:
-                errors = [e for fid in recorder.flows for e in recorder.errors(fid)]
-                raise RuntimeError(errors[0] if errors else "Every flow failed")
+            if recorder.everyday.pairs:
+                _check_everyday(runner, job_id, recorder, topo)
+            else:
+                ok = [fid for fid in recorder.flows if not recorder.errors(fid)]
+                if not ok:
+                    errors = [e for fid in recorder.flows for e in recorder.errors(fid)]
+                    raise RuntimeError(errors[0] if errors else "Every flow failed")
     finally:
         if driver is not None:
             await driver.remove()
@@ -589,6 +657,27 @@ async def run_traffic(runner: JobRunner, job_id: str) -> None:
         hub.prune()
 
 
+def _check_everyday(runner: JobRunner, job_id: str, recorder: RunRecorder, topo: Topology) -> None:
+    """Say which receivers never answered (never fatal); fail only when the
+    process playing the senders did."""
+    if recorder.exited.get(everyday.PROC, 0) not in (0, -2):  # -2: stopped while starting
+        why = recorder.proc_errors.get(everyday.PROC) or ["it stopped by itself"]
+        raise RuntimeError(f"The everyday traffic failed: {why[0]}")
+    silent = recorder.everyday.silent()
+    if silent:
+        names = {
+            str(c.get("id")): str(c.get("name") or c.get("id"))
+            for _, _, c in iter_containers(topo.data or {})
+        }
+        runner.event(
+            job_id,
+            "traffic.no_answer",
+            everyday.silent_text(silent, lambda n: names.get(n, n)),
+            level="warning",
+            data={"nodes": list(silent)[:100]},
+        )
+
+
 async def _wait_run(runner, job_id, driver, recorder, channel, duration, settings) -> str:
     """Until the clients finish, a stop, or the deadline; returns why it ended."""
     limit = (duration + END_GRACE_S) if duration else settings.traffic_max_seconds
@@ -608,12 +697,20 @@ async def _wait_run(runner, job_id, driver, recorder, channel, duration, setting
                     "elapsed": round(time.monotonic() - t0, 1),
                     "total": totals,
                     "flows": recorder.latest_rates(),
+                    "everyday": recorder.everyday_views(),
                 },
                 replay=False,
             )
-            parts = [f"{totals['active']} running", f"{totals['delivered_bps'] / 1e6:.1f} Mb/s"]
+            parts = []
+            if recorder.flows:
+                parts += [
+                    f"{totals['active']} running",
+                    f"{totals['delivered_bps'] / 1e6:.1f} Mb/s",
+                ]
             if totals["offered_bps"]:
                 parts.append(f"of {totals['offered_bps'] / 1e6:.1f} Mb/s asked")
+            if recorder.everyday.pairs:
+                parts.append(f"{recorder.everyday.requests()} request(s)")
             runner.progress(job_id, "run", " · ".join(parts), min_interval=2.0)
             if stop in finished:
                 return runner.stop_code(job_id) or "user"
@@ -681,7 +778,7 @@ def totals(flows: list[dict[str, Any]], per_flow: list[dict[str, Any]], processe
 def _result(params, recorder, started, stopped_by, env) -> tuple[dict, dict]:
     """(full result for run.json, lean result for the job row)."""
     ended = datetime.now(UTC)
-    flows = params.get("flows") or []
+    flows = [f for f in params.get("flows") or [] if not everyday.is_everyday(f)]
     per_flow = [_flow_result(f, recorder) for f in flows]
     base = {
         "label": params.get("label") or "",
@@ -693,9 +790,10 @@ def _result(params, recorder, started, stopped_by, env) -> tuple[dict, dict]:
         "startup": recorder.startup,
         "environment_fingerprint": env.get("fingerprint"),
     }
-    full = {**base, "flows": per_flow}
+    full = {**base, "flows": per_flow, "everyday": recorder.everyday_views(None)}
+    base["everyday"] = recorder.everyday_views()
     if len(per_flow) <= RESULT_FLOW_LIMIT:
-        return full, full
+        return full, {**full, **base}
 
     def mean_bps(r: dict[str, Any]) -> float:
         return sum((d.get("bps") or {}).get("mean") or 0.0 for d in r["summary"].values())

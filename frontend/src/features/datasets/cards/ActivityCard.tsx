@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Copy, Ellipsis, Hourglass, ListOrdered, Plus, SquareTerminal, Trash2, Waves } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Ellipsis, Globe, Hourglass, ListOrdered, Plus, SquareTerminal, Trash2, Waves } from 'lucide-react';
 import type { Scenario } from '@/types/topology';
 import { generateId } from '@/lib/ids';
 import { cn } from '@/lib/cn';
@@ -18,6 +18,7 @@ import { LabelPicker } from '../LabelPicker';
 import { Card, Disclosure, EmptyHint, Field, FieldGroup, FieldLabel, LabelChip, Segmented } from '../parts';
 import { TargetPicker } from '../TargetPicker';
 import { TimelinePreview } from '../TimelinePreview';
+import { everydayWhat, PACES, paceHint } from '@/features/traffic/everyday';
 import { NumberBox } from './NumberBox';
 
 const SUBTITLE = 'What the lab does while recording, in order. The traffic an item starts gets its label.';
@@ -35,12 +36,16 @@ const TIPS = {
   from: 'The devices that send.',
   to: 'The devices that receive; each sender is paired with one of them in turn.',
   rate: 'Per flow, e.g. 500K, 1M, 10M.',
+  toEveryday: 'The devices whose own services are asked; every sender asks every one of them. A device that doesn’t answer is named in the recording.',
+  service: 'Requests at random moments, like real users: web pages, DNS lookups, or Modbus reads (it never writes). Only the connections it makes get its label.',
+  seed: 'The same seed repeats the same pattern. Change it to record a different one.',
   ends: 'With the activity: once the last item that ends by itself is done (anything still running is stopped then). After a set time: whatever is running then.',
 };
 
 const KINDS: { kind: Activity['kind']; icon: React.ReactNode; title: string }[] = [
   { kind: 'command', icon: <SquareTerminal />, title: 'Command' },
   { kind: 'traffic', icon: <Waves />, title: 'Traffic (iperf3)' },
+  { kind: 'everyday', icon: <Globe />, title: 'Everyday traffic' },
   { kind: 'wait', icon: <Hourglass />, title: 'Wait' },
 ];
 
@@ -147,9 +152,10 @@ export function ActivityCard({ recipe, ctx, scenarios, edit, problem }: {
           </ol>
         </>
       ) : (
-        <EmptyHint text="Add what should happen while recording: commands on devices, iperf3 traffic between them, or a pause.">
+        <EmptyHint text="Add what should happen while recording: commands on devices, traffic between them, or a pause.">
           <Button size="xs" variant="secondary" onClick={() => add('command')}><SquareTerminal /> Command</Button>
           <Button size="xs" variant="secondary" onClick={() => add('traffic')}><Waves /> Traffic</Button>
+          <Button size="xs" variant="secondary" onClick={() => add('everyday')}><Globe /> Everyday traffic</Button>
           <Button size="xs" variant="secondary" onClick={() => add('wait')}><Hourglass /> Wait</Button>
           {phases.length ? (
             <DropdownMenu>
@@ -173,12 +179,13 @@ function Summary({ item: a, timing, describe }: { item: Activity; timing: string
   let head: React.ReactNode;
   if (a.kind === 'wait') {
     head = <><Hourglass className="size-3 shrink-0 text-fg-subtle" aria-hidden /><span className="text-fg">Wait {formatDuration(a.seconds ?? 0)}</span></>;
-  } else if (a.kind === 'traffic') {
+  } else if (a.kind === 'traffic' || a.kind === 'everyday') {
+    const Icon = a.kind === 'traffic' ? Waves : Globe;
     head = (
       <>
-        <Waves className="size-3 shrink-0 text-fg-subtle" aria-hidden />
+        <Icon className="size-3 shrink-0 text-fg-subtle" aria-hidden />
         <span className="min-w-0 truncate"><span className="font-medium">{describe(a.on)}</span> <span className="text-fg-subtle">→</span> {describe(a.to)}</span>
-        <span className="shrink-0 text-fg-subtle">{a.protocol.toUpperCase()} {a.bitrate}</span>
+        <span className="shrink-0 text-fg-subtle">{a.kind === 'traffic' ? `${a.protocol.toUpperCase()} ${a.bitrate}` : everydayWhat(a.service, a.pace)}</span>
       </>
     );
   } else if (!hasTargets(a.on) && !a.command) {
@@ -295,25 +302,41 @@ function ItemEditor({ item: a, first, groups, ctx, labelPicker, edit }: {
     </div>
   );
 
-  if (a.kind === 'traffic') {
+  if (a.kind === 'traffic' || a.kind === 'everyday') {
     return (
       <>
         <FieldGroup title="What">
           <Field label="From" tip={TIPS.from}>
             <TargetPicker value={a.on} onChange={(t) => edit((x) => { x.on = t; })} groups={groups} ctx={ctx} ariaLabel="From" emptyText="No devices" />
           </Field>
-          <Field label="To" tip={TIPS.to}>
+          <Field label="To" tip={a.kind === 'traffic' ? TIPS.to : TIPS.toEveryday}>
             <TargetPicker value={a.to} onChange={(t) => edit((x) => { x.to = t; })} groups={groups} ctx={ctx} ariaLabel="To" emptyText="No devices" />
           </Field>
-          <Field label="Protocol">
-            <div className="flex items-center gap-2">
-              <Segmented label="Protocol" value={a.protocol} onChange={(v) => edit((x) => { x.protocol = v; })} options={[{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' }]} />
-              <FieldLabel tip={TIPS.rate}>Rate</FieldLabel>
-              <div className="w-16">
-                <CommitInput className="h-6 font-mono text-xs" value={a.bitrate} onCommit={(bitrate) => edit((x) => { x.bitrate = bitrate.trim() || '1M'; })} placeholder="1M" aria-label="Rate per flow" />
+          {a.kind === 'everyday' ? (
+            <>
+              <Field label="Type" tip={TIPS.service}>
+                <Segmented label="Type" value={a.service} onChange={(v) => edit((x) => { x.service = v; })} options={[{ value: 'web', label: 'Web' }, { value: 'dns', label: 'DNS' }, { value: 'modbus', label: 'Modbus' }]} />
+              </Field>
+              <Field label="Pace" tip={`${paceHint(a.service, a.pace)}, from each sender to each receiver.`}>
+                <Segmented label="Pace" value={a.pace} onChange={(v) => edit((x) => { x.pace = v; })} options={PACES} />
+              </Field>
+              <Disclosure count={a.seed === 1 ? 0 : 1}>
+                <Field label="Seed" tip={TIPS.seed}>
+                  <NumberBox value={a.seed} min={0} step={1} width="w-16" onChange={(v) => edit((x) => { x.seed = Math.round(v); })} label="Seed" />
+                </Field>
+              </Disclosure>
+            </>
+          ) : (
+            <Field label="Protocol">
+              <div className="flex items-center gap-2">
+                <Segmented label="Protocol" value={a.protocol} onChange={(v) => edit((x) => { x.protocol = v; })} options={[{ value: 'tcp', label: 'TCP' }, { value: 'udp', label: 'UDP' }]} />
+                <FieldLabel tip={TIPS.rate}>Rate</FieldLabel>
+                <div className="w-16">
+                  <CommitInput className="h-6 font-mono text-xs" value={a.bitrate} onCommit={(bitrate) => edit((x) => { x.bitrate = bitrate.trim() || '1M'; })} placeholder="1M" aria-label="Rate per flow" />
+                </div>
               </div>
-            </div>
-          </Field>
+            </Field>
+          )}
         </FieldGroup>
         <FieldGroup title="When">
           <Field label="Start" tip={TIPS.start}>{start}</Field>

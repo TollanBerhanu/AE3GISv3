@@ -14,6 +14,7 @@ import {
   Tooltip,
 } from '@/ui';
 import { MOD } from '@/lib/keyboard';
+import { pausesTutor } from '@/features/exercises/model';
 import { newChat, renameChat, setAutoApprove } from './actions';
 import { useAgentStore, type ChatState } from './agentStore';
 import { ChatList } from './ChatList';
@@ -21,6 +22,7 @@ import { ChatView } from './ChatView';
 import { Composer } from './Composer';
 import { AgentMark } from './AgentMark';
 import { ConnectAgentDialog } from './ConnectAgentDialog';
+import { INSTRUCTOR_READS } from './notice';
 import { useOwnerChats, useOwnerChatsLoader } from './useOwnerChats';
 
 /** A short label on a chip, and the full prompt it puts in the message box. */
@@ -34,8 +36,6 @@ const TUTOR_STARTERS: [string, string][] = [
   ['Explain this lab', 'Explain how this topology is wired'],
   ['Why can’t I ping?', 'Why might my host fail to ping the server?'],
 ];
-
-const INSTRUCTOR_READS = 'Your instructor can read your chats with the tutor.';
 
 /** The agent sidebar: a chat (or the list of chats), and the composer. */
 export function AgentPanel() {
@@ -51,6 +51,7 @@ export function AgentPanel() {
   const [connectOpen, setConnectOpen] = useState(false);
   const tutor = mode === 'tutor' || state?.chat.mode === 'tutor';
   const readOnly = !!state && !state.canSend;
+  const paused = useAppStore((s) => (mode === 'tutor' ? pausesTutor(s.exercises)?.title ?? null : null));
   const othersChats = theirs?.chats.length ?? 0;
 
   return (
@@ -104,11 +105,13 @@ export function AgentPanel() {
         <ChatList />
       ) : (
         <>
-          {chatId ? <ChatView chatId={chatId} /> : <Welcome tutor={tutor} />}
+          {chatId ? <ChatView chatId={chatId} /> : paused ? <div className="flex-1" /> : <Welcome tutor={tutor} />}
           {readOnly ? (
             <div className="flex shrink-0 items-center gap-1.5 border-t border-border px-3 py-2 text-xs text-fg-muted">
               <Eye className="size-3.5" /> Read only
             </div>
+          ) : paused ? (
+            <p className="shrink-0 border-t border-border px-3 py-2 text-xs text-fg-muted">The tutor is off while you work on “{paused}”. It’s back once you submit it.</p>
           ) : (
             <Composer chatId={chatId} tutor={tutor} />
           )}

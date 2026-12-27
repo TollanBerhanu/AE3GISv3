@@ -41,6 +41,8 @@ services:
       # Labs one student may have deployed at once (0 = no limit); every lab
       # runs on this host's Docker.
       - AE3GIS_STUDENT_MAX_LABS=${AE3GIS_STUDENT_MAX_LABS:-1}
+      # Named checkpoints one topology may keep (0 = no limit).
+      - AE3GIS_MAX_CHECKPOINTS=${AE3GIS_MAX_CHECKPOINTS:-10}
       - AE3GIS_CORS_ORIGINS=${AE3GIS_CORS_ORIGINS:-*}
       # Recorded with every capture and traffic run (see start.sh): which code
       # ran, in which mode, on which machine (Docker Desktop only reports its VM).

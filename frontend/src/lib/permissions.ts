@@ -7,6 +7,8 @@ import { useAppStore } from '@/store';
 export type Capability =
   /** Write and edit tutorials (students run them). */
   | 'authorTutorials'
+  /** Write exercises, and see how the class did (students work on them). */
+  | 'authorExercises'
   /** Write and edit scenarios (students run them). */
   | 'authorScenarios'
   /** Build images and sync build sources. */
@@ -24,7 +26,7 @@ export type Capability =
   /** Record labelled datasets from a lab (captures, activity, flows, features). */
   | 'generateDatasets';
 
-const STAFF: Capability[] = ['authorTutorials', 'authorScenarios', 'manageImages', 'publish', 'manageClass', 'generateDatasets'];
+const STAFF: Capability[] = ['authorTutorials', 'authorExercises', 'authorScenarios', 'manageImages', 'publish', 'manageClass', 'generateDatasets'];
 const ADMIN: Capability[] = [...STAFF, 'manageRegistries', 'manageHost', 'manageUsers'];
 
 /** No user (accounts off before the first answer, tests) reads as an admin,

@@ -11,11 +11,10 @@ import catalog
 from api import presets as presets_api
 from api.errors import Invalid
 from api.schemas import GenerateRequest
-from domain import saved_state
 from domain.agent_views import compact_json, topology_outline
 from domain.generator import GeneratorError, GeneratorParams, check_catalog, generate
 from domain.topology_edit import apply_ops
-from services import lessons, topologies
+from services import lessons, link_conditions, topologies
 from services.agent.tools.base import ToolContext, ToolResult, tool
 from services.agent.tools.common import (
     TopologyArg,
@@ -413,6 +412,8 @@ async def edit_topology(ctx: ToolContext, args: EditIn) -> ToolResult:
             )
         if topo.status == "deployed":
             text += "\nThe lab is deployed: it keeps running the old design until destroyed and redeployed."
+            if link_conditions.start_sync(db, ctx.runner, topo):
+                text += "\nThe exception is link conditions: the running lab is getting those now."
         return ToolResult(
             text,
             data={"topology_id": topo.id, "version": topo.version, "created": result.created},
@@ -453,9 +454,11 @@ async def delete_topology(ctx: ToolContext, args: TopologyArg) -> ToolResult:
     with ctx.db() as db:
         topo = own_topology(db, ctx, args.topology_id)
         name, tid = topo.name, topo.id
-        refs = saved_state.refs(topo.saved_state)
+        refs = ctx.runner.checkpoints.images(topo)
         retired = topologies.delete(db, topo)
     lessons.schedule(ctx.runner, ctx.engine, retired)
+    ctx.runner.submissions.schedule_prune()
+    ctx.runner.checkpoints.forget(tid)
     await ctx.engine.remove_images(refs)
     return ToolResult(
         f"Deleted {name} [{tid}].", ui=[{"type": "topology_deleted", "topology_id": tid}]

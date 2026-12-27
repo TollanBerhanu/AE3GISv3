@@ -71,9 +71,17 @@ export function newChat() {
   useAppStore.getState().openAgentChat(null);
 }
 
+/** A question asked under a tutorial step: a chat like any other (saved, listed,
+ *  readable by the instructor), shown there instead of in the panel. */
+export interface StepQuestion {
+  step: api.AgentStepContext;
+  /** Told the chat's id as soon as it exists. */
+  onChat: (chatId: string) => void;
+}
+
 /** Send a message: saves the editor's changes first (the agent reads the saved
  *  topology), makes the chat if needed, and follows the run. */
-export async function sendMessage(chatId: string | null, text: string): Promise<string | null> {
+export async function sendMessage(chatId: string | null, text: string, under?: StepQuestion): Promise<string | null> {
   const st = useAppStore.getState();
   if (st.backendId && st.dirty) {
     const saved = await saveTopology();
@@ -83,15 +91,19 @@ export async function sendMessage(chatId: string | null, text: string): Promise<
   let id = chatId;
   try {
     if (!id) {
-      const chat = await api.createAgentChat({ topology_id: useAppStore.getState().backendId });
+      const chat = await api.createAgentChat({
+        topology_id: useAppStore.getState().backendId,
+        ...(under ? { title: titleFrom(under.step.command) } : {}),
+      });
       store.upsertChat(chat);
       store.setDetail({ ...chat, messages: [], pending_approvals: [], can_send: true });
-      useAppStore.getState().openAgentChat(chat.id);
+      if (under) under.onChat(chat.id);
+      else useAppStore.getState().openAgentChat(chat.id);
       id = chat.id;
     }
     const chatIdNow = id;
     store.patchChat(chatIdNow, () => ({ sending: text, error: null }));
-    const res = await api.sendAgentMessage(chatIdNow, text, buildContext());
+    const res = await api.sendAgentMessage(chatIdNow, text, under ? { ...buildContext(), step: under.step } : buildContext());
     const s = useAgentStore.getState();
     s.addMessage(chatIdNow, res.message);
     const current = s.byId[chatIdNow]?.chat;
@@ -104,7 +116,8 @@ export async function sendMessage(chatId: string | null, text: string): Promise<
     }
     followRun(chatIdNow, res.job_id);
     const now = useAppStore.getState();
-    if (now.backendId && !now.agentLock) now.setAgentLock({ topologyId: now.backendId, chatId: chatIdNow, jobId: res.job_id });
+    // The tutor only reads, so a question under a step doesn't pause editing.
+    if (!under && now.backendId && !now.agentLock) now.setAgentLock({ topologyId: now.backendId, chatId: chatIdNow, jobId: res.job_id });
     return chatIdNow;
   } catch (err) {
     if (id) useAgentStore.getState().patchChat(id, () => ({ sending: null, error: api.errorMessage(err) }));

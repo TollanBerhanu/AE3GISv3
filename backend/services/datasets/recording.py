@@ -54,6 +54,7 @@ from domain.datasets.ledger import fold
 from domain.datasets.recipe import RecipeError, expand, timing_of
 from domain.datasets.schedule import Timeline
 from domain.topology import iter_containers
+from domain.traffic.everyday import lab_names
 from engine.base import EngineState
 from services import activity, deployment, environment, events, jobs, marked, monitor, traffic
 from services.datasets.blocks import BlockRun, LedgerWriter, RecordingContext
@@ -155,7 +156,7 @@ def _plan_traffic(
 ) -> None:
     """Plan every traffic block's flows together (so server ports never clash
     between blocks running at once), then hand each block its own."""
-    req: dict[str, Any] = {"flows": [], "patterns": []}
+    req: dict[str, Any] = {"flows": [], "patterns": [], "everyday": []}
     owners: dict[str, str] = {}
     for i, b in enumerate(blocks):
         if b["kind"] != "traffic":
@@ -164,10 +165,11 @@ def _plan_traffic(
             fid = f"b{i}-{f['id']}"
             owners[fid] = b["id"]
             req["flows"].append({**f, "id": fid})
-        for p in b.get("patterns") or []:
-            pid = f"b{i}-{p['id']}"
-            owners[pid] = b["id"]
-            req["patterns"].append({**p, "id": pid})
+        for key in ("patterns", "everyday"):
+            for p in b.get(key) or []:
+                pid = f"b{i}-{p['id']}"
+                owners[pid] = b["id"]
+                req[key].append({**p, "id": pid})
     if not owners:
         return
     planned = traffic.plan_flows(topo, state, req, max_flows)
@@ -620,6 +622,11 @@ async def run_recording(runner: JobRunner, job_id: str) -> None:
                     publish=publish,
                     pids=pids,
                     driver_image=tool,
+                    names=lab_names(topo.data or {}),
+                    titles={
+                        str(c.get("id")): str(c.get("name") or c.get("id"))
+                        for _, _, c in iter_containers(topo.data or {})
+                    },
                 )
                 tl = Timeline(
                     timings,
@@ -865,6 +872,8 @@ def _result(
                 "failed_procs": sum(
                     1 for p in (rec.procs if rec else []) if p.status in ("failed", "error")
                 ),
+                # What it said about itself (everyday traffic: who did not answer).
+                "note": next((p.note for p in (rec.procs if rec else []) if p.note), ""),
             }
         )
     ended = datetime.now(UTC)

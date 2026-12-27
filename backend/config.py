@@ -63,6 +63,10 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
 
+    # Named checkpoints one topology may keep (0: no limit). Each is a set of
+    # images that differ from the running lab's by what changed in the nodes.
+    max_checkpoints: int = 10
+
     # Job logs (build output etc.) are files under data_dir/job-logs.
     job_log_max_bytes: int = 8_000_000
     job_log_retention_days: float = 14
@@ -103,6 +107,13 @@ class Settings(BaseSettings):
     scenario_max_steps: int = 200
     # A background run (a tutorial's background traffic) is stopped after this long.
     background_max_seconds: int = 4 * 3600
+    # Exercises: how long one goal's check may take, how long one command of an
+    # exercise's lab setup or solution may, how many checks run at once on this
+    # host (a class presses Check together), and exercises per topology.
+    exercise_check_max_seconds: float = 20
+    exercise_step_max_seconds: float = 120
+    exercise_parallel: int = 8
+    exercise_max_per_topology: int = 50
     # Dataset recordings (services/datasets): capture groups, labelled activity
     # blocks, then a build into flows/features. Recordings and their builds are
     # kept until deleted (never garbage-collected with other artifacts).
@@ -247,6 +258,14 @@ class Settings(BaseSettings):
     @property
     def artifacts_dir(self) -> Path:
         return self.data_dir / "artifacts"
+
+    @property
+    def checkpoints_dir(self) -> Path:
+        return self.data_dir / "checkpoints"
+
+    @property
+    def submissions_dir(self) -> Path:
+        return self.data_dir / "submissions"
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
