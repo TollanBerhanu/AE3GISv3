@@ -78,7 +78,7 @@ async def remove_student(
     runner: JobRunner = Depends(get_runner),
     identity: Identity = Depends(require_staff),
 ):
-    """Remove a student with their topologies, saved lab state and checkpoints. 409
+    """Remove a student with their topologies, saved and submitted labs. 409
     ``student_has_labs`` while any of their labs is up (destroy them first)."""
     user, topos = accounts.student_for_removal(db, identity, user_id)
     refs: list[str] = []
@@ -87,5 +87,6 @@ async def remove_student(
         topologies.delete(db, topo)
         runner.checkpoints.forget(topo.id)
     accounts.delete_user(db, user)
+    runner.submissions.schedule_prune()
     await engine.remove_images(refs)
     return Response(status_code=204)

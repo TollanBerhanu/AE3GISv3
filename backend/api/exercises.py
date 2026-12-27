@@ -27,12 +27,14 @@ from api.schemas import (
     ExerciseUpdate,
     ExerciseView,
     GoalReviewIn,
+    TopologyRecord,
     TryGoalIn,
 )
+from api.topologies import record_out
 from auth import current_identity, require_staff
 from config import Settings
 from db.models import Exercise, Topology
-from services import exercises
+from services import exercises, topologies
 from services.accounts import Identity
 from services.jobs import JobRunner
 
@@ -250,9 +252,14 @@ def update_exercise(
 
 
 @router.delete("/exercises/{exercise_id}", status_code=204)
-def delete_exercise(db: Session = Depends(get_db), ex: Exercise = Depends(_own_exercise)):
-    """Delete it with every student's tries."""
+async def delete_exercise(
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    ex: Exercise = Depends(_own_exercise),
+):
+    """Delete it with every student's tries and the labs they submitted."""
     exercises.delete(db, ex)
+    runner.submissions.schedule_prune()
     return Response(status_code=204)
 
 
@@ -260,9 +267,14 @@ def delete_exercise(db: Session = Depends(get_db), ex: Exercise = Depends(_own_e
 
 
 @router.get("/exercises/{exercise_id}/progress", response_model=ExerciseProgressOut)
-def get_progress(db: Session = Depends(get_db), ex: Exercise = Depends(_own_exercise)):
-    """Every student of the class: goals met, when, tries, hints opened, answers."""
-    return exercises.class_progress(db, db.get(Topology, ex.topology_id), ex)
+def get_progress(
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    ex: Exercise = Depends(_own_exercise),
+):
+    """Every student of the class: goals met, when, tries, hints opened, answers, and
+    whether the lab they submitted was kept."""
+    return exercises.class_progress(db, runner, db.get(Topology, ex.topology_id), ex)
 
 
 @router.put("/exercises/{exercise_id}/progress/{user_id}/goals/{goal_id}", status_code=204)
@@ -279,12 +291,37 @@ def review_goal(
     return Response(status_code=204)
 
 
-@router.delete("/exercises/{exercise_id}/progress/{user_id}", status_code=204)
-def clear_progress(
-    user_id: str, db: Session = Depends(get_db), ex: Exercise = Depends(_own_exercise)
+@router.post(
+    "/exercises/{exercise_id}/progress/{user_id}/tries/{number}/lab", response_model=TopologyRecord
+)
+async def open_submitted_lab(
+    user_id: str,
+    number: int,
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    identity: Identity = Depends(current_identity),
+    ex: Exercise = Depends(_own_exercise),
 ):
-    """Forget a student's tries, so they start from nothing."""
+    """The lab as a student submitted it, as a topology of the caller's own (the same
+    one each time, until they delete it): deploying it resumes the devices as they
+    were, and nothing done there reaches the student. 409 ``lab_not_saved``, or
+    ``lab_images_gone`` when its images were removed from the host."""
+    student = exercises.student_of(db, db.get(Topology, ex.topology_id), user_id)
+    t = exercises.numbered_try(db, ex, student, number)
+    topo = await runner.submissions.open(db, identity, ex, t)
+    return record_out(db, topo, topologies.diagnostics_for(topo.data))
+
+
+@router.delete("/exercises/{exercise_id}/progress/{user_id}", status_code=204)
+async def clear_progress(
+    user_id: str,
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    ex: Exercise = Depends(_own_exercise),
+):
+    """Forget a student's tries, and the labs they submitted, so they start from nothing."""
     exercises.clear_tries(
         db, ex, exercises.student_of(db, db.get(Topology, ex.topology_id), user_id)
     )
+    runner.submissions.schedule_prune()
     return Response(status_code=204)

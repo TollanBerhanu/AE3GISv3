@@ -457,6 +457,7 @@ async def delete_topology(ctx: ToolContext, args: TopologyArg) -> ToolResult:
         refs = ctx.runner.checkpoints.images(topo)
         retired = topologies.delete(db, topo)
     lessons.schedule(ctx.runner, ctx.engine, retired)
+    ctx.runner.submissions.schedule_prune()
     ctx.runner.checkpoints.forget(tid)
     await ctx.engine.remove_images(refs)
     return ToolResult(

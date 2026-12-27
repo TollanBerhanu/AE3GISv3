@@ -2165,6 +2165,15 @@ class ProgressGoal(BaseModel):
     took_s: int | None = None
 
 
+class SubmittedLab(BaseModel):
+    """The copy of a student's lab kept at Submit (``none``: there was no lab)."""
+
+    status: Literal["saving", "saved", "none", "failed"]
+    # Before the submission when the student had saved and destroyed the lab.
+    saved_at: datetime | None = None
+    error: str | None = None
+
+
 class ProgressTry(BaseModel):
     number: int
     started_at: datetime
@@ -2175,6 +2184,8 @@ class ProgressTry(BaseModel):
     met: int
     total: int
     goals: list[ProgressGoal]
+    # Null while in progress, and for tries submitted before labs were kept.
+    lab: SubmittedLab | None = None
 
 
 class StudentProgress(BaseModel):

@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from services.exercise_runs import ExerciseRuns
     from services.images import ImageManager
     from services.live import LiveHub
+    from services.submissions import Submissions
 
 log = logging.getLogger(__name__)
 
@@ -198,6 +199,8 @@ class JobRunner:
         # Named checkpoints (services.checkpoints), set by the app too: destroys
         # let it remove the snapshot images nothing refers to any more.
         self.checkpoints: Checkpoints | None = None
+        # Labs kept at Submit (services.submissions), set by the app.
+        self.submissions: Submissions | None = None
         # Exercise runs in progress (services.exercise_runs), set by the app.
         self.exercises: ExerciseRuns | None = None
         # The live lab view (services.pulse.PulseService), set by its ``register``.

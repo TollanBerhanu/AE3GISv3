@@ -169,6 +169,7 @@ async def delete_topology(
     topology_id, refs = topo.id, runner.checkpoints.images(topo)
     retired = topologies.delete(db, topo)
     lessons.schedule(runner, engine, retired)
+    runner.submissions.schedule_prune()  # its exercises went, with the class's tries
     runner.checkpoints.forget(topology_id)
     await engine.remove_images(refs)
     return Response(status_code=204)

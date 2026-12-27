@@ -361,18 +361,34 @@ def open_hint(db: Session, ex: Exercise, t: ExerciseTry, goal_id: str) -> None:
     _edit(db, t.id, change)
 
 
-def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = None) -> None:
+def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = None) -> bool:
     """Stop the clock (``at``: when the student pressed Submit) and keep the goals as
-    they are now. A second click is the same."""
+    they are now. A second click is the same (False: nothing was submitted by this one)."""
+    ended = False
 
     def change(row: ExerciseTry, progress: Json) -> None:
+        nonlocal ended
         if row.submitted_at is not None:
             return
+        ended = True
         row.submitted_at = at or utcnow()
         row.goals = domain.snapshot(ex.goals or [])
         row.time_limit_min = ex.time_limit_min
 
-    _edit(db, t.id, change)
+    return _edit(db, t.id, change) and ended
+
+
+def numbered_try(db: Session, ex: Exercise, user_id: str, number: int) -> ExerciseTry:
+    t = db.scalar(
+        select(ExerciseTry).where(
+            ExerciseTry.exercise_id == ex.id,
+            ExerciseTry.user_id == user_id,
+            ExerciseTry.number == number,
+        )
+    )
+    if t is None:
+        raise NotFound("Try")
+    return t
 
 
 def review(
@@ -386,15 +402,7 @@ def review(
     comment: str | None,
 ) -> None:
     """The instructor marks a goal met (or not) and leaves a comment."""
-    t = db.scalar(
-        select(ExerciseTry).where(
-            ExerciseTry.exercise_id == ex.id,
-            ExerciseTry.user_id == user_id,
-            ExerciseTry.number == number,
-        )
-    )
-    if t is None:
-        raise NotFound("Try")
+    t = numbered_try(db, ex, user_id, number)
     goal = next((g for g in _goals_of(ex, t) if g["id"] == goal_id), None)
     if goal is None:
         raise NotFound("Goal")
@@ -634,9 +642,14 @@ def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
     }
 
 
-def class_progress(db: Session, topo: Topology, ex: Exercise) -> Json:
+def class_progress(db: Session, runner: JobRunner, topo: Topology, ex: Exercise) -> Json:
     """Every student of the class the topology is taught to, with their first
     try and, if they started over, their latest."""
+
+    def shown(t: ExerciseTry) -> Json:
+        lab = runner.submissions.view(t.id) if t.submitted_at is not None else None
+        return {**_try_out(ex, t), "lab": lab}
+
     students = (
         db.execute(
             select(User.id, User.username)
@@ -662,8 +675,8 @@ def class_progress(db: Session, topo: Topology, ex: Exercise) -> Json:
             {
                 "id": uid,
                 "username": name,
-                "first": _try_out(ex, tries[uid][0]) if tries.get(uid) else None,
-                "latest": _try_out(ex, tries[uid][-1]) if len(tries.get(uid, [])) > 1 else None,
+                "first": shown(tries[uid][0]) if tries.get(uid) else None,
+                "latest": shown(tries[uid][-1]) if len(tries.get(uid, [])) > 1 else None,
             }
             for uid, name in students
         ],

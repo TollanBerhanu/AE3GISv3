@@ -69,6 +69,7 @@ from services.jobs import JobRunner, recover_stale_jobs
 from services.live import LiveHub
 from services.registries import RegistryManager
 from services.sources import Sources
+from services.submissions import Submissions
 
 # Job kinds whose artifacts are kept until deleted, never garbage-collected
 # (datasets: a recording's pcaps and ledger, a build's tables).
@@ -134,6 +135,8 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
         settings.checkpoints_dir, runner, limit=settings.max_checkpoints
     )
     runner.checkpoints.register()
+    runner.submissions = Submissions(settings.submissions_dir, runner)
+    runner.submissions.register()
     runner.exercises = ExerciseRuns(runner)
     image_manager = ImageManager(settings, runner, Sources(settings, node_catalog.sources()))
     image_manager.register()

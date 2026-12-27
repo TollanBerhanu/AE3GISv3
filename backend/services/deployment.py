@@ -70,8 +70,13 @@ def start_destroy(db: Session, runner: JobRunner, topo: Topology, *, save: bool 
     """Start a destroy job; ``save`` first commits every node (see ``domain.saved_state``)."""
     with runner.admission:
         db.refresh(topo)
-        if jobs.active_job(db, topo.id):
-            raise Conflict("A job is already running for this topology", code="job_active")
+        if job := jobs.active_job(db, topo.id):
+            raise Conflict(
+                "The lab is still being copied for the instructor; try again in a moment"
+                if job.kind == "submission"
+                else "A job is already running for this topology",
+                code="job_active",
+            )
         if topo.status not in ("deployed", "error") or not topo.engine_state:
             raise Conflict(
                 "Nothing is deployed for this topology", code="bad_state", status=topo.status
@@ -350,10 +355,16 @@ async def run_destroy(runner: JobRunner, job_id: str) -> None:
 
 
 async def save_nodes(
-    runner: JobRunner, job_id: str, topology_id: str, state: EngineState
+    runner: JobRunner,
+    job_id: str,
+    topology_id: str,
+    state: EngineState,
+    *,
+    repository: str | None = None,
 ) -> dict[str, Any]:
     """Inside a ``save`` step: commit every node, leaving the lab as it was; returns
-    the saved-state record (``domain.saved_state``)."""
+    the saved-state record (``domain.saved_state``). ``repository``: where the images
+    go, if not to the topology's own."""
     now = datetime.now(UTC)
     base_images = dict(state.base_images)
     if not base_images:  # a lab deployed before base images were recorded
@@ -362,7 +373,7 @@ async def save_nodes(
         base_images = {n.id: n.image for n in plan.nodes}
     refs = await runner.engine.snapshot_nodes(
         state,
-        saved_state.repository(topology_id),
+        repository or saved_state.repository(topology_id),
         saved_state.tag_suffix(now),
         lambda m, jid=job_id: runner.progress(jid, "save", m),
     )
