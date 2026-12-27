@@ -519,6 +519,15 @@ class KatharaEngine:
 
         return await asyncio.to_thread(_list)
 
+    async def tag_images(self, tags: dict[str, str]) -> None:
+        def _tag() -> None:
+            client = self._docker()
+            for ref, new in tags.items():
+                repository, tag = new.rsplit(":", 1)
+                client.images.get(ref).tag(repository, tag)
+
+        await asyncio.to_thread(_tag)
+
     def _remove_images_sync(self, refs: list[str]) -> None:
         client = self._docker()
         for ref in refs:

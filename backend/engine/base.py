@@ -382,6 +382,11 @@ class DeploymentEngine(Protocol):
         """Every local image ref in a snapshot repository."""
         ...
 
+    async def tag_images(self, tags: dict[str, str]) -> None:
+        """Give local images another name each (``{image there is: new name}``);
+        removing one name leaves the image to the others."""
+        ...
+
     async def remove_images(self, refs: list[str]) -> None:
         """Remove local images, best effort (one in use or already gone is skipped)."""
         ...

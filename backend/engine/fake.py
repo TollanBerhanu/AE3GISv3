@@ -531,6 +531,15 @@ class FakeEngine:
     async def snapshot_refs(self, repository: str) -> list[str]:
         return sorted(r for r in self.snapshots if r.startswith(f"{repository}:"))
 
+    async def tag_images(self, tags: dict[str, str]) -> None:
+        for ref, new in tags.items():
+            if ref not in self.snapshots:
+                raise LookupError(f"No such image: {ref}")
+            self.snapshots[new] = self.snapshots[ref]
+            self.built[normalize_ref(new)] = ImageInfo(
+                ref=new, id=self.built[normalize_ref(ref)].id
+            )
+
     async def remove_images(self, refs: list[str]) -> None:
         in_use = {n.image for lab in self.labs.values() if lab.plan for n in lab.plan.nodes}
         for ref in refs:

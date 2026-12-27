@@ -75,9 +75,10 @@ RESTORE_COMMAND = (
 )
 
 
-def repository(topology_id: str) -> str:
-    """The image repository a topology's snapshots are committed to."""
-    return f"{REPO_PREFIX}{topology_id[:12].lower()}"
+def repository(owner_id: str) -> str:
+    """The image repository of a topology's snapshots, or of a submitted try's
+    (``services.submissions``)."""
+    return f"{REPO_PREFIX}{owner_id[:12].lower()}"
 
 
 def tag_suffix(now: datetime) -> str:
@@ -113,6 +114,15 @@ def _nodes(saved: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
 def refs(saved: dict[str, Any] | None) -> list[str]:
     """Every image a saved state holds."""
     return sorted({str(n["ref"]) for n in _nodes(saved).values()})
+
+
+def moved(saved: dict[str, Any] | None, repository: str) -> tuple[dict[str, Any], dict[str, str]]:
+    """The saved state with its images named in another repository, and the tags that
+    takes (image there is -> name it needs). Whoever holds one then removes its own
+    names, and an image goes with its last."""
+    tags = {ref: f"{repository}:{ref.rsplit(':', 1)[1]}" for ref in refs(saved)}
+    nodes = {nid: {**n, "ref": tags[str(n["ref"])]} for nid, n in _nodes(saved).items()}
+    return {**(saved or {}), "nodes": nodes}, tags
 
 
 def summary(saved: dict[str, Any] | None) -> dict[str, Any] | None:

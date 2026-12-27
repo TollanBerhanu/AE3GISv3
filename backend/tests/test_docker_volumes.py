@@ -56,7 +56,7 @@ class FakeDocker:
 
     # the node
     def get(self, ref):
-        return self if ref == "node" else SimpleNamespace(id=f"id of {ref}")
+        return self if ref == "node" else SimpleNamespace(id=f"id of {ref}", tags=[])
 
     def exec_run(self, cmd, **_):
         self.log.append("finish" if len(cmd) == 3 else "prepare")

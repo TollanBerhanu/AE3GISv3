@@ -110,6 +110,26 @@ class Checkpoints:
         tmp.write_text(json.dumps(record))
         os.replace(tmp, path)
 
+    def add(
+        self,
+        topology_id: str,
+        name: str,
+        design: dict[str, Any],
+        saved: dict[str, Any] | None,
+        *,
+        source_version: int | None = None,
+    ) -> dict[str, Any]:
+        record = {
+            "id": uuid.uuid4().hex,
+            "name": name[:MAX_NAME],
+            "created_at": datetime.now(UTC).isoformat(),
+            "design": design,
+            "source_version": source_version,
+            "saved": saved,
+        }
+        self._write(topology_id, record)
+        return record
+
     # ── images ──
     def images(self, topo: Topology) -> list[str]:
         """Every image the topology's saved state and checkpoints name."""
@@ -254,15 +274,7 @@ class Checkpoints:
             design, source_version = design_of(topo.data), topo.source_version
         if state:
             saved = await deployment.save_nodes(runner, job_id, topology_id, state)
-        record = {
-            "id": uuid.uuid4().hex,
-            "name": name[:MAX_NAME],
-            "created_at": datetime.now(UTC).isoformat(),
-            "design": design,
-            "source_version": source_version,
-            "saved": saved,
-        }
-        self._write(topology_id, record)
+        record = self.add(topology_id, name, design, saved, source_version=source_version)
         runner.event(job_id, "checkpoint.saved", f"Saved checkpoint '{record['name']}'")
         return record
 
