@@ -11,6 +11,7 @@ import uuid
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -47,6 +48,10 @@ class Settings(BaseSettings):
     instructor_token: str = ""
     # How long a sign-in lasts.
     session_ttl_hours: float = 168
+    # Proxies in front of the backend that add the address they were called from
+    # to X-Forwarded-For, for counting failed sign-ins per client. 0 = nobody is
+    # believed (the backend's port can be reached directly).
+    proxy_hops: int = Field(default=0, ge=0)
     # Labs one student may have deployed at once (0 = no limit). Every lab runs
     # on this host's Docker, whichever device the student browses from.
     student_max_labs: int = 1
@@ -62,6 +67,10 @@ class Settings(BaseSettings):
     docker_timeout_s: float = 300
 
     log_level: str = "INFO"
+
+    # Copies of the database in data_dir/backups: before an upgrade changes it
+    # and once a day, the newest this many of each kept (0: make none).
+    backup_keep: int = 14
 
     # Named checkpoints one topology may keep (0: no limit). Each is a set of
     # images that differ from the running lab's by what changed in the nodes.
@@ -209,9 +218,16 @@ class Settings(BaseSettings):
         return self.agent_provider.strip().lower() not in ("", "off", "none", "false")
 
     @property
+    def database_path(self) -> Path:
+        return self.db_path or (self.data_dir / "ae3gis.db")
+
+    @property
     def database_url(self) -> str:
-        path = self.db_path or (self.data_dir / "ae3gis.db")
-        return f"sqlite:///{path}"
+        return f"sqlite:///{self.database_path}"
+
+    @property
+    def backups_dir(self) -> Path:
+        return self.data_dir / "backups"
 
     @property
     def default_registry_list(self) -> list[str]:

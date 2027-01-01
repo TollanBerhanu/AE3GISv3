@@ -43,12 +43,12 @@ from api import (
 from api import pulse as pulse_api
 from api.errors import install_error_handlers
 from config import API_VERSION, Settings, get_settings
-from db.migrations import run_migrations
+from db.migrations import head_revision, run_migrations
 from db.models import Job
 from db.session import make_engine, make_session_factory
 from engine.base import DeploymentEngine, EngineState
 from engine.fake import make_engine as make_deployment_engine
-from services import accounts, capture, lessons, link_conditions, reconcile
+from services import accounts, backups, capture, lessons, link_conditions, reconcile
 from services import background as background_service
 from services import benchmark as benchmark_service
 from services import monitor as monitor_service
@@ -105,6 +105,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     settings.ensure_dirs()
     settings.ensure_instance_id()
 
+    backups.before_upgrade(settings, head=head_revision())
     run_migrations(settings.database_url)
     session_factory = make_session_factory(make_engine(settings.database_url))
     with session_factory() as db:
@@ -198,7 +199,9 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
             # Lesson copies retired before a restart: destroy and delete them.
             if retired := lessons.resume(runner, engine):
                 log.info("Settling %d retired lesson cop(ies)", retired)
+        backing_up = asyncio.create_task(backups.daily(settings), name="daily-backup")
         yield
+        backing_up.cancel()
         runner.exercises.cancel_all()
         # Long builds are cancelled rather than awaited, so a restart (or a dev
         # reload) does not hang on them; everything else finishes.
