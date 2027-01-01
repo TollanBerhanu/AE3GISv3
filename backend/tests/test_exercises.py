@@ -313,6 +313,29 @@ def quick(tmp_path, fake_engine):
         yield School(Classroom(c, app), fake_engine, plain())
 
 
+def test_a_check_waits_until_a_new_lab_has_settled(quick, fake_engine):
+    """Right after a deploy "can't reach" would be met by a server still starting."""
+    quick.edit(
+        lambda e: e["goals"][0].update(
+            check={"type": "reach", "node": "hB", "to": "hA", "blocked": True}
+        )
+    )
+    settings = quick.room.app.state.settings
+    ana = quick.opened_by("ana")
+    ana.do("/start")
+    settings.exercise_settle_seconds = 1.5
+    fake_engine.unreachable.add("hB")  # not up yet
+    ana.lab("destroy")
+    ana.deploy()
+    ana.post("/check")
+    fake_engine.unreachable.clear()  # it is, before the lab has settled
+    quick.room.wait()
+    assert not ana.goals()["g"]["met"]
+    settings.exercise_settle_seconds = 0
+    fake_engine.unreachable.add("hB")
+    assert ana.do("/check")["goals"][0]["met"]
+
+
 @pytest.mark.parametrize(
     ("result", "says"),
     [((None, ""), "too long"), ((127, "sh: do-it: not found"), "lacks a command")],

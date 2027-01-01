@@ -209,10 +209,16 @@ class ExerciseRuns:
 
     # ── checks ──
     async def evaluate(self, topology_id: str, goals: list[Json]) -> dict[str, Result]:
-        """Run the goals' checks in the lab, side by side. One entry per goal,
-        whatever happens."""
+        """Run the goals' checks in the lab, side by side, once it has been up long
+        enough for its services. One entry per goal, whatever happens."""
         try:
             before = await self._lab(topology_id)
+            if goals and before is not None and before.deployed_at is not None:
+                up = (utcnow() - before.deployed_at).total_seconds()
+                wait = self.runner.settings.exercise_settle_seconds - up
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                    before = await self._lab(topology_id)
         except Exception as exc:
             log.warning("Exercise check: cannot see the lab of %s: %s", topology_id, exc)
             return {g["id"]: Result("error", "failed", str(exc)) for g in goals}

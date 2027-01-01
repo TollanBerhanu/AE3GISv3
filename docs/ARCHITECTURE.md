@@ -1037,7 +1037,8 @@ records, `services/exercise_runs.py` what runs in a lab.
   after (deploy time and each container's PID); if it changed, or a device is
   down, a command is missing or took over 20 s, the goal says why it couldn't be
   checked and stays as it was. A backend restart ends a check and leaves the try
-  untouched.
+  untouched. A lab that has just come up is given `exercise_settle_seconds` first:
+  while a web server is still starting, "can't reach" would be met by itself.
 - **A try** runs from Start to Submit on the server's clock. Going over the time
   limit is recorded and locks nothing. The first try and the latest are kept;
   they belong to the student and the exercise, not to the lesson copy, so resetting or
@@ -1536,7 +1537,14 @@ per busy device inside. Each node a tutorial names has one colour
 (`features/tutorials/colors.ts`, the theme's `--chart-N`, in order of first
 use): the bar on its cells and its ring on the canvas match. Busy nodes the
 tutorial does not name use the accent. Dashes mean traffic and nothing else, so
-edge variants differ by colour and width only.
+edge variants differ by width only.
+
+**Where links run** (`canvas/edges/routing.ts`, pure). A link is always a straight
+line between its two cards, passing under any card on the way. One between subnets
+or sites that would lie on top of another link is moved 8 px to the side, since
+otherwise traffic on one would look like traffic on both; several links between the
+same two cards run side by side the same way. A label sits where it covers no card,
+as near the middle as can be, and is drawn larger on a map zoomed out (`labelScale`).
 
 **Lab setup** (`tutorial.setup`, `features/tutorials/setup`): what the lab needs
 before the first step. *Steps* (`{containerId, command}`) run headless, in
