@@ -39,7 +39,7 @@ jobs:
         run: ruff format --check .
       - name: Run backend tests
         working-directory: backend
-        run: python -m pytest -q
+        run: python -m pytest -q -n auto --dist worksteal
       - name: OpenAPI spec is current
         working-directory: backend
         run: python scripts/export_openapi.py --check

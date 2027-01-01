@@ -18,6 +18,8 @@ from pydantic import (
     model_validator,
 )
 
+from domain.exercises import COMPARED, normalize
+
 
 class Diagnostic(BaseModel):
     code: str
@@ -1983,9 +1985,19 @@ class ExerciseSetup(BaseModel):
     traffic: list[ExerciseTraffic] = Field(default_factory=list, max_length=16)
 
 
-GoalKind = Literal["check", "answer", "written"]
+GoalKind = Literal["check", "answer", "choice", "written"]
 AcceptedAnswer = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+# On one line: an answer names the choices picked, one per line.
+AnswerChoice = Annotated[
+    str, AfterValidator(_one_line), StringConstraints(min_length=1, max_length=300)
 ]
 
 
@@ -1995,8 +2007,10 @@ class ExerciseGoal(BaseModel):
     kind: GoalKind
     # A ``check`` goal's.
     check: Annotated[ReachCheck | CommandCheck, Field(discriminator="type")] | None = None
-    # An ``answer`` goal's: any of them, ignoring case and extra spaces.
+    # An ``answer`` goal's: any of them, ignoring case and extra spaces. A ``choice``
+    # goal's: the right ones among ``choices``, all of which have to be picked.
     answers: list[AcceptedAnswer] = Field(default_factory=list, max_length=20)
+    choices: list[AnswerChoice] = Field(default_factory=list, max_length=12)
     # A ``check`` goal's: checked again when the student submits, for something
     # they mustn't break on the way. Without it a goal stays met once met.
     hold: bool = False
@@ -2014,7 +2028,17 @@ class ExerciseGoal(BaseModel):
         else:
             self.check = None
             self.hold = False
-        if self.kind != "answer":
+        if self.kind != "choice":
+            self.choices = []
+        else:
+            known = {normalize(c): c for c in self.choices}
+            if len(self.choices) < 2 or len(known) != len(self.choices):
+                raise ValueError("give at least two different choices")
+            right = {normalize(a) for a in self.answers}
+            if not right <= known.keys():
+                raise ValueError("a right answer has to be one of the choices")
+            self.answers = [c for key, c in known.items() if key in right]
+        if self.kind not in COMPARED:
             self.answers = []
         elif not self.answers:
             raise ValueError("give at least one accepted answer")
@@ -2028,6 +2052,8 @@ class ExerciseIn(BaseModel):
     setup: ExerciseSetup = Field(default_factory=ExerciseSetup)
     time_limit_min: int | None = Field(default=None, ge=1, le=1440)
     tutor_allowed: bool = False
+    # Students see what they met, and can check nothing, until they submit.
+    results_at_submit: bool = False
 
     @model_validator(mode="after")
     def _unique_goals(self):
@@ -2071,7 +2097,11 @@ class GoalView(BaseModel):
     # on a met goal: it couldn't be checked again at Submit).
     outcome: Literal["unmet", "error"] | None = None
     problem: str | None = None
+    # A ``choice`` goal's: the ones picked, one per line.
     answer: str | None = None
+    choices: list[str] = Field(default_factory=list)
+    # Several are right: pick all that apply.
+    pick_many: bool = False
     comment: str | None = None
 
 
@@ -2095,6 +2125,8 @@ class ExerciseView(BaseModel):
     instructions: str
     time_limit_min: int | None = None
     tutor_allowed: bool
+    # Until it is submitted no goal says whether it is met.
+    results_at_submit: bool = False
     needs_lab: bool
     has_setup: bool
     # The lab was deployed again since its setup ran, or what the setup had running
@@ -2109,7 +2141,8 @@ class ExerciseView(BaseModel):
 
 
 class ExerciseAnswerIn(BaseModel):
-    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+    # Choices: one per line. Empty: take the answer back.
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8000)]
 
 
 class ExerciseSubmitIn(BaseModel):

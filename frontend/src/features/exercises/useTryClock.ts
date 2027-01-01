@@ -3,7 +3,7 @@ import type { ExerciseView } from '@/api/client';
 import { useAppStore } from '@/store';
 import { tryClock, type TryClock } from './model';
 
-// One tick for every clock on screen, so the top bar's and the panel's agree.
+// One tick for every clock on screen.
 let now = Date.now();
 let timer: ReturnType<typeof setInterval> | undefined;
 const watchers = new Set<() => void>();

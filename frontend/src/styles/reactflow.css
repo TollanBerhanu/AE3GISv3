@@ -120,3 +120,8 @@
   border-radius: 0 !important;
   box-shadow: none !important;
 }
+
+/* A link's label is above the cards, for the short link it doesn't fit on. */
+.react-flow__edgelabel-renderer {
+  z-index: 1;
+}

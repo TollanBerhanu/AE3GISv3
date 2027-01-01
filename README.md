@@ -107,8 +107,9 @@ AE3GIS_ADMIN_PASSWORD='choose-one' ./start.sh
   republishing starts students afresh. Students keep what they *Duplicate to
   My topologies*.
 - Add **exercises** to a lesson (More → Exercises…): goals students reach in their
-  own lab, checked by AE3GIS, with a clock they start and submit, an optional
-  time limit, and hints. **Class** shows each student's goals, times and answers,
+  own lab, checked by AE3GIS, and questions (multiple choice, short or written
+  answers), with a clock they start and submit, an optional time limit, and hints.
+  They see what they met as they work, or only after they submit. **Class** shows each student's goals, times and answers,
   and opens a copy of the lab they submitted. Students never receive the checks or
   the answers. Unpublishing keeps this progress and those labs.
 - Students also create, import and export their own topologies. They run

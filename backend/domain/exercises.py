@@ -1,8 +1,9 @@
 """Exercises: goals a student meets in their lab, and how a try is read (pure).
 
-A goal is one of three kinds: ``check`` (the server looks at the lab: can one
+A goal is one of four kinds: ``check`` (the server looks at the lab: can one
 node reach another, or does a command on a node succeed or print something),
-``answer`` (what the student types matches an accepted answer) or ``written``
+``answer`` (what the student types matches an accepted answer), ``choice`` (what
+they pick from ``choices`` is exactly what is in ``answers``) or ``written``
 (a person reads it). Its check, accepted answers, hint, explanation and
 solution are the instructor's; ``services.exercises`` decides what a student
 sees of them, and when.
@@ -20,6 +21,11 @@ A goal stays met once it is met. One with ``hold`` is checked again at Submit
 (``held``): "no" means it was met earlier but isn't true any more, so it no
 longer counts (``lost``); "error", that it could not be looked at again, so it
 still does.
+
+An exercise with ``results_at_submit`` tells a student nothing before Submit: a
+question can be answered again until then, right or wrong, and every lab goal is
+looked at once, at Submit, as the lab is then (``fresh`` in
+``services.exercises.record_checks``), so ``hold`` changes nothing there.
 
 ``key`` covers what decides the goal (its kind, check and accepted answers), so
 rewording a goal keeps what was met, and changing how it is checked asks for a
@@ -70,13 +76,40 @@ def accepts(answers: list[str], given: str) -> bool:
     return normalize(given) in wanted
 
 
+# Kinds whose answer the server compares by itself.
+COMPARED = ("answer", "choice")
+
+
+def picks_many(goal: Json) -> bool:
+    """Whether several choices are right (or were, for a submitted try's goal)."""
+    return bool(goal.get("pick_many")) or len(goal.get("answers") or []) > 1
+
+
+def picked(goal: Json, text: str) -> list[str] | None:
+    """The goal's choices named in ``text``, one per line, in the goal's order;
+    None if it names anything else, or several where one is right."""
+    named = {normalize(line) for line in text.splitlines()} - {""}
+    found = [c for c in goal.get("choices") or [] if normalize(c) in named]
+    if len(found) != len(named) or (len(found) > 1 and not picks_many(goal)):
+        return None
+    return found
+
+
+def right(goal: Json, text: str) -> bool:
+    """Whether this answers a goal the server compares by itself."""
+    answers = goal.get("answers") or []
+    if goal.get("kind") != "choice":
+        return accepts(answers, text)
+    return {normalize(x) for x in text.splitlines()} - {""} == {normalize(a) for a in answers}
+
+
 def goal_key(goal: Json) -> str:
     """Fingerprint of what decides the goal (not its wording, hint or explanation)."""
     kind = goal.get("kind")
     what: Any = None
     if kind == "check":
         what = goal.get("check")
-    elif kind == "answer":
+    elif kind in COMPARED:
         what = sorted({normalize(a) for a in goal.get("answers") or []})
     blob = json.dumps([kind, what], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
@@ -265,27 +298,31 @@ def met(goal: Json, progress: Json | None) -> bool:
     return bool(current(goal, progress).get("met_at")) and not lost(goal, progress)
 
 
-def at_submit(goals: list[Json], progress: Json) -> list[Json]:
+def at_submit(goals: list[Json], progress: Json, *, hidden: bool = False) -> list[Json]:
     """The goals Submit looks at in the lab first: those not met, and the met ones
-    that have to hold."""
+    that have to hold; all of them when results are ``hidden`` until then."""
     out = []
     for g in goals:
         if g.get("kind") != "check":
             continue
         p = progress.get(g["id"])
-        if not met(g, p) or (g.get("hold") and current(g, p).get("met_by") != "instructor"):
+        again = (hidden or g.get("hold")) and current(g, p).get("met_by") != "instructor"
+        if again or not met(g, p):
             out.append(g)
     return out
 
 
-def settled(goal: Json, progress: Json | None) -> bool:
-    """Whether Submit's look leaves nothing to tell the student about the goal."""
+def settled(goal: Json, progress: Json | None, *, hidden: bool = False) -> bool:
+    """Whether Submit's look leaves nothing to tell the student about the goal.
+    With ``hidden`` results, only that it couldn't be looked at."""
+    if hidden:
+        return current(goal, progress).get("outcome") != "error"
     return met(goal, progress) and current(goal, progress).get("held") != "error"
 
 
 def snapshot(goals: list[Json]) -> list[Json]:
     """What a submitted try keeps of its goals, so a later edit doesn't change
-    what it was about. Nothing secret: titles and kinds."""
+    what it was about. Nothing secret: titles, kinds and what there was to pick."""
     return [
         {
             "id": g["id"],
@@ -293,6 +330,11 @@ def snapshot(goals: list[Json]) -> list[Json]:
             "kind": g["kind"],
             "key": goal_key(g),
             "hold": bool(g.get("hold")),
+            **(
+                {"choices": g["choices"], "pick_many": picks_many(g)}
+                if g["kind"] == "choice"
+                else {}
+            ),
         }
         for g in goals
     ]

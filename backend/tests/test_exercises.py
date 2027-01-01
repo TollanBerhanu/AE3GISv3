@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from api.schemas import ExerciseIn
 from db.models import Exercise, ExerciseTry
 from domain import exercises as domain
 from domain import pulse
@@ -299,6 +300,148 @@ def test_a_time_limit_marks_and_never_locks(school, classroom_app):
     assert school.progress()["ana"]["first"]["over_by_s"] >= 118
 
 
+# ── multiple choice ─────────────────────────────────────────────────────
+
+CHOICE = {
+    "id": "c1",
+    "title": "Which one is encrypted?",
+    "kind": "choice",
+    "choices": ["Telnet", "SSH", "FTP"],
+    "answers": ["ssh"],
+    "explanation": "SECRET why",
+}
+CHOICES = {
+    **CHOICE,
+    "id": "c2",
+    "title": "Which are not?",
+    "choices": ["Telnet", "SSH", "FTP"],
+    "answers": ["FTP", "Telnet"],
+}
+
+
+def test_a_choice_is_right_only_as_a_whole(classroom, fake_engine):
+    school = School(classroom, fake_engine, {"title": "Pick", "goals": [CHOICE, CHOICES]})
+    ana = school.opened_by("ana", deploy=False)
+    view = ana.do("/start")
+    one, many = view["goals"]
+    assert one["choices"] == ["Telnet", "SSH", "FTP"]
+    assert (one["pick_many"], many["pick_many"]) == (False, True)
+
+    answer = lambda goal, text, status=200: ana.post(  # noqa: E731
+        f"/goals/{goal}/answer", {"answer": text}, status=status
+    )
+    answer("c1", "Telnet")
+    assert ana.goals()["c1"]["outcome"] == "unmet"
+    assert answer("c1", "Telnet\nSSH", 422)["code"] == "not_a_choice"  # one is right: pick one
+    assert answer("c1", "Rlogin", 422)["code"] == "not_a_choice"
+    answer("c1", "SSH")
+    assert ana.goals()["c1"]["met"] and ana.goals()["c1"]["explanation"] == "SECRET why"
+
+    for wrong in ("Telnet", "Telnet\nSSH\nFTP"):
+        answer("c2", wrong)
+        assert ana.goals()["c2"]["outcome"] == "unmet"
+    answer("c2", "ftp\ntelnet")  # in any order
+    assert ana.goals()["c2"]["met"] and ana.goals()["c2"]["answer"] == "Telnet\nFTP"
+    row = school.progress()["ana"]["first"]["goals"][1]
+    assert (row["met_by"], row["tries"]) == ("answer", 3)
+
+    # A submitted try still says what there was to pick, whatever the author does since.
+    ana.submit()
+    school.edit(lambda e: e["goals"][1].update(choices=["A", "B"], answers=["A"]))
+    kept = ana.goals()["c2"]
+    assert kept["met"] and kept["pick_many"] and kept["choices"] == ["Telnet", "SSH", "FTP"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"choices": ["Only one"], "answers": ["Only one"]},
+        {"choices": ["Same", " same "], "answers": ["Same"]},
+        {"answers": []},
+        {"answers": ["Rlogin"]},
+    ],
+)
+def test_a_choice_needs_choices_and_a_right_one(school, bad):
+    body = {"title": "Pick", "goals": [{**CHOICE, **bad}]}
+    url = f"/api/v1/topologies/{school.lesson}/exercises"
+    assert school.client.post(url, json=body, headers=school.tess).status_code == 422
+
+
+# ── results only at Submit ──────────────────────────────────────────────
+
+
+@pytest.fixture
+def sealed(classroom, fake_engine) -> School:
+    """An exercise that says nothing before Submit, with one goal of each kind."""
+    goals = [*copy.deepcopy(EXERCISE["goals"]), CHOICE]
+    goals[0]["hold"] = True
+    fake_engine.exec_results[CHECK] = MET
+    return School(
+        classroom,
+        fake_engine,
+        {**EXERCISE, "goals": goals, "results_at_submit": True, "tutor_allowed": True},
+    )
+
+
+def test_nothing_says_what_is_met_before_submit(sealed, classroom_app):
+    ana = sealed.opened_by("ana")
+    assert ana.do("/start")["results_at_submit"]
+    seen = []
+    for text in ("22", "telnet SECRET", "again"):  # wrong, right, wrong: all look the same
+        seen.append(ana.post("/goals/g3/answer", {"answer": text})["goals"][2])
+    for text in ("Telnet", "SSH"):
+        seen.append(ana.post("/goals/c1/answer", {"answer": text})["goals"][4])
+    for g in seen:
+        quiet = (g["met"], g["met_at"], g["outcome"], g["problem"], g["explanation"], g["lost"])
+        assert quiet == (False, None, None, None, None, False)
+    assert ana.post("/check", status=409)["code"] == "results_at_submit"
+    # Nor does the tutor, who reads less than the student.
+    me = identity_of(classroom_app, sealed.room.ids["ana"])
+    says = call_tool(ana.client, classroom_app, "get_exercises", me, topology_id=ana.id).text
+    assert "[x]" not in says and "[ ]" not in says and "once it is submitted" in says
+    # The instructor sees what they said last: the first answer was changed to a wrong one.
+    rows = {g["id"]: g for g in sealed.progress()["ana"]["first"]["goals"]}
+    assert not rows["g3"]["met"] and rows["g3"]["answer"] == "again"
+    assert rows["c1"]["met"] and rows["c1"]["tries"] == 1
+    # An answer can be taken back.
+    assert ana.post("/goals/c1/answer", {"answer": ""})["goals"][4]["answer"] is None
+
+    done = ana.submit()
+    met = {g["id"]: g["met"] for g in done["goals"]}
+    assert met == {"g1": True, "g2": True, "g3": False, "g4": False, "c1": False}
+    assert done["goals"][2]["outcome"] == "unmet" and done["goals"][4]["explanation"]
+
+
+def test_sealed_goals_are_what_the_lab_is_like_at_submit(sealed, fake_engine):
+    ana = sealed.opened_by("ana")
+    ana.do("/start")
+    # A goal that couldn't be looked at is the only thing it is held back for.
+    fake_engine.exec_results[CHECK] = (127, "not found")
+    held = ana.do("/submit")
+    assert held["current_try"]["submitted_at"] is None
+    assert [g["outcome"] for g in held["goals"]] == [None, "error", None, None, None]
+    assert not any(g["met"] for g in held["goals"])
+    # g1 was fine at the first press and isn't any more: only the last look counts.
+    fake_engine.exec_results[CHECK] = MET
+    fake_engine.unreachable.add("hB")
+    done = ana.do("/submit")
+    assert done["current_try"]["submitted_at"]
+    assert [g["met"] for g in done["goals"][:2]] == [False, True]
+    assert not done["goals"][0]["lost"]
+
+
+def test_sealed_goals_without_a_lab_are_not_checked_and_it_says_so(sealed):
+    ana = sealed.opened_by("ana")
+    ana.do("/start")
+    ana.lab("destroy")
+    held = ana.do("/submit")
+    assert held["current_try"]["submitted_at"] is None
+    assert "isn't deployed" in held["goals"][0]["problem"]
+    done = ana.submit()
+    assert done["current_try"]["submitted_at"] and not any(g["met"] for g in done["goals"])
+    assert sealed.progress()["ana"]["first"]["goals"][0]["problem"] == "no_lab"
+
+
 # ── checks that can't run ───────────────────────────────────────────────
 
 
@@ -311,6 +454,29 @@ def quick(tmp_path, fake_engine):
     )
     with TestClient(app) as c:
         yield School(Classroom(c, app), fake_engine, plain())
+
+
+def test_a_check_waits_until_a_new_lab_has_settled(quick, fake_engine):
+    """Right after a deploy "can't reach" would be met by a server still starting."""
+    quick.edit(
+        lambda e: e["goals"][0].update(
+            check={"type": "reach", "node": "hB", "to": "hA", "blocked": True}
+        )
+    )
+    settings = quick.room.app.state.settings
+    ana = quick.opened_by("ana")
+    ana.do("/start")
+    settings.exercise_settle_seconds = 1.5
+    fake_engine.unreachable.add("hB")  # not up yet
+    ana.lab("destroy")
+    ana.deploy()
+    ana.post("/check")
+    fake_engine.unreachable.clear()  # it is, before the lab has settled
+    quick.room.wait()
+    assert not ana.goals()["g"]["met"]
+    settings.exercise_settle_seconds = 0
+    fake_engine.unreachable.add("hB")
+    assert ana.do("/check")["goals"][0]["met"]
 
 
 @pytest.mark.parametrize(
@@ -1008,6 +1174,27 @@ def test_only_goals_that_changed_are_checked_again(school):
     assert [g["title"] for g in ana.view()["goals"]][0] == "Reworded"
     row = school.progress()["ana"]["first"]
     assert (row["met"], row["total"]) == (1, 5)
+
+
+def test_the_author_gets_back_everything_they_wrote(school):
+    """A setting the form isn't told about would be switched off by its next save."""
+    default = ExerciseIn(title="E", goals=EXERCISE["goals"])
+    wrote = {
+        **EXERCISE,
+        "title": "All of it",
+        "instructions": "Look around",
+        "goals": [*EXERCISE["goals"], CHOICE],
+        "time_limit_min": 7,
+        "tutor_allowed": True,
+        "results_at_submit": True,
+    }
+    sent = ExerciseIn(**wrote)
+    for name in ExerciseIn.model_fields:
+        assert getattr(sent, name) != getattr(default, name), f"give {name} a value here"
+    ex = school.create(wrote)
+    got = school.client.get(f"/api/v1/exercises/{ex['id']}", headers=school.tess).json()
+    for body in (ex, got):
+        assert ExerciseIn(**{k: body[k] for k in ExerciseIn.model_fields}) == sent
 
 
 def test_two_editors_do_not_overwrite_each_other(school):

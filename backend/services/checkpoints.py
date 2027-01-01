@@ -307,7 +307,7 @@ class Checkpoints:
             try:
                 async with runner.step(job_id, "undeploy"):
                     await runner.engine.destroy(state)
-                    await deployment.check_gone(runner, state)
+                    await deployment.check_gone(runner, job_id, state, step="undeploy")
             except Exception:
                 self._set_status(topology_id, "error")
                 raise

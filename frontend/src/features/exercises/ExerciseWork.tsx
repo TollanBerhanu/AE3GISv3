@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ClipboardList, Ellipsis, ListChecks, Pencil, Play, RotateCcw, Trash2, TriangleAlert, Wrench } from 'lucide-react';
 import type { ExerciseView } from '@/api/client';
+import { cn } from '@/lib/cn';
 import { useAppShallow } from '@/store/selectors';
 import { Markdown } from '@/features/tutorials/Markdown';
 import { Badge, Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton } from '@/ui';
@@ -8,7 +9,7 @@ import { checkWork, deleteExercise, editExercise, startExercise, submitExercise 
 import { TryTimer } from './Clock';
 import { GoalCard } from './GoalCard';
 import { ProgressSheet } from './ProgressSheet';
-import { atSubmit, metCount, phaseOf } from './model';
+import { atSubmit, countOf, isSealed, phaseOf } from './model';
 import { useExerciseRole } from './useExercises';
 
 /** One exercise, as whoever works on it sees it: instructions, goals in any order,
@@ -26,10 +27,10 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   const [deleting, setDeleting] = useState(false);
   const [classOpen, setClassOpen] = useState(false);
   const phase = phaseOf(view);
-  const met = metCount(view.goals);
-  const total = view.goals.length;
+  const sealed = isSealed(view);
+  const count = countOf(view);
   const busy = view.busy?.what ?? null;
-  const labGoalsLeft = view.goals.some((g) => g.kind === 'check' && !g.met);
+  const labGoalsLeft = !sealed && view.goals.some((g) => g.kind === 'check' && !g.met);
   const needsLab = view.needs_lab && !deployed;
 
   const start = (
@@ -60,11 +61,13 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         {phase === 'new' ? null : (
           <div className="flex items-center gap-2.5">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="h-1 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={met} aria-label="Goals met">
-                <div className="h-full rounded-full bg-success transition-[width] duration-300" style={{ width: `${(met / total) * 100}%` }} />
-              </div>
+              {count ? (
+                <div className="h-1 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuemin={0} aria-valuemax={count.of} aria-valuenow={count.done} aria-label={sealed ? 'Questions answered' : 'Goals met'}>
+                  <div className={cn('h-full rounded-full transition-[width] duration-300', sealed ? 'bg-accent' : 'bg-success')} style={{ width: `${(count.done / count.of) * 100}%` }} />
+                </div>
+              ) : null}
               <span className="text-2xs tabular-nums text-fg-muted">
-                {met} of {total} goals met{phase === 'submitted' ? ' · submitted' : ''}{view.current_try && view.current_try.number > 1 ? ` · practice, try ${view.current_try.number}` : ''}
+                {count?.says ?? 'In progress'}{phase === 'submitted' ? ' · submitted' : ''}{view.current_try && view.current_try.number > 1 ? ` · practice, try ${view.current_try.number}` : ''}
               </span>
             </div>
             <TryTimer view={view} />
@@ -85,9 +88,14 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
             <Button size="xs" variant="secondary" loading={busy === 'setup'} disabled={!!busy} onClick={() => void startExercise(view.id)}><Wrench /> Prepare lab</Button>
           </div>
         ) : null}
+        {phase !== 'submitted' && (view.goals.length > 1 || sealed) ? (
+          <p className="text-2xs text-fg-muted">
+            {view.goals.length > 1 ? 'Work on these in any order. ' : ''}{sealed ? 'You see your results after you submit.' : ''}
+          </p>
+        ) : null}
         <ol className="space-y-2">
           {view.goals.map((g, i) => (
-            <GoalCard key={g.id} exerciseId={view.id} goal={g} number={i + 1} phase={phase} locked={!works} checking={busy === 'check' || busy === 'submit'} accounts={accounts} />
+            <GoalCard key={g.id} exerciseId={view.id} goal={g} number={i + 1} phase={phase} sealed={sealed} locked={!works} checking={busy === 'check' || busy === 'submit'} accounts={accounts} />
           ))}
         </ol>
       </div>
@@ -169,12 +177,14 @@ function SubmitDialog({ view, deployed, accounts, lab, onClose }: {
 }) {
   const [pressed, setPressed] = useState(false);
   const [sending, setSending] = useState(false);
-  const { unmet, lost, unseen, held } = atSubmit(view.goals);
+  const sealed = isSealed(view);
+  const { unmet, lost, unseen, held } = atSubmit(view.goals, sealed);
   const checking = sending || !!view.busy;
   // No lab: known before pressing, so it is said before.
   const blind = !deployed && held.length > 0;
   const questions = unmet.filter((g) => g.kind !== 'check').length;
-  const unchecked = deployed ? 0 : unmet.length - questions;
+  const unchecked = deployed || sealed ? 0 : unmet.length - questions;
+  const unanswered = questions ? `${questions} question${questions === 1 ? ' isn’t' : 's aren’t'} answered.` : '';
   const anyway = pressed || blind;
   const submit = async () => {
     setSending(true);
@@ -187,13 +197,13 @@ function SubmitDialog({ view, deployed, accounts, lab, onClose }: {
     ? [
         view.problem ? `${view.problem}.` : '',
         ...lost.map((g) => `“${g.title}” was met, but isn’t true any more.`),
-        ...unseen.map((g) => `“${g.title}” couldn’t be checked again: ${g.problem}.`),
-        unmet.length ? `${unmet.length} goal${unmet.length === 1 ? ' isn’t' : 's aren’t'} met.` : '',
+        ...unseen.map((g) => `“${g.title}” couldn’t be checked${sealed ? '' : ' again'}: ${g.problem}.`),
+        sealed ? unanswered : unmet.length ? `${unmet.length} goal${unmet.length === 1 ? ' isn’t' : 's aren’t'} met.` : '',
       ]
     : [
-        blind ? `Your lab isn’t deployed, so ${held.length === 1 ? 'a goal' : `${held.length} goals`} can’t be checked again.${accounts ? ' Your instructor will see that.' : ''}` : '',
+        blind ? `Your lab isn’t deployed, so ${held.length === 1 ? 'a goal' : `${held.length} goals`} can’t be checked${sealed ? '' : ' again'}.${accounts ? ' Your instructor will see that.' : ''}` : '',
         unchecked ? `${unchecked} goal${unchecked === 1 ? ' isn’t' : 's aren’t'} met.` : '',
-        questions ? `${questions} question${questions === 1 ? ' isn’t' : 's aren’t'} answered.` : '',
+        unanswered,
       ];
   return (
     <Dialog
@@ -211,7 +221,7 @@ function SubmitDialog({ view, deployed, accounts, lab, onClose }: {
       <div className="space-y-1.5 text-xs text-fg-muted" aria-live="polite">
         {checking ? null : lines.filter(Boolean).map((line) => <p key={line} className="text-fg">{line}</p>)}
         <p>
-          This stops the clock and shows the explanations.
+          {sealed ? 'This checks your work, stops the clock and shows your results.' : 'This stops the clock and shows the explanations.'}
           {lab === 'copied' ? ' Your instructor gets a copy of your lab.' : lab !== 'missing' ? '' : blind ? ' Your instructor gets no copy of your lab.' : ' Your lab isn’t deployed, so your instructor gets no copy of it.'}
         </p>
       </div>

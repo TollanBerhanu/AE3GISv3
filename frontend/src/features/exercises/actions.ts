@@ -5,12 +5,17 @@ import * as api from '@/api/client';
 import { startPolling } from '@/features/deployment/statusPolling';
 import { useAppStore } from '@/store';
 import { toast } from '@/ui';
-import { cleaned, draftDirty, fromFile, inputOf, newExercise, toFile } from './model';
+import { cleaned, draftDirty, fromFile, inputOf, newExercise, runningExercise, toFile } from './model';
 
 const BUSY_MS = 700;
 
+/** Opens on the exercise in progress, if there is one. */
 export function openExercisesPanel(): void {
-  useAppStore.getState().setExercisesOpen(true);
+  const st = useAppStore.getState();
+  if (st.exercisesOpen) return;
+  const running = runningExercise(st.exercises);
+  if (running) st.setActiveExercise(running.id);
+  st.setExercisesOpen(true);
 }
 
 /** Load the open topology's exercises (again). Quiet: a failure keeps what is shown. */

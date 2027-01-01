@@ -20,7 +20,16 @@ if git rev-parse HEAD >/dev/null 2>&1; then
   fi
 fi
 
-if [ -z "${AE3GIS_ADMIN_PASSWORD:-}${AE3GIS_ADMIN_TOKEN:-}${AE3GIS_INSTRUCTOR_PASSWORD:-}${AE3GIS_INSTRUCTOR_TOKEN:-}" ]; then
+# Given in the shell, else in .env (which docker compose reads by itself).
+given() {
+  if [ -n "${!1+x}" ]; then
+    [ -n "${!1}" ]
+  else
+    grep -Eqs "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*[\"']?[^\"'[:space:]#]" .env
+  fi
+}
+if ! given AE3GIS_ADMIN_PASSWORD && ! given AE3GIS_ADMIN_TOKEN &&
+  ! given AE3GIS_INSTRUCTOR_PASSWORD && ! given AE3GIS_INSTRUCTOR_TOKEN; then
   echo "Note: accounts are off, so anyone who can reach :3000 or :8000 has full access."
   echo "      For a class, set AE3GIS_ADMIN_PASSWORD (see README, \"Accounts\")."
 fi

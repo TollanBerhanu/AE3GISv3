@@ -209,10 +209,16 @@ class ExerciseRuns:
 
     # ── checks ──
     async def evaluate(self, topology_id: str, goals: list[Json]) -> dict[str, Result]:
-        """Run the goals' checks in the lab, side by side. One entry per goal,
-        whatever happens."""
+        """Run the goals' checks in the lab, side by side, once it has been up long
+        enough for its services. One entry per goal, whatever happens."""
         try:
             before = await self._lab(topology_id)
+            if goals and before is not None and before.deployed_at is not None:
+                up = (utcnow() - before.deployed_at).total_seconds()
+                wait = self.runner.settings.exercise_settle_seconds - up
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                    before = await self._lab(topology_id)
         except Exception as exc:
             log.warning("Exercise check: cannot see the lab of %s: %s", topology_id, exc)
             return {g["id"]: Result("error", "failed", str(exc)) for g in goals}
@@ -600,6 +606,8 @@ class ExerciseRuns:
         who = exercises.tryer(topo)
         key = (ex.id, who)
         t = exercises.running_try(db, ex, who)
+        if ex.results_at_submit:
+            raise Conflict("This exercise is checked when you submit it", code="results_at_submit")
         if key in self._busy:
             return
         goals = [
@@ -648,12 +656,15 @@ class ExerciseRuns:
             return
         pressed = utcnow()
         progress = t.progress or {}
-        goals = domain.at_submit(ex.goals or [], progress)
+        hidden = bool(ex.results_at_submit)
+        goals = domain.at_submit(ex.goals or [], progress, hidden=hidden)
         if topo.status != "deployed":
-            # Nothing to look at: what isn't met stays so, what has to hold is unknown.
-            goals = [g for g in goals if domain.met(g, progress.get(g["id"]))]
+            # Nothing to look at: what isn't met stays so, what has to hold is unknown,
+            # and so is everything nobody has looked at yet.
+            if not hidden:
+                goals = [g for g in goals if domain.met(g, progress.get(g["id"]))]
             unseen = {g["id"]: {"status": "error", "reason": "no_lab"} for g in goals}
-            exercises.record_checks(db, t.id, goals, unseen, at=pressed)
+            exercises.record_checks(db, t.id, goals, unseen, at=pressed, fresh=hidden)
             if anyway or not goals:
                 self._end(db, topo.id, ex, t, pressed)
             return
@@ -693,9 +704,14 @@ class ExerciseRuns:
                 if ex is None or t is None:
                     return
                 # The press that asks "submit anyway?" already counted as a try.
-                exercises.record_checks(db, try_id, goals, results, at=pressed, count=not anyway)
+                hidden = bool(ex.results_at_submit)
+                exercises.record_checks(
+                    db, try_id, goals, results, at=pressed, count=not anyway, fresh=hidden
+                )
                 db.refresh(t)
-                if anyway or all(domain.settled(g, t.progress.get(g["id"])) for g in goals):
+                if anyway or all(
+                    domain.settled(g, t.progress.get(g["id"]), hidden=hidden) for g in goals
+                ):
                     self._end(db, topology_id, ex, t, pressed)
         except Exception:
             log.exception("Submitting an exercise failed unexpectedly")
@@ -815,7 +831,7 @@ class ExerciseRuns:
         output = "\n\n".join(outputs)[-SHOW_CAP:]
         if goal["kind"] == "written":
             return {"status": "ok", "message": "You read this one", "output": output}
-        if goal["kind"] == "answer":
+        if goal["kind"] in domain.COMPARED:
             return {"status": "ok", "message": "Compared with your answers", "output": output}
         after = (await self.evaluate(topology_id, [goal]))[goal["id"]]
         output = "\n\n".join(x for x in (output, after.output) if x)[-SHOW_CAP:]

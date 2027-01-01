@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExerciseInput, ExerciseView, GoalView, StudentProgress } from '@/api/client';
-import { atSubmit, checkProblem, cleaned, clock, draftDirty, fromFile, goalProblem, newExercise, newGoal, optionsSet, pausesTutor, problemsOf, span, toFile, tryClock, unread, wayOf, withWay } from '../model';
+import { atSubmit, checkProblem, cleaned, clock, countOf, draftDirty, fromFile, goalProblem, newExercise, newGoal, optionsSet, pausesTutor, problemsOf, span, toFile, tryClock, unread, wayOf, withWay } from '../model';
 
 const NODES = new Map([['ws', {}], ['plc', {}]]);
 const T0 = Date.parse('2026-12-26T10:00:00Z');
@@ -47,6 +47,11 @@ describe('writing one', () => {
     expect(checkProblem({ type: 'reach', node: 'ws', to: 'plc', port: 502, blocked: true }, NODES)).toBeNull();
     expect(goalProblem({ ...named, kind: 'answer', answers: [' '] }, NODES)).toBe('Give at least one accepted answer');
     expect(goalProblem({ ...named, kind: 'written' }, NODES)).toBeNull();
+    const choice = { ...named, kind: 'choice' as const, choices: ['a', ' '], answers: [] as string[] };
+    expect(goalProblem(choice, NODES)).toBe('Give at least two choices');
+    expect(goalProblem({ ...choice, choices: ['a b', 'A  b'] }, NODES)).toBe('Two choices are the same');
+    expect(goalProblem({ ...choice, choices: ['a', 'b'], answers: ['gone'] }, NODES)).toBe('Tick the right choice');
+    expect(goalProblem({ ...choice, choices: ['a', 'b'], answers: ['b'] }, NODES)).toBeNull();
     expect(goalProblem({ ...named, kind: 'written', solution: [{ node: '', command: 'id' }] }, NODES)).toBe('Solution: pick a device');
   });
 
@@ -85,6 +90,7 @@ describe('writing one', () => {
     const ex = newExercise();
     expect(optionsSet(ex)).toBe('');
     expect(optionsSet({ ...ex, time_limit_min: 30, tutor_allowed: true })).toBe('30 min · tutor on');
+    expect(optionsSet({ ...ex, results_at_submit: true })).toBe('results after Submit');
   });
 
   it('comes back from its own file, and refuses others in words', () => {
@@ -100,6 +106,23 @@ it('counts the answers waiting in both tries', () => {
   expect(unread({ first: t(true), latest: t(true) } as unknown as StudentProgress)).toBe(2);
   expect(unread({ first: t(true), latest: null } as unknown as StudentProgress)).toBe(1);
   expect(unread({ first: null, latest: null } as unknown as StudentProgress)).toBe(0);
+});
+
+it('counts goals met, or questions answered while nobody is told what is met', () => {
+  const g = (over: Partial<GoalView>) => ({ kind: 'check', met: false, answer: null, ...over }) as GoalView;
+  const goals = [g({ met: true }), g({ kind: 'choice', answer: 'x' }), g({ kind: 'written' })];
+  expect(countOf(view({ goals }))).toEqual({ done: 1, of: 3, says: '1 of 3 goals met' });
+  const current_try = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0 };
+  expect(countOf(view({ goals, current_try, results_at_submit: true }))).toEqual({ done: 1, of: 2, says: '1 of 2 questions answered' });
+  expect(countOf(view({ goals: [g({})], current_try, results_at_submit: true }))).toBeNull();
+  expect(countOf(view({ goals, current_try: { ...current_try, submitted_at: '2026-12-26T10:05:00Z' }, results_at_submit: true }))?.says).toBe('1 of 3 goals met');
+});
+
+it('knows what Submit has to tell when results come after it', () => {
+  const g = (over: Partial<GoalView>) => ({ kind: 'check', met: false, hold: false, lost: false, ...over }) as GoalView;
+  const said = atSubmit([g({ id: 'lab' }), g({ id: 'unseen', outcome: 'error' }), g({ id: 'done', kind: 'choice', answer: 'x' }), g({ id: 'open', kind: 'answer' })], true);
+  const ids = (goals: GoalView[]) => goals.map((x) => x.id);
+  expect([ids(said.lost), ids(said.unseen), ids(said.unmet), ids(said.held)]).toEqual([[], ['unseen'], ['open'], ['lab', 'unseen']]);
 });
 
 it('knows what Submit has to tell', () => {

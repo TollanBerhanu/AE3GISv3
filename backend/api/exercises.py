@@ -112,7 +112,8 @@ async def check_exercise(
 ):
     """Check every lab goal that isn't met yet (``busy`` until done; another click
     joins it). A goal once met stays met. One that could not be checked says so
-    (``outcome`` ``error``) and doesn't count as a try."""
+    (``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``
+    when the exercise shows its results only then."""
     runner.exercises.check(db, topo, ex)
     return _view(db, runner, topo, ex)
 
@@ -126,8 +127,11 @@ def answer_goal(
     topo: Topology = Depends(owned_topology),
     ex: Exercise = Depends(working_on),
 ):
-    """Answer a question: a short answer is compared at once, a written one is kept
-    for the instructor (and can be changed until they mark it met)."""
+    """Answer a question: a short answer or the choices picked (one per line; 422
+    ``not_a_choice`` for any other) are compared at once, a written one is kept for
+    the instructor (and can be changed until they mark it met). With
+    ``results_at_submit`` every answer can be changed, and nothing says whether it is
+    right, until then. An empty one takes the answer back."""
     t = exercises.running_try(db, ex, exercises.tryer(topo))
     exercises.answer(db, ex, t, goal_id, body.answer)
     return _view(db, runner, topo, ex)
@@ -160,7 +164,9 @@ async def submit_exercise(
     The lab is looked at once more first (``busy`` until done): goals not met yet,
     and met ones with ``hold``. If one isn't met, no longer holds (``lost``) or
     couldn't be looked at again, nothing is submitted and the clock goes on, until
-    it is sent with ``anyway``. A try with nothing to look at ends at once."""
+    it is sent with ``anyway``. A try with nothing to look at ends at once. With
+    ``results_at_submit`` every lab goal is looked at, and only one that couldn't be
+    keeps the try going."""
     runner.exercises.submit(db, topo, ex, anyway=bool(body and body.anyway))
     return _view(db, runner, topo, ex)
 

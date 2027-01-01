@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
-import { ArrowRight, ChevronDown, ChevronUp, Ellipsis, FlaskConical, Lightbulb, ListChecks, ShieldCheck, Text, Trash2 } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp, Ellipsis, FlaskConical, Lightbulb, ListChecks, Plus, ShieldCheck, Text, Trash2, X } from 'lucide-react';
 import type { CheckResult, ExerciseGoal, ExerciseTest, GoalCheck } from '@/api/client';
 import { errorMessage, tryGoal } from '@/api/client';
 import { cn } from '@/lib/cn';
 import {
-  Badge, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Input, Select, Spinner, type SelectOption,
+  Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Input, Select, Spinner, type SelectOption,
 } from '@/ui';
 import { CommandRows, DeviceSelect } from './CommandRows';
 import { GrowingText } from './GrowingText';
@@ -14,6 +14,7 @@ const WAYS: SelectOption<Way>[] = [
   { value: 'reach', label: 'Can reach', group: 'Checked in the lab' },
   { value: 'blocked', label: 'Can’t reach', group: 'Checked in the lab' },
   { value: 'command', label: 'Command', group: 'Checked in the lab' },
+  { value: 'choice', label: 'Multiple choice', group: 'A question' },
   { value: 'answer', label: 'Short answer', group: 'A question' },
   { value: 'written', label: 'Written answer', group: 'A question' },
 ];
@@ -21,6 +22,7 @@ const EXAMPLE: Record<Way, string> = {
   reach: 'e.g. The HMI still reaches the PLC',
   blocked: 'e.g. The laptop can’t reach the PLC',
   command: 'e.g. The firewall logs what it drops',
+  choice: 'e.g. Which of these is encrypted?',
   answer: 'e.g. Which port does the PLC answer on?',
   written: 'e.g. Why is that port a risk?',
 };
@@ -110,7 +112,7 @@ export function GoalEditor({ goal, number, first, last, nodes, nodeIds, topology
 
       <div className="space-y-1.5 pl-5">
         <div className="flex items-center gap-1">
-          <Select size="sm" className="h-6 w-auto text-xs" value={way} onValueChange={(w) => onChange(withWay(goal, w))} options={WAYS} aria-label={`${name}: how it is met`} />
+          <Select size="sm" className="h-6 w-auto shrink-0 text-xs" value={way} onValueChange={(w) => onChange(withWay(goal, w))} options={WAYS} aria-label={`${name}: how it is met`} />
           {check?.type === 'command' ? <DeviceSelect className="min-w-0" value={check.node} onChange={(node) => set({ check: { ...check, node } })} nodes={nodes} label={`${name}: device`} /> : null}
           {check ? (
             <span className="ml-auto flex shrink-0">
@@ -134,6 +136,7 @@ export function GoalEditor({ goal, number, first, last, nodes, nodeIds, topology
         {goal.kind === 'answer' ? (
           <GrowingText value={(goal.answers ?? []).join('\n')} onValueChange={(text) => set({ answers: text.split('\n') })} placeholder="Accepted answers, one per line" title="Capitals and extra spaces don’t matter" aria-label={`${name}: accepted answers`} />
         ) : null}
+        {goal.kind === 'choice' ? <Choices goal={goal} name={name} onChange={set} /> : null}
         {shown?.result ? (
           <Result
             text={[shown.result.status === 'met' ? 'Met right now' : shown.result.status === 'unmet' ? 'Not met right now' : 'Couldn’t check', shown.result.detail].filter(Boolean).join(': ')}
@@ -164,6 +167,56 @@ export function GoalEditor({ goal, number, first, last, nodes, nodeIds, topology
   );
 }
 
+/** What there is to pick, the right ones ticked. A right one that is reworded stays right. */
+function Choices({ goal, name, onChange }: { goal: ExerciseGoal; name: string; onChange: (patch: Partial<ExerciseGoal>) => void }) {
+  const choices = goal.choices ?? [];
+  const right = goal.answers ?? [];
+  const rows = useRef<HTMLUListElement>(null);
+  const isRight = (c: string) => !!c.trim() && right.includes(c);
+  const reword = (i: number, text: string) => onChange({
+    choices: choices.map((c, j) => (j === i ? text : c)),
+    answers: isRight(choices[i]) ? right.map((a) => (a === choices[i] ? text : a)) : right,
+  });
+  const add = () => {
+    if (choices.length >= 12) return;
+    onChange({ choices: [...choices, ''] });
+    setTimeout(() => rows.current?.querySelector<HTMLInputElement>('li:last-child input:not([type=checkbox])')?.focus(), 0);
+  };
+  return (
+    <div className="space-y-1">
+      <ul ref={rows} className="space-y-1">
+        {choices.map((c, i) => (
+          <li key={i} className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              className="size-3.5 shrink-0 accent-[var(--success)]"
+              checked={isRight(c)}
+              disabled={!c.trim()}
+              onChange={(e) => onChange({ answers: e.target.checked ? [...choices.filter(isRight), c] : choices.filter((x) => x !== c && isRight(x)) })}
+              title="Right"
+              aria-label={`${name}: choice ${i + 1} is right`}
+            />
+            <Input
+              className="h-6 text-xs"
+              value={c}
+              maxLength={300}
+              onChange={(e) => reword(i, e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}
+              placeholder={`Choice ${i + 1}`}
+              aria-label={`${name}: choice ${i + 1}`}
+            />
+            <IconButton label={`Delete choice ${i + 1}`} tooltip="Delete" size="icon-xs" disabled={choices.length <= 2} onClick={() => onChange({ choices: choices.filter((_, j) => j !== i), answers: right.filter((a) => a !== c) })}><X /></IconButton>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center gap-2">
+        <Button size="xs" variant="outline" disabled={choices.length >= 12} onClick={add}><Plus /> Choice</Button>
+        <span className="text-2xs text-fg-muted">{choices.filter(isRight).length > 1 ? 'Students pick all that apply' : 'Tick what is right'}</span>
+      </div>
+    </div>
+  );
+}
+
 function CheckFields({ check, onChange, name, nodes }: { check: GoalCheck; onChange: (check: GoalCheck) => void; name: string; nodes: SelectOption[] }) {
   if (check.type === 'reach') {
     return (
@@ -188,7 +241,7 @@ function CheckFields({ check, onChange, name, nodes }: { check: GoalCheck; onCha
   }
   return (
     <>
-      <GrowingText mono value={check.command} maxLength={4000} onValueChange={(command) => onChange({ ...check, command })} placeholder="e.g. nft list ruleset" aria-label={`${name}: command`} />
+      <GrowingText mono value={check.command} maxLength={4000} onValueChange={(command) => onChange({ ...check, command })} placeholder="e.g. iptables -S FORWARD" title="Runs on the device when the goal is checked, for example to look at its firewall rules or a file" aria-label={`${name}: command`} />
       <Input
         className="h-7 text-xs"
         value={check.contains ?? ''}
