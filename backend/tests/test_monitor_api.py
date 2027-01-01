@@ -61,7 +61,9 @@ def test_monitor_lifecycle(client, topology, wait_jobs, fast):
     assert {i["target"] for i in samples["ifaces"]} == {"hA", "hB"}
     only_a = client.get(f"/api/v1/monitors/{mon['id']}/samples?nodes=hA&every=2").json()
     assert {r["target"] for r in only_a["nodes"] if r["kind"] == "node"} == {"hA"}
-    assert len(only_a["host"]) <= len(samples["host"]) // 2 + 1
+    # Sweeps go on meanwhile, so compare with what there is afterwards.
+    so_far = client.get(f"/api/v1/monitors/{mon['id']}/samples").json()
+    assert 0 < len(only_a["host"]) <= (len(so_far["host"]) + 1) // 2
 
     [act] = client.get(f"/api/v1/topologies/{tid}/runtime").json()["activity"]
     assert act["kind"] == "monitor" and act["node_ids"] == []
