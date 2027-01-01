@@ -1,0 +1,48 @@
+# Production: what `./start.sh --prod` adds to docker-compose.yml. The images run
+# as they were built: no source mount and no auto-reload (which would end every
+# running capture, recording and job when a file changes).
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Needs Docker Compose 2.24.4 or newer (for `!override`).
+#
+# Only the web app is reachable from other machines; the API goes through it.
+# AE3GIS speaks plain HTTP: put a TLS proxy in front of it on any network you
+# don't trust (docs/HOSTING.md).
+services:
+  frontend:
+    ports: !override
+      - "${AE3GIS_BIND:-0.0.0.0}:${AE3GIS_PORT:-3000}:80"
+    depends_on: !override
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  backend:
+    # Two instances on one Docker host need two names: Kathara derives its
+    # prefix for containers and networks from it.
+    hostname: ${AE3GIS_HOSTNAME:-ae3gis-backend}
+    ports: !override
+      - "127.0.0.1:${AE3GIS_API_PORT:-8000}:8000"
+    volumes: !override
+      # Rootless Docker: set AE3GIS_DOCKER_SOCKET, e.g. /run/user/1000/docker.sock.
+      - ${AE3GIS_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - ae3gis-data:/app/data
+    environment:
+      - AE3GIS_MODE=server
+      # The frontend's nginx is one; a TLS proxy before it makes two.
+      - AE3GIS_PROXY_HOPS=${AE3GIS_PROXY_HOPS:-1}
+      # Hosts whose AppArmor or SELinux confines the traffic driver (a JSON list).
+      - AE3GIS_DRIVER_SECURITY_OPT=${AE3GIS_DRIVER_SECURITY_OPT:-[]}
+    command: !override ["python", "-m", "uvicorn", "main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "5"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/api/v1/system/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # The first start creates the database and may wait on a busy Docker.
+      start_period: 60s
+      start_interval: 2s
