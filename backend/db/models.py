@@ -298,7 +298,8 @@ class Exercise(Base):
     )
     title = Column(String, nullable=False)
     instructions = Column(Text, nullable=False, default="")
-    # [{id, title, kind, check, hold, answers, hint, explanation, solution}] (api.schemas.ExerciseGoal)
+    # [{id, title, kind, check, hold, answers, choices, hint, explanation, solution}]
+    # (api.schemas.ExerciseGoal)
     goals = Column(JSON, nullable=False)
     # {steps: [{node, command, keep}], traffic: [...]}: run when a student starts.
     setup = Column(JSON, nullable=True)
@@ -306,6 +307,8 @@ class Exercise(Base):
     time_limit_min = Column(Integer, nullable=True)
     # Whether the AI tutor may help while a student is working on it.
     tutor_allowed = Column(Boolean, default=False, server_default=false(), nullable=False)
+    # Students learn what they met only once they submit.
+    results_at_submit = Column(Boolean, default=False, server_default=false(), nullable=False)
     version = Column(Integer, default=1, nullable=False)
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
     updated_at = Column(UtcDateTime, default=utcnow, onupdate=utcnow, nullable=False)

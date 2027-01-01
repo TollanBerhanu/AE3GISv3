@@ -1010,8 +1010,20 @@ records, `services/exercise_runs.py` what runs in a lab.
 
 - **A goal** is met by a *check* (can one device reach another, or not, by ping or
   a TCP port; or a command's exit code or output), by a *short answer* that
-  matches one of the accepted ones, or by a *person* reading a written answer.
-  Once met it stays met.
+  matches one of the accepted ones, by a *choice* (every right one picked and no
+  other; several right ones make it "pick all that apply"), or by a *person*
+  reading a written answer. Once met it stays met. Goals have no order: a student
+  works on any of them at any time.
+- **Behaviour or configuration.** A reach check sees what the lab does, whichever
+  way the student got there. A command check can look at how, e.g. `iptables -S
+  FORWARD` on the firewall and a text in what it prints, but it knows one device
+  and one tool: the same rule written differently, with `nft`, or on another
+  device isn't found. Use it with a reach check, for a goal that names the device.
+- **Results only after Submit** (`results_at_submit`, off by default). Until then
+  no goal says whether it is met, not even to the tutor: an answer can be changed
+  or taken back, `check` is refused (409 `results_at_submit`), and Submit looks at
+  every lab goal as the lab is then. It holds the try back only for a goal that
+  couldn't be looked at.
 - **`hold` goals are checked again at Submit** (a check goal's switch, for
   something the student mustn't break on the way). `submit` always looks at the lab
   first: goals not met yet, and met ones with `hold`. If one isn't met, is no
@@ -1066,7 +1078,7 @@ records, `services/exercise_runs.py` what runs in a lab.
     next click opens the same one, starting from what was submitted unless it is up or
     has a save of its own.
 - **Editing** an exercise students are working on applies at once. `goal_key`
-  fingerprints what decides a goal (its check or accepted answers): change that
+  fingerprints what decides a goal (its check, accepted answers or right choices): change that
   and it is checked anew, reword it and it stays met. A submitted try keeps the
   goals it was submitted with.
 - **The lab setup** runs when the student starts, before the clock, in their lab:
@@ -1704,17 +1716,22 @@ and opens it here, `record_dataset` opens its recording in the dock.
 
 ### 6.9 Exercises
 
-`features/exercises`, a lazy section of the right column (More → Exercises…, ⌘K,
-or the top bar's icon, which shows the running clock). The server holds a try;
+`features/exercises`, a lazy section of the right column (More → Exercises…
+or ⌘K; it opens on the exercise in progress, with its clock). The server holds a try;
 the `exercise` slice is its last word, so a reload or another tab loses nothing.
 `actions.ts` polls while a view says `busy`. While the section is open the canvas
 shows the lab live, exactly as with a tutorial. `ExerciseWork` is what a student
 sees and `ExerciseEditor` the form (its draft stays in the store until saved,
-and leaving the editor asks first). `ProgressSheet` is the class, where a student's
+and leaving the editor asks first). A goal shows its number until there is
+something to say about it, and a line on where it is met: radio buttons and boxes
+are only ever a question's choices. While results wait for Submit, answers save by
+themselves and the count is of questions answered (`model.isSealed`, `countOf`).
+`ProgressSheet` is the class, where a student's
 row opens to their answers and **Open lab**, the lab as they submitted it. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what
 every exercise needs; a goal's hint, explanation and solution are in its ⋯ menu until
-they exist, and the time limit, tutor and lab preparation under More options.
+they exist, and the time limit, tutor, when results show and lab preparation under
+More options.
 
 ## 7. From topology to running containers
 

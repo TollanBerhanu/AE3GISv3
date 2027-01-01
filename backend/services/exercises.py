@@ -36,7 +36,7 @@ from sqlalchemy import select
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
-from api.errors import Conflict, Forbidden, NotFound
+from api.errors import Conflict, Forbidden, Invalid, NotFound
 from db.models import STAFF_ROLES, Exercise, ExerciseTry, Topology, User, utcnow
 from domain import exercises as domain
 from services import jobs
@@ -115,24 +115,29 @@ def check_authored(db: Session, topo: Topology) -> Topology:
 # ── writing ─────────────────────────────────────────────────────────
 
 
+# What its author writes (``api.schemas.ExerciseIn``).
+FIELDS = (
+    "title",
+    "instructions",
+    "goals",
+    "setup",
+    "time_limit_min",
+    "tutor_allowed",
+    "results_at_submit",
+)
+
+
 def author_view(ex: Exercise) -> Json:
     """Everything, for whoever writes it."""
     return {
+        **{k: getattr(ex, k) for k in FIELDS},
         "id": ex.id,
         "topology_id": ex.topology_id,
-        "title": ex.title,
-        "instructions": ex.instructions or "",
-        "goals": ex.goals or [],
         "setup": ex.setup or {"steps": [], "traffic": []},
-        "time_limit_min": ex.time_limit_min,
-        "tutor_allowed": bool(ex.tutor_allowed),
         "version": ex.version,
         "created_at": ex.created_at,
         "updated_at": ex.updated_at,
     }
-
-
-FIELDS = ("title", "instructions", "goals", "setup", "time_limit_min", "tutor_allowed")
 
 
 def create(db: Session, topo: Topology, body: Json, *, limit: int) -> Exercise:
@@ -286,13 +291,15 @@ def record_checks(
     *,
     at: datetime | None = None,
     count: bool = True,
+    fresh: bool = False,
 ) -> None:
     """What a check of ``goals`` (as they were when it started) found: goal id ->
     ``{"status": "met" | "unmet" | "error", "reason": …}``. Dropped for a try
     submitted meanwhile. The result carries the key of the goal it checked, so it
     doesn't count for one that was edited meanwhile. For a goal that was met it says
     whether it still holds. ``at``: when the student asked, if that is what counts
-    (Submit); ``count``: whether an unmet goal is one more try."""
+    (Submit); ``count``: whether an unmet goal is one more try; ``fresh``: what an
+    earlier look found doesn't count, only this one."""
     now = (at or utcnow()).isoformat()
 
     def change(t: ExerciseTry, progress: Json) -> None:
@@ -303,6 +310,8 @@ def record_checks(
             if res is None:
                 continue
             p = domain.current(goal, progress.get(goal["id"]))
+            if fresh and p.get("met_by") != "instructor":
+                p = {k: v for k, v in p.items() if k not in domain.STALE}
             if p.get("met_at"):
                 if res["status"] != "error":
                     p.update(held="yes" if res["status"] == "met" else "no", held_at=now)
@@ -326,20 +335,33 @@ def record_checks(
 
 
 def answer(db: Session, ex: Exercise, t: ExerciseTry, goal_id: str, text: str) -> None:
-    """A short answer is compared at once; a written one waits for a person."""
-    goal = _goal(ex, goal_id, ("answer", "written"))
+    """A short answer or a choice (one per line) is compared at once; a written one
+    waits for a person. Until results show, any can be changed, and an empty one
+    takes it back."""
+    goal = _goal(ex, goal_id, (*domain.COMPARED, "written"))
     text = text.strip()
+    if goal["kind"] == "choice":
+        choices = domain.picked(goal, text)
+        if choices is None:
+            raise Invalid("Pick from this question's choices", code="not_a_choice")
+        text = "\n".join(choices)
+    hidden = bool(ex.results_at_submit)
     now = utcnow().isoformat()
 
     def change(row: ExerciseTry, progress: Json) -> None:
         _still_running(row)
         p = domain.current(goal, progress.get(goal_id))
-        if p.get("met_at"):
+        if hidden and p.get("met_by") != "instructor":
+            p = {k: v for k, v in p.items() if k not in (*domain.STALE, "tries")}
+        if p.get("met_at") and not hidden:
             raise Conflict("This goal is already met", code="goal_met")
         p.update(key=domain.goal_key(goal), answer=text, answered_at=now)
-        if goal["kind"] == "answer":
+        if not text:
+            for k in ("answer", "answered_at", "outcome"):
+                p.pop(k, None)
+        elif goal["kind"] in domain.COMPARED and not p.get("met_at"):
             p["tries"] = p.get("tries", 0) + 1
-            if domain.accepts(goal.get("answers") or [], text):
+            if domain.right(goal, text):
                 p.pop("outcome", None)
                 p.update(met_at=now, met_by="answer")
             else:
@@ -454,6 +476,7 @@ def student_view(
     it isn't any more."""
     t = tries[-1] if tries else None
     submitted = t is not None and t.submitted_at is not None
+    hidden = bool(ex.results_at_submit) and not submitted
     now_by_id = {g["id"]: g for g in ex.goals or []}
     goals = []
     for g in _goals_of(ex, t):
@@ -465,6 +488,10 @@ def student_view(
         unseen = met and p.get("held") == "error"
         code = p.get("held_reason") if unseen else p.get("reason")
         failed = unseen or p.get("outcome") == "error"
+        outcome = "error" if failed else p.get("outcome")
+        if hidden:  # only that a goal couldn't be looked at, which tells nothing
+            met, earned = False, False
+            outcome = "error" if failed else None
         hint = (now.get("hint") or "").strip()
         goals.append(
             {
@@ -474,15 +501,17 @@ def student_view(
                 "has_hint": bool(hint),
                 "hint": hint if hint and (p.get("hint_at") or submitted) else None,
                 "explanation": ((now.get("explanation") or "").strip() or None) if earned else None,
-                "hold": bool(g.get("hold")),
-                "lost": domain.lost(g, p),
+                "hold": bool(g.get("hold")) and not hidden,
+                "lost": domain.lost(g, p) and not hidden,
                 "met": met,
-                "met_at": p.get("met_at"),
-                "outcome": "error" if unseen else p.get("outcome"),
+                "met_at": None if hidden else p.get("met_at"),
+                "outcome": outcome,
                 "problem": domain.REASONS.get(code or "", domain.REASONS["failed"])
                 if failed
                 else None,
                 "answer": p.get("answer"),
+                "choices": g.get("choices") or [],
+                "pick_many": g["kind"] == "choice" and domain.picks_many(g),
                 "comment": p.get("comment") or None,
             }
         )
@@ -510,6 +539,7 @@ def student_view(
         "instructions": ex.instructions or "",
         "time_limit_min": limit,
         "tutor_allowed": bool(ex.tutor_allowed),
+        "results_at_submit": bool(ex.results_at_submit),
         "needs_lab": domain.needs_lab(ex.goals or [], ex.setup),
         "has_setup": domain.has_setup(ex.setup),
         "needs_setup_again": stale,
@@ -543,8 +573,13 @@ def student_views(
 
 
 def agent_view(views: list[Json]) -> list[Json]:
-    """What the agent and the tutor get: the goals and whether they are met.
-    Not even hints the student opened, or the explanations they earned."""
+    """What the agent and the tutor get: the goals and whether they are met (None:
+    the student isn't told yet). Not even hints the student opened, or the
+    explanations they earned."""
+
+    def told(v: Json) -> bool:
+        return not v["results_at_submit"] or bool((v["current_try"] or {}).get("submitted_at"))
+
     return [
         {
             "id": v["id"],
@@ -552,7 +587,10 @@ def agent_view(views: list[Json]) -> list[Json]:
             "instructions": v["instructions"],
             "started": v["current_try"] is not None,
             "submitted": bool(v["current_try"] and v["current_try"]["submitted_at"]),
-            "goals": [{k: g[k] for k in ("title", "kind", "met")} for g in v["goals"]],
+            "goals": [
+                {"title": g["title"], "kind": g["kind"], "met": g["met"] if told(v) else None}
+                for g in v["goals"]
+            ],
         }
         for v in views
     ]

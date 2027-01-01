@@ -1745,7 +1745,8 @@ export interface paths {
          * Check Exercise
          * @description Check every lab goal that isn't met yet (``busy`` until done; another click
          *     joins it). A goal once met stays met. One that could not be checked says so
-         *     (``outcome`` ``error``) and doesn't count as a try.
+         *     (``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``
+         *     when the exercise shows its results only then.
          */
         post: operations["check_exercise_api_v1_topologies__topology_id__exercises__exercise_id__check_post"];
         delete?: never;
@@ -1765,8 +1766,11 @@ export interface paths {
         put?: never;
         /**
          * Answer Goal
-         * @description Answer a question: a short answer is compared at once, a written one is kept
-         *     for the instructor (and can be changed until they mark it met).
+         * @description Answer a question: a short answer or the choices picked (one per line; 422
+         *     ``not_a_choice`` for any other) are compared at once, a written one is kept for
+         *     the instructor (and can be changed until they mark it met). With
+         *     ``results_at_submit`` every answer can be changed, and nothing says whether it is
+         *     right, until then. An empty one takes the answer back.
          */
         post: operations["answer_goal_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__answer_post"];
         delete?: never;
@@ -1836,7 +1840,9 @@ export interface paths {
          *     The lab is looked at once more first (``busy`` until done): goals not met yet,
          *     and met ones with ``hold``. If one isn't met, no longer holds (``lost``) or
          *     couldn't be looked at again, nothing is submitted and the clock goes on, until
-         *     it is sent with ``anyway``. A try with nothing to look at ends at once.
+         *     it is sent with ``anyway``. A try with nothing to look at ends at once. With
+         *     ``results_at_submit`` every lab goal is looked at, and only one that couldn't be
+         *     keeps the try going.
          */
         post: operations["submit_exercise_api_v1_topologies__topology_id__exercises__exercise_id__submit_post"];
         delete?: never;
@@ -4149,6 +4155,11 @@ export interface components {
              * @default
              */
             instructions: string;
+            /**
+             * Results At Submit
+             * @default false
+             */
+            results_at_submit: boolean;
             setup?: components["schemas"]["ExerciseSetup"];
             /** Time Limit Min */
             time_limit_min?: number | null;
@@ -4175,6 +4186,8 @@ export interface components {
             answers?: string[];
             /** Check */
             check?: (components["schemas"]["ReachCheck"] | components["schemas"]["CommandCheck"]) | null;
+            /** Choices */
+            choices?: string[];
             /**
              * Explanation
              * @default
@@ -4196,7 +4209,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "check" | "answer" | "written";
+            kind: "check" | "answer" | "choice" | "written";
             /** Solution */
             solution?: components["schemas"]["NodeCommand"][];
             /** Title */
@@ -4211,6 +4224,11 @@ export interface components {
              * @default
              */
             instructions: string;
+            /**
+             * Results At Submit
+             * @default false
+             */
+            results_at_submit: boolean;
             setup?: components["schemas"]["ExerciseSetup"];
             /** Time Limit Min */
             time_limit_min?: number | null;
@@ -4320,6 +4338,11 @@ export interface components {
              * @default
              */
             instructions: string;
+            /**
+             * Results At Submit
+             * @default false
+             */
+            results_at_submit: boolean;
             setup?: components["schemas"]["ExerciseSetup"];
             /** Time Limit Min */
             time_limit_min?: number | null;
@@ -4363,6 +4386,11 @@ export interface components {
             now: string;
             /** Problem */
             problem?: string | null;
+            /**
+             * Results At Submit
+             * @default false
+             */
+            results_at_submit: boolean;
             /** Time Limit Min */
             time_limit_min?: number | null;
             /** Title */
@@ -4563,7 +4591,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "check" | "answer" | "written";
+            kind: "check" | "answer" | "choice" | "written";
             /** Title */
             title: string;
         };
@@ -4575,6 +4603,8 @@ export interface components {
         GoalView: {
             /** Answer */
             answer?: string | null;
+            /** Choices */
+            choices?: string[];
             /** Comment */
             comment?: string | null;
             /** Explanation */
@@ -4594,7 +4624,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "check" | "answer" | "written";
+            kind: "check" | "answer" | "choice" | "written";
             /**
              * Lost
              * @default false
@@ -4606,6 +4636,11 @@ export interface components {
             met_at?: string | null;
             /** Outcome */
             outcome?: ("unmet" | "error") | null;
+            /**
+             * Pick Many
+             * @default false
+             */
+            pick_many: boolean;
             /** Problem */
             problem?: string | null;
             /** Title */
@@ -5378,7 +5413,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "check" | "answer" | "written";
+            kind: "check" | "answer" | "choice" | "written";
             /** Met */
             met: boolean;
             /** Met At */

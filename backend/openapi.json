@@ -3979,7 +3979,6 @@
         "properties": {
           "answer": {
             "maxLength": 8000,
-            "minLength": 1,
             "title": "Answer",
             "type": "string"
           }
@@ -4034,6 +4033,11 @@
             "maxLength": 20000,
             "title": "Instructions",
             "type": "string"
+          },
+          "results_at_submit": {
+            "default": false,
+            "title": "Results At Submit",
+            "type": "boolean"
           },
           "setup": {
             "$ref": "#/components/schemas/ExerciseSetup"
@@ -4125,6 +4129,16 @@
             ],
             "title": "Check"
           },
+          "choices": {
+            "items": {
+              "maxLength": 300,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Choices",
+            "type": "array"
+          },
           "explanation": {
             "default": "",
             "maxLength": 8000,
@@ -4151,6 +4165,7 @@
             "enum": [
               "check",
               "answer",
+              "choice",
               "written"
             ],
             "title": "Kind",
@@ -4195,6 +4210,11 @@
             "maxLength": 20000,
             "title": "Instructions",
             "type": "string"
+          },
+          "results_at_submit": {
+            "default": false,
+            "title": "Results At Submit",
+            "type": "boolean"
           },
           "setup": {
             "$ref": "#/components/schemas/ExerciseSetup"
@@ -4467,6 +4487,11 @@
             "title": "Instructions",
             "type": "string"
           },
+          "results_at_submit": {
+            "default": false,
+            "title": "Results At Submit",
+            "type": "boolean"
+          },
           "setup": {
             "$ref": "#/components/schemas/ExerciseSetup"
           },
@@ -4579,6 +4604,11 @@
               }
             ],
             "title": "Problem"
+          },
+          "results_at_submit": {
+            "default": false,
+            "title": "Results At Submit",
+            "type": "boolean"
           },
           "time_limit_min": {
             "anyOf": [
@@ -5081,6 +5111,7 @@
             "enum": [
               "check",
               "answer",
+              "choice",
               "written"
             ],
             "title": "Kind",
@@ -5112,6 +5143,13 @@
               }
             ],
             "title": "Answer"
+          },
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "array"
           },
           "comment": {
             "anyOf": [
@@ -5163,6 +5201,7 @@
             "enum": [
               "check",
               "answer",
+              "choice",
               "written"
             ],
             "title": "Kind",
@@ -5203,6 +5242,11 @@
               }
             ],
             "title": "Outcome"
+          },
+          "pick_many": {
+            "default": false,
+            "title": "Pick Many",
+            "type": "boolean"
           },
           "problem": {
             "anyOf": [
@@ -7384,6 +7428,7 @@
             "enum": [
               "check",
               "answer",
+              "choice",
               "written"
             ],
             "title": "Kind",
@@ -15956,7 +16001,7 @@
     },
     "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/check": {
       "post": {
-        "description": "Check every lab goal that isn't met yet (``busy`` until done; another click\njoins it). A goal once met stays met. One that could not be checked says so\n(``outcome`` ``error``) and doesn't count as a try.",
+        "description": "Check every lab goal that isn't met yet (``busy`` until done; another click\njoins it). A goal once met stays met. One that could not be checked says so\n(``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``\nwhen the exercise shows its results only then.",
         "operationId": "check_exercise_api_v1_topologies__topology_id__exercises__exercise_id__check_post",
         "parameters": [
           {
@@ -16024,7 +16069,7 @@
     },
     "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/goals/{goal_id}/answer": {
       "post": {
-        "description": "Answer a question: a short answer is compared at once, a written one is kept\nfor the instructor (and can be changed until they mark it met).",
+        "description": "Answer a question: a short answer or the choices picked (one per line; 422\n``not_a_choice`` for any other) are compared at once, a written one is kept for\nthe instructor (and can be changed until they mark it met). With\n``results_at_submit`` every answer can be changed, and nothing says whether it is\nright, until then. An empty one takes the answer back.",
         "operationId": "answer_goal_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__answer_post",
         "parameters": [
           {
@@ -16256,7 +16301,7 @@
     },
     "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/submit": {
       "post": {
-        "description": "Stop the clock. The view then has every goal's hint and explanation.\n\nThe lab is looked at once more first (``busy`` until done): goals not met yet,\nand met ones with ``hold``. If one isn't met, no longer holds (``lost``) or\ncouldn't be looked at again, nothing is submitted and the clock goes on, until\nit is sent with ``anyway``. A try with nothing to look at ends at once.",
+        "description": "Stop the clock. The view then has every goal's hint and explanation.\n\nThe lab is looked at once more first (``busy`` until done): goals not met yet,\nand met ones with ``hold``. If one isn't met, no longer holds (``lost``) or\ncouldn't be looked at again, nothing is submitted and the clock goes on, until\nit is sent with ``anyway``. A try with nothing to look at ends at once. With\n``results_at_submit`` every lab goal is looked at, and only one that couldn't be\nkeeps the try going.",
         "operationId": "submit_exercise_api_v1_topologies__topology_id__exercises__exercise_id__submit_post",
         "parameters": [
           {

@@ -62,7 +62,10 @@ async def get_exercises(ctx: ToolContext, args: TopologyArg) -> ToolResult:
             "submitted" if ex["submitted"] else "in progress" if ex["started"] else "not started"
         )
         lines = [f"# {ex['title']} [{ex['id']}] ({state})", clip(ex["instructions"], 2000)]
-        lines += [f"- [{'x' if g['met'] else ' '}] {g['title']} ({g['kind']})" for g in ex["goals"]]
+        if any(g["met"] is None for g in ex["goals"]):
+            lines.append("Which goals are met shows once it is submitted, not before.")
+        box = {True: "[x] ", False: "[ ] ", None: ""}
+        lines += [f"- {box[g['met']]}{g['title']} ({g['kind']})" for g in ex["goals"]]
         parts.append("\n".join(line for line in lines if line))
     return ToolResult("\n\n".join(parts))
 
