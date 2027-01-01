@@ -20,6 +20,9 @@ from services.jobs import JobRunner
 
 VERIFY_TIMEOUT_S = 15.0
 VERIFY_POLL_S = 1.0
+# Pauses before removing a destroyed lab's leftovers again: under load the
+# engine's force-remove can miss a container that a second pass removes.
+DESTROY_RETRY_S = (2.0, 5.0, 10.0)
 
 
 # ── starting jobs (called from requests) ─────────────────────────────
@@ -297,10 +300,25 @@ async def stop_activity(runner: JobRunner, job_id: str, topology_id: str) -> Non
         )
 
 
-async def check_gone(runner: JobRunner, state: EngineState) -> None:
-    left = [s.name for s in await runner.engine.status(state) if s.state == "running"]
+async def check_gone(
+    runner: JobRunner, job_id: str, state: EngineState, *, step: str = "verify"
+) -> None:
+    """Inside a job's ``step``, after a destroy: what still runs is removed again
+    (``DESTROY_RETRY_S``) before the job fails on it."""
+    left = await _still_running(runner, state)
+    for pause in DESTROY_RETRY_S:
+        if not left:
+            return
+        runner.progress(job_id, step, f"Still running: {len(left)} node(s); removing again")
+        await asyncio.sleep(pause)
+        await runner.engine.destroy(state)
+        left = await _still_running(runner, state)
     if left:
         raise RuntimeError(f"Still running: {', '.join(left)}")
+
+
+async def _still_running(runner: JobRunner, state: EngineState) -> list[str]:
+    return [s.name for s in await runner.engine.status(state) if s.state == "running"]
 
 
 async def run_destroy(runner: JobRunner, job_id: str) -> None:
@@ -335,7 +353,7 @@ async def run_destroy(runner: JobRunner, job_id: str) -> None:
                 runner.progress(job_id, "undeploy", "No engine state; nothing to remove")
         async with runner.step(job_id, "verify"):
             if state:
-                await check_gone(runner, state)
+                await check_gone(runner, job_id, state)
         # A save replaces the previous one; a plain destroy discards it, so only
         # an explicit save can be resumed. Images that no save or checkpoint
         # names are unused now.

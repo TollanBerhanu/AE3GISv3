@@ -8,6 +8,7 @@ import subprocess
 import pytest
 
 from domain import saved_state
+from services import deployment
 from tests.conftest import TWO_SUBNETS
 
 
@@ -114,6 +115,22 @@ def test_the_same_checkpoint_works_again_after_a_destroy(lab):
     assert set(lab.engine.snapshots) == refs
     assert lab.restore(point)["status"] == "succeeded"
     assert set(lab.running_images().values()) == refs
+
+
+def test_going_back_removes_a_node_the_engine_missed(lab, monkeypatch):
+    point = lab.save("Clean")
+    monkeypatch.setattr(deployment, "DESTROY_RETRY_S", (0.0, 0.0, 0.0))
+    real, calls = lab.engine.destroy, []
+
+    async def destroy(state):
+        calls.append(1)
+        if len(calls) > 1:
+            await real(state)
+
+    monkeypatch.setattr(lab.engine, "destroy", destroy)
+    done = lab.restore(point)
+    assert done["status"] == "succeeded", done["error"]
+    assert len(calls) == 2
 
 
 def test_save_first_keeps_the_current_lab(lab):
