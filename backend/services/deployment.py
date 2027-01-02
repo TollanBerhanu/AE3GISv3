@@ -327,6 +327,7 @@ async def _still_running(runner: JobRunner, state: EngineState) -> list[str]:
 
 async def run_destroy(runner: JobRunner, job_id: str) -> None:
     engine = runner.engine
+    assert runner.terminals is not None
     topology_id, _, raw_state, _ = _load(runner, job_id)
     state = EngineState.from_dict(raw_state)
     with runner.session_factory() as db:
@@ -356,6 +357,7 @@ async def run_destroy(runner: JobRunner, job_id: str) -> None:
         async with runner.step(job_id, "undeploy"):
             if state:
                 await engine.destroy(state)
+                runner.terminals.lab_gone(topology_id)
             else:
                 runner.progress(job_id, "undeploy", "No engine state; nothing to remove")
         async with runner.step(job_id, "verify"):

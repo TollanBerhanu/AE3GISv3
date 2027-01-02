@@ -1,7 +1,8 @@
 """The server's request log, without sign-in tokens.
 
 WebSockets and plain links carry the token in their address (``?token=``), and
-uvicorn logs addresses whole: anyone who may read the log could sign in with it.
+uvicorn logs addresses whole: anyone who may read the log could sign in with it. A
+terminal's address also has the id its browser comes back with (``?browser=``).
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 import logging
 import re
 
-_TOKEN = re.compile(r"([?&]token=)[^&\s\"]+")
+_TOKEN = re.compile(r"([?&](?:token|browser)=)[^&\s\"]+")
 # HTTP requests, and (oddly) WebSocket ones.
 _LOGGERS = ("uvicorn.access", "uvicorn.error")
 

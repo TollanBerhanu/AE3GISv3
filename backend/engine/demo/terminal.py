@@ -7,16 +7,13 @@ tutorials know when a command is over.
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import json
 import posixpath
 import re
-
-from fastapi import WebSocket, WebSocketDisconnect
 
 from engine.demo.commands import PROGRAMS
 from engine.demo.node import Node
 from engine.demo.shell import BadSyntax, Incomplete, Shell, Streams, parse
+from engine.terminal import SHELL_OVER
 
 STARTED = "\x1b]133;C\x07"
 MORE = "\x1b]133;P;k=s\x07"
@@ -32,79 +29,74 @@ def ended(code: int) -> str:
 
 
 class Terminal:
-    def __init__(self, websocket: WebSocket, node: Node) -> None:
-        self.websocket, self.node = websocket, node
+    """``engine.base.Shell`` in a simulated device."""
+
+    def __init__(self, node: Node) -> None:
+        self.node = node
         self.shell = Shell(node, interactive=True)
         self.cols = 80
-        self._send: asyncio.Queue[str] = asyncio.Queue()
+        self._printed: asyncio.Queue[str] = asyncio.Queue()
         self._keys: asyncio.Queue[str] = asyncio.Queue()
         self.stop: asyncio.Event | None = None  # what runs in the foreground
         # The line being typed, the cursor in it, and the lines before it that
         # belong to the same command.
         self.line, self.at, self.before = "", 0, ""
         self.back = 0  # how far back in the history
+        self._typing = asyncio.ensure_future(self._session())
+        self._open = asyncio.ensure_future(self._stay_open())
 
     def out(self, text: str) -> None:
-        self._send.put_nowait(text.replace("\n", "\r\n"))
+        self._printed.put_nowait(text.replace("\n", "\r\n"))
 
-    # ── the session ──
-    async def run(self) -> None:
-        tasks = [
-            asyncio.ensure_future(t)
-            for t in (self._sender(), self._receiver(), self._session(), self.node.gone.wait())
-        ]
-        try:
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            if self.stop:
+    # ── the shell, as the app sees it ──
+    async def read(self) -> bytes:
+        if self._open.done() and self._printed.empty():
+            return b""
+        text = await self._printed.get()
+        while not self._printed.empty():
+            text += self._printed.get_nowait()
+        return text.encode()
+
+    def write(self, data: bytes) -> None:
+        for key in KEY.findall(data.decode("utf-8", "ignore")):
+            if key == "\x03" and self.stop:
+                self.out("^C")
                 self.stop.set()
-            for t in tasks:
-                t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-        with contextlib.suppress(Exception):
-            while not self._send.empty():
-                await self.websocket.send_text(self._send.get_nowait())
-            await self.websocket.send_text("\r\n[session ended]\r\n")
+                while not self._keys.empty():
+                    self._keys.get_nowait()
+            else:
+                self._keys.put_nowait(key)
 
-    async def _sender(self) -> None:
-        while True:
-            text = await self._send.get()
-            while not self._send.empty():
-                text += self._send.get_nowait()
-            await self.websocket.send_text(text)
+    def resize(self, cols: int, rows: int) -> None:
+        self.cols = max(cols, 10)
 
-    async def _receiver(self) -> None:
-        while True:
-            try:
-                msg = await self.websocket.receive()
-            except (WebSocketDisconnect, RuntimeError):
-                return
-            if msg.get("type") != "websocket.receive":
-                return
-            data = msg.get("bytes")
-            text = data.decode("utf-8", "ignore") if data is not None else msg.get("text") or ""
-            if self._resized(text):
-                continue
-            for key in KEY.findall(text):
-                if key == "\x03" and self.stop:
-                    self.out("^C")
-                    self.stop.set()
-                    while not self._keys.empty():
-                        self._keys.get_nowait()
-                else:
-                    self._keys.put_nowait(key)
-
-    def _resized(self, text: str) -> bool:
-        if not text.startswith("{"):
+    async def hang_up(self, *, if_idle: bool = False) -> bool:
+        if if_idle and self._in_background():
             return False
-        try:
-            size = json.loads(text)
-        except ValueError:
-            return False
-        if not isinstance(size, dict) or size.get("type") != "resize":
-            return False
-        self.cols = max(int(size.get("cols") or 80), 10)
+        if self.stop:
+            self.stop.set()
+        self._typing.cancel()
         return True
+
+    async def close(self) -> None:
+        for task in (self._typing, self._open):
+            task.cancel()
+
+    def _in_background(self) -> bool:
+        return any(job.running for job in self.shell.jobs)
+
+    async def _stay_open(self) -> None:
+        """Until the shell ended and what it put in the background too, or the lab did."""
+        gone = asyncio.ensure_future(self.node.gone.wait())
+        try:
+            await asyncio.wait({self._typing, gone}, return_when=asyncio.FIRST_COMPLETED)
+            self.out(SHELL_OVER.decode())
+            while self._in_background() and not gone.done():
+                await asyncio.wait({gone}, timeout=0.5)
+        finally:
+            gone.cancel()
+            self._typing.cancel()
+            self._printed.put_nowait("")  # wakes ``read``
 
     async def _session(self) -> None:
         self.out(WELCOME)

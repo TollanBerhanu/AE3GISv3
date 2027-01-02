@@ -409,6 +409,14 @@ class DeployedInterfacesOut(BaseModel):
     links: list[LinkOut]
 
 
+class OpenTerminalOut(BaseModel):
+    """A terminal the caller opened from this browser and can go back to."""
+
+    node_id: str
+    # A browser tab has it now; opening it elsewhere takes it over.
+    shown: bool
+
+
 class ArtifactOut(BaseModel):
     name: str
     size: int

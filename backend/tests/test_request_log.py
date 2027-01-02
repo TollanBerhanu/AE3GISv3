@@ -16,6 +16,7 @@ import pytest
             ("1.2.3.4:5", "GET", "/x/pcap?follow=true&token=s3cret&a=1", "1.1", 200),
         ),
         ("uvicorn.error", '%s - "WebSocket %s" [accepted]', ("1.2.3.4:5", "/ws/t?token=s3cret")),
+        ("uvicorn.error", "%s", ("/ws/t/exec/h?browser=s3cret&token=s3cret",)),
     ],
 )
 def test_tokens_are_not_logged(client, caplog, logger, message, args):

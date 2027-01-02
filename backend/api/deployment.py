@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
+from functools import partial
 
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, Request, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from api.access import WS_NOT_FOUND, WS_UNAUTHORIZED, owned_topology, ws_access
 from api.deps import get_db, get_runner, get_settings
 from api.errors import Invalid
-from api.schemas import DeployedInterfacesOut, JobOut, LinkConditionsOut, LinkConditionsUpdate
+from api.schemas import (
+    DeployedInterfacesOut,
+    JobOut,
+    LinkConditionsOut,
+    LinkConditionsUpdate,
+    OpenTerminalOut,
+)
 from auth import current_identity
 from config import Settings
 from db.models import Topology
@@ -19,7 +25,7 @@ from domain import link_conditions as conditions
 from domain.links import interfaces_by_node
 from domain.topology import find_container
 from engine.base import DeploymentEngine, EngineState
-from services import accounts, deployment, jobs, link_conditions
+from services import accounts, deployment, jobs, link_conditions, terminals
 from services.accounts import Identity
 from services.jobs import JobRunner
 
@@ -100,14 +106,32 @@ def get_interfaces(topo: Topology = Depends(owned_topology)):
     return {"deployed": mapping != "none", "mapping": mapping, "nodes": nodes, "links": links}
 
 
+@router.get("/{topology_id}/terminals", response_model=list[OpenTerminalOut])
+def open_terminals(
+    request: Request,
+    browser: str = Query(description="The random id this browser opened them with."),
+    identity: Identity = Depends(current_identity),
+    topo: Topology = Depends(owned_topology),
+):
+    """The caller's own terminals in this lab that are still there, the oldest first:
+    what to open again after a page reload."""
+    mine = request.app.state.terminals.open_on(
+        identity.user_id, terminals.browser_id(browser), topo.id
+    )
+    return [{"node_id": node, "shown": shown} for node, shown in mine.items()]
+
+
 @router.websocket("/ws/{topology_id}/exec/{container_id}")
 async def exec_terminal(
     websocket: WebSocket,
     topology_id: str,
     container_id: str,
     token: str | None = Query(default=None),
+    browser: str | None = Query(default=None),
 ):
-    access = await ws_access(websocket, token, topology_id)
+    """A terminal on a device. With the same ``browser`` (a random id it keeps) the next
+    connection goes on in the same shell; without one the shell ends with this one."""
+    access, identity = await ws_access(websocket, token, topology_id)
     if access == WS_UNAUTHORIZED:
         await websocket.close(code=WS_UNAUTHORIZED, reason="Forbidden")
         return
@@ -116,31 +140,34 @@ async def exec_terminal(
     # the connection as long.
     with websocket.app.state.session_factory() as db:
         # Someone else's topology reads as missing (as on the REST routes).
-        topo = db.get(Topology, topology_id) if access != WS_NOT_FOUND else None
+        topo = db.get(Topology, topology_id) if identity else None
+
+    async def refuse(why: object, code: int = WS_NOT_FOUND) -> None:
+        await websocket.send_text(f"Error: {why}\r\n")
+        await websocket.close(code=code)
+
     try:
         await websocket.accept()
-        if not topo:
-            await websocket.send_text("Error: topology not found\r\n")
-            await websocket.close(code=4004)
-            return
+        if not topo or not identity:
+            return await refuse("topology not found")
         if not find_container(topo.data or {}, container_id):
-            await websocket.send_text("Error: container not found\r\n")
-            await websocket.close(code=4004)
-            return
+            return await refuse("container not found")
         state = EngineState.from_dict(topo.engine_state)
         if topo.status != "deployed" or not state:
-            await websocket.send_text("Error: topology is not deployed\r\n")
-            await websocket.close(code=4004)
-            return
+            return await refuse("topology is not deployed")
+        key = terminals.Key(
+            identity.user_id, terminals.browser_id(browser), topology_id, container_id
+        )
         try:
             container_name = await engine.resolve_container(state, container_id)
+            await websocket.send_text(f"Connecting to {container_name}...\r\n")
+            start = partial(engine.open_shell, state, container_id, container_name)
+            await websocket.app.state.terminals.serve(websocket, key, start)
+        except terminals.TooManyShells as exc:
+            await refuse(exc, terminals.TOO_MANY)
+        except WebSocketDisconnect:
+            raise
         except Exception as exc:
-            await websocket.send_text(f"Error: {exc}\r\n")
-            await websocket.close(code=4004)
-            return
-        await websocket.send_text(f"Connecting to {container_name}...\r\n")
-        await engine.open_terminal(websocket, state, container_id, container_name)
-        with contextlib.suppress(Exception):
-            await websocket.close()
-    except WebSocketDisconnect:
+            await refuse(exc)
+    except (WebSocketDisconnect, RuntimeError):  # the browser left meanwhile
         pass

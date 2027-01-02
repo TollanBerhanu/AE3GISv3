@@ -7705,6 +7705,25 @@
         "title": "NodeTypeSpec",
         "type": "object"
       },
+      "OpenTerminalOut": {
+        "description": "A terminal the caller opened from this browser and can go back to.",
+        "properties": {
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "node_id",
+          "shown"
+        ],
+        "title": "OpenTerminalOut",
+        "type": "object"
+      },
       "OwnerOut": {
         "description": "The user who owns a topology (None on a topology only with accounts off).",
         "properties": {
@@ -18890,6 +18909,80 @@
         "summary": "Run Step",
         "tags": [
           "scenario"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/terminals": {
+      "get": {
+        "description": "The caller's own terminals in this lab that are still there, the oldest first:\nwhat to open again after a page reload.",
+        "operationId": "open_terminals_api_v1_topologies__topology_id__terminals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The random id this browser opened them with.",
+            "in": "query",
+            "name": "browser",
+            "required": true,
+            "schema": {
+              "description": "The random id this browser opened them with.",
+              "title": "Browser",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OpenTerminalOut"
+                  },
+                  "title": "Response Open Terminals Api V1 Topologies  Topology Id  Terminals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Terminals",
+        "tags": [
+          "deployment"
         ]
       }
     },
