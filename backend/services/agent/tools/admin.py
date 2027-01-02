@@ -102,8 +102,8 @@ class PurgeIn(BaseModel):
 
 @tool(
     "purge_lab",
-    "Remove one lab's containers and networks from the host by its hash (from list_labs). "
-    "Always asks the user.",
+    "Remove an orphan lab's containers and networks from the host by its hash (from list_labs). "
+    "A topology's running lab is refused: use destroy. Always asks the user.",
     PurgeIn,
     tier="admin",
     risk="risky",

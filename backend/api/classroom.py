@@ -1,7 +1,8 @@
 """The caller's class (staff): sign-up, the join code, and the students.
 
 An instructor manages their own class and students; an admin also sees and
-manages every student (each listed with their instructor).
+manages every student (each listed with their instructor), and any class
+(``?instructor=``).
 
 ``/class/live`` is the class at work (``services.class_live``): what the instructor
 watches, a word to everybody, a pause. ``/class/now`` is what a student hears of it.
@@ -39,15 +40,24 @@ from services.jobs import JobRunner
 
 router = APIRouter(prefix="/api/v1/class", tags=["class"])
 
+OF_INSTRUCTOR = Query(None, description="An admin: the class of this staff member, not their own.")
+
 
 @router.get("", response_model=ClassSettingsOut)
-def get_class(db: Session = Depends(get_db), identity: Identity = Depends(require_staff)):
-    return accounts.class_settings(db, identity)
+def get_class(
+    instructor: str | None = OF_INSTRUCTOR,
+    db: Session = Depends(get_db),
+    identity: Identity = Depends(require_staff),
+):
+    # With accounts off there is none: closed, without a code.
+    cls = class_live.class_for(db, identity, instructor) if identity.user_id else None
+    return accounts.class_settings(cls)
 
 
 @router.put("", response_model=ClassSettingsOut)
 def update_class(
     body: ClassSettingsIn,
+    instructor: str | None = OF_INSTRUCTOR,
     db: Session = Depends(get_db),
     identity: Identity = Depends(require_staff),
 ):
@@ -56,7 +66,7 @@ def update_class(
     unaffected), or switch the agent's tutor on or off for your students."""
     return accounts.update_class_settings(
         db,
-        identity,
+        class_live.class_for(db, identity, instructor),
         signup_open=body.signup_open,
         rotate_join_code=body.rotate_join_code,
         tutor_enabled=body.tutor_enabled,
@@ -109,9 +119,7 @@ async def remove_student(
 
 
 def live_class(
-    instructor: str | None = Query(
-        None, description="An admin: the class of this staff member, not their own."
-    ),
+    instructor: str | None = OF_INSTRUCTOR,
     db: Session = Depends(get_db),
     identity: Identity = Depends(require_staff),
 ) -> Class:
@@ -143,11 +151,13 @@ async def stop_labs(
     body: StopLabsIn,
     db: Session = Depends(get_db),
     runner: JobRunner = Depends(get_runner),
+    identity: Identity = Depends(current_identity),
     cls: Class = Depends(live_class),
 ):
-    """Stop every lab of your students, a few at a time, in the background. 409
-    ``already_stopping``."""
-    return StopLabsOut(stopping=runner.classes.stop_labs(db, cls.id, save=body.save))
+    """Stop every lab of your students, a few at a time, in the background. They are
+    told (``/class/now``). 409 ``already_stopping``."""
+    by = identity.user_id
+    return StopLabsOut(stopping=runner.classes.stop_labs(db, cls.id, save=body.save, by=by))
 
 
 @router.post("/live/messages", response_model=LiveClassOut, status_code=201)
@@ -177,8 +187,8 @@ def helped(user_id: str, db: Session = Depends(get_db), cls: Class = Depends(liv
 
 @router.get("/now", response_model=ClassNowOut)
 def get_now(db: Session = Depends(get_db), identity: Identity = Depends(current_identity)):
-    """For a student: what their instructor said, and whether the class is paused
-    (empty for anyone else)."""
+    """For a student: what their instructor said, whether the class is paused, and
+    their labs somebody else stopped (empty for anyone else)."""
     return class_live.now_for(db, identity)
 
 

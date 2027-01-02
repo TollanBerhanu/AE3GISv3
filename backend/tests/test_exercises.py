@@ -322,6 +322,9 @@ def test_starting_over_keeps_the_first_try_and_the_latest(school):
     row = school.progress()["ana"]
     assert (row["first"]["number"], row["first"]["met"]) == (1, 1)
     assert (row["latest"]["number"], row["latest"]["submitted_at"]) == (3, None)
+    # Two tries handed in, of one exercise.
+    (student,) = school.client.get("/api/v1/class/students", headers=school.tess).json()["students"]
+    assert student["submitted"] == 1
 
 
 def test_a_time_limit_marks_and_never_locks(school, classroom_app):

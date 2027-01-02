@@ -53,9 +53,11 @@ def destroy(
     ),
     db: Session = Depends(get_db),
     runner: JobRunner = Depends(get_runner),
+    identity: Identity = Depends(current_identity),
     topo: Topology = Depends(owned_topology),
 ):
-    return jobs.job_to_dict(deployment.start_destroy(db, runner, topo, save=save))
+    job = deployment.start_destroy(db, runner, topo, save=save, by=identity.user_id)
+    return jobs.job_to_dict(job)
 
 
 @router.put("/{topology_id}/link-conditions", response_model=LinkConditionsOut)

@@ -41,6 +41,7 @@ from db.models import (
     ClassMessage,
     Exercise,
     ExerciseTry,
+    Job,
     Topology,
     User,
     utcnow,
@@ -259,7 +260,7 @@ def now_for(db: Session, identity: Identity) -> Json:
     user = db.get(User, identity.user_id) if identity.is_student and identity.user_id else None
     cls = db.get(Class, user.class_id) if user is not None and user.class_id else None
     if user is None or cls is None:
-        return {"paused_at": None, "help_at": None, "messages": []}
+        return {"paused_at": None, "help_at": None, "messages": [], "stopped": []}
     since = max(utcnow() - NEWS_FOR, user.created_at)
     rows = db.scalars(
         select(ClassMessage)
@@ -278,7 +279,40 @@ def now_for(db: Session, identity: Identity) -> Json:
             {"id": m.id, "text": m.text, "at": m.created_at, "to_you": m.user_id is not None}
             for m in rows
         ],
+        "stopped": _stopped_by_others(db, user, cls),
     }
+
+
+def _stopped_by_others(db: Session, user: User, cls: Class) -> list[Json]:
+    """This student's labs that somebody else stopped lately and that are still down,
+    the newest first."""
+    stops = db.execute(
+        select(Job.id, Job.params, Job.finished_at, Topology.id, Topology.name)
+        .join(Topology, Topology.id == Job.topology_id)
+        .where(
+            Topology.owner_id == user.id,
+            Topology.retired_at.is_(None),
+            Topology.status == "idle",
+            Job.kind == "destroy",
+            Job.status == "succeeded",
+            Job.finished_at >= utcnow() - NEWS_FOR,
+        )
+        .order_by(Job.finished_at.desc())
+    )
+    last: dict[str, tuple] = {}  # how each of them went down the last time
+    for job_id, params, at, topology_id, name in stops:
+        last.setdefault(topology_id, (job_id, params or {}, at, name))
+    return [
+        {
+            "id": job_id,
+            "name": name,
+            "at": at,
+            "saved": bool(params.get("save")),
+            "by_instructor": params["by"] == cls.instructor_id,
+        }
+        for job_id, params, at, name in last.values()
+        if params.get("by") not in (None, user.id)
+    ]
 
 
 def ask_for_help(db: Session, identity: Identity, asking: bool) -> None:
@@ -413,9 +447,9 @@ class ClassLive:
             await asyncio.sleep(WATCH_EVERY_S)
 
     # ── the end of the class ──
-    def stop_labs(self, db: Session, class_id: str, *, save: bool) -> int:
+    def stop_labs(self, db: Session, class_id: str, *, save: bool, by: str | None) -> int:
         """Save (if asked) and stop every lab of the class, a few at a time, in the
-        background. Returns how many there are to stop."""
+        background. Returns how many there are to stop. ``by``: who asked for it."""
         if class_id in self._stopping:
             raise Conflict("The labs are being stopped already", code="already_stopping")
         ids = list(
@@ -432,10 +466,10 @@ class ClassLive:
         )
         if ids:
             self._stopping.add(class_id)
-            self.runner.spawn(self._stop_all(class_id, ids, save), name=f"stop-labs:{class_id}")
+            self.runner.spawn(self._stop_all(class_id, ids, save, by), name=f"stop-labs:{class_id}")
         return len(ids)
 
-    async def _stop_all(self, class_id: str, ids: list[str], save: bool) -> None:
+    async def _stop_all(self, class_id: str, ids: list[str], save: bool, by: str | None) -> None:
         gate = asyncio.Semaphore(STOP_AT_ONCE)
 
         async def stop(topology_id: str) -> None:
@@ -446,7 +480,7 @@ class ClassLive:
                         return
                     try:
                         job = deployment.start_destroy(
-                            db, self.runner, topo, save=save and topo.status == "deployed"
+                            db, self.runner, topo, save=save and topo.status == "deployed", by=by
                         )
                     except Conflict as exc:  # the student was faster
                         log.info("Stopping the class's labs: %s stays: %s", topology_id, exc)

@@ -12,11 +12,12 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from api.errors import Conflict
 from db.models import Topology
 from engine.base import DeploymentEngine, EngineState
 from engine.kathara.naming import lab_hash as hash_for_name
 from services import events
-from services.accounts import owner_out, owners
+from services.accounts import LAB_STATUSES, owner_out, owners
 
 
 def _state_hash(topo: Topology) -> str | None:
@@ -48,6 +49,7 @@ async def report(db: Session, engine: DeploymentEngine) -> dict[str, Any]:
                 "classification": "tracked" if t else "orphan",
                 "topology_id": t.id if t else None,
                 "topology_name": t.name if t else None,
+                "topology_status": t.status if t else None,
                 "owner": owner,
             }
         )
@@ -85,20 +87,27 @@ async def apply(db: Session, engine: DeploymentEngine) -> dict[str, Any]:
 
 
 async def purge(db: Session, engine: DeploymentEngine, lab_hash: str) -> dict[str, Any]:
-    await engine.purge(lab_hash)
-    affected = None
-    for topo in db.scalars(select(Topology)):
-        if _state_hash(topo) == lab_hash:
-            affected = topo
-            topo.status = "idle"
-            topo.engine_state = None
-            events.record(
-                db,
-                type="reconcile.purged",
-                level="warning",
-                message="Lab purged from the engine",
+    """Remove what is left of a lab. Somebody's running lab is no leftover: destroying
+    it stops what runs in it first, can save it, and says who did it."""
+    topos = [t for t in db.scalars(select(Topology)) if _state_hash(t) == lab_hash]
+    for topo in topos:
+        if topo.status in LAB_STATUSES:
+            raise Conflict(
+                f"This is the lab of '{topo.name}'; destroy it instead",
+                code="lab_in_use",
                 topology_id=topo.id,
-                data={"lab_hash": lab_hash},
             )
+    await engine.purge(lab_hash)
+    for topo in topos:
+        topo.status = "idle"
+        topo.engine_state = None
+        events.record(
+            db,
+            type="reconcile.purged",
+            level="warning",
+            message="Lab purged from the engine",
+            topology_id=topo.id,
+            data={"lab_hash": lab_hash},
+        )
     db.commit()
-    return {"lab_hash": lab_hash, "topology_id": affected.id if affected else None}
+    return {"lab_hash": lab_hash, "topology_id": topos[-1].id if topos else None}
