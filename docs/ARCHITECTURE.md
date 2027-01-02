@@ -39,6 +39,10 @@ what is running right now.
 ./start.sh              # docker compose up --build
 ```
 
+For a server others reach, `./start.sh --prod` adds `docker-compose.prod.yml`:
+the built images without source mount or reload, in the background, with only the
+web app reachable. See [HOSTING.md](HOSTING.md).
+
 - Editor: <http://localhost:3000>
 - API docs: <http://localhost:8000/api/v1/docs>
 
@@ -428,7 +432,10 @@ Exposed as **Labs on this host** in the library UI, and run once at startup.
 
 ### 5.5 Persistence
 
-SQLite via Alembic (`db/migrations/`). The main tables:
+SQLite via Alembic (`db/migrations/`). `services/backups.py` copies the database to
+`data/backups/` before a migration and once a day; `scripts/backup.py` restores a
+copy through SQLite, not by replacing the file, so a write-ahead log left beside it
+can't be applied to it. The main tables:
 
 - **`topologies`** — `data` (the opaque document), `engine_state` (how to find
   the deployed lab), `status`, `version`, `saved_state` (§5.5a), and the
@@ -1200,7 +1207,11 @@ browsers. **Accounts are off by default**: every caller is an admin
   close with 4003; the UI shows a "Choose a new password" screen). Passwords are
   scrypt (`domain/passwords.py`, stdlib); a sign-in is an opaque token whose
   sha256 is a `sessions` row (7-day TTL). Repeated failed sign-ins, and wrong
-  join codes, get 429 for a while (`LoginLimiter`, in memory).
+  join codes, get 429 for a while (`LoginLimiter`, in memory), counted per
+  address. Behind nginx that is the one nginx saw: `proxy_hops` says how many
+  proxies to believe in `X-Forwarded-For`, and only the production compose sets
+  it, since elsewhere the backend's own port is open. Tokens in addresses stay
+  out of the logs (`api/request_log.py`, `nginx.conf`).
   `AE3GIS_ADMIN_TOKEN` is a static admin bearer for scripts.
 - **Classes.** Every staff member has one class (`classes`: a join code unique
   on the instance, a sign-up switch; one per staff member for now, the table
@@ -1841,6 +1852,12 @@ Things that will bite if you do not know them:
   that lasts as long as a command runs (a stream pump) goes on its own thread
   (`in_own_thread`); otherwise enough of them starve every other request, and
   even a reload hangs, since stopping a job needs a thread too.
+
+- **Never keep a database session while something long goes on.** A terminal's
+  handler once kept its own for as long as the terminal was open; at 15 of them
+  the pool was empty, a job waited for a connection on the event loop, and the
+  app stopped for everyone. Read what you need in a `with session_factory()`
+  block and leave it. The pool has no upper limit for the same reason.
 
 - **Runtime status never goes into `Topology.data`.** It belongs to
   `document.containerStatus` on the frontend and the engine on the backend.
