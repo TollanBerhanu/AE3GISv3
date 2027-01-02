@@ -1,160 +1,115 @@
 # AE3GIS v3
 
-Interactive network-topology editor and deployment platform. Design multi-site
-topologies through a three-level drill-down (Network → Site → Subnet) and
-deploy them as live containers via **Kathara**.
+**An Agile Emulated Educational Environment for Guided Industrial Security Training.**
 
-> **New here?** Read the [Architecture Guide](docs/ARCHITECTURE.md) — a
-> quickstart, the system's three core contracts, and how a drawing becomes
-> running containers.
+Draw a network in the browser, press Deploy, and it runs: every device is a real container
+with a real terminal. AE3GIS is made for teaching network and industrial-control security,
+from "how does a packet cross a router" to the attack on Ukraine's power grid, rebuilt as a
+lab that students defend.
 
-> **v3 foundation.** This is a ground-up rebuild. ContainerLab has been removed
-> and deployment re-implemented on Kathara, which runs unprivileged and
-> multi-arch — including Apple silicon. This pass ships the clean **core**
-> (editor + deploy/destroy/status + interactive terminal); several v2 features
-> are intentionally deferred (see [Deferred](#deferred-features)).
+![A plant network in the editor: live traffic on its links, a tutorial beside it, and the terminal its steps run in](docs/images/editor.png)
 
-## Architecture
+- **Build** networks of sites, subnets and devices: routers, switches, firewalls, PLCs,
+  HMIs, historians, attackers. Use the images that come with it or your own from Docker Hub.
+- **Watch** them work: capture packets, follow live traffic and the values a PLC reports,
+  make links slow or lossy, record CPU and memory.
+- **Teach** with tutorials that run in the lab's own terminals, and with exercises that
+  AE3GIS checks in each student's lab.
+- **Run a class**: every student gets a lab of their own, and you see who needs help.
+- **Record datasets**: labelled traffic for intrusion-detection research, as flows, features
+  and pcaps.
+- **Ask an AI agent** to build, explain or troubleshoot a lab, or let it tutor students
+  without giving answers away (optional, off by default).
 
-- **Frontend** — React + TypeScript + Vite, Tailwind v4 + Radix UI, Zustand
-  store with undo/redo, react-router URLs for the drill-down scope, one React Flow
-  canvas that projects the topology at any depth (sites/subnets can be expanded in
-  place). Light and dark themes.
-- **Backend** — FastAPI under `/api/v1` with a service layer, Alembic
-  migrations, persisted deploy/destroy jobs with step-by-step progress, backend
-  validation (diagnostics), a computed lab plan, lab export (JSON spec, Kathara
-  lab, ContainerLab topology) and reconcile/purge of labs on the host. A
-  `DeploymentEngine` abstraction isolates the orchestrator; `KatharaEngine`
-  is the real one, `DemoEngine` simulates labs without Docker.
-- **Deployment** — Kathara talks to the Docker daemon via its SDK and models
-  each link as a network of its plugin (`kathara/katharanp_vde` by default: a
-  userspace VDE switch per link). No `sudo`, no host network namespace, no
-  privileged container.
-- **Capture & traffic** — capture packets on any deployed link or interface
-  (live packet list in the browser, pcap download, or stream straight into
-  Wireshark with `curl -N …/pcap?follow=true | wireshark -k -i -`), and run
-  iperf3 traffic between nodes with live throughput and per-node CPU, memory
-  and interface charts, or everyday traffic: web, DNS and Modbus requests at
-  random moments to the services your nodes really run. Both run as sidecar containers in a node's network
-  namespace, so they work with any node image. Every run records its
-  environment for before/after comparisons (`backend/scripts/run_baseline.py`,
-  `docs/baselines/`).
-- **Node catalog** — `backend/catalog/node_types.json` is the single source of
-  truth for node types, their default images, colours, labels, and icons.
-  Images are **data**, served to the frontend at `GET /api/catalog`. Change the
-  image set by editing that file — no code changes.
+![An exercise: three of six goals met, checked in the student's own lab](docs/images/exercise.png)
 
-```
-backend/
-  main.py                   # create_app() factory (uvicorn --factory)
-  api/                      # /api/v1 routers, schemas, error envelope
-  services/                 # topologies, deployment jobs, reconcile, events
-  domain/                   # validation, lab plan, exporters (pure, tested)
-  engine/                   # DeploymentEngine seam, Kathara, simulated labs, terminal bridge
-  db/                       # models + Alembic migrations
-  catalog/node_types.json   # node types + images (single source of truth)
-  openapi.json              # generated API spec (frontend types come from it)
-  tests/                    # pytest (fake engine)
-frontend/src/
-  app/                      # routes (login, library, editor), providers, theme registry
-  canvas/                   # TopologyCanvas, projection.ts (pure), layout/, nodes/, edges/
-  shell/                    # top bar, sidebar (palette/explorer), inspector, status bar, ⌘K
-  features/                 # topology dialogs, deployment actions, terminal dock, purdue, auth, class
-  store/                    # zustand slices + undo (zundo) + normalize.ts
-  ui/                       # design-system primitives (Tailwind + Radix)
-  styles/                   # themes/ (one token file per theme), index.css, reactflow.css
-  catalog/  api/  types/    # catalog lookups + icon styles, REST/WS client, frontend-owned types
-```
+Labs run on [Kathara](https://www.kathara.org) and plain Docker, on Linux and macOS, Apple
+silicon included, without `sudo` or privileged containers.
 
-## Prerequisites
+## Try it
 
-- [Docker](https://www.docker.com/) (Desktop on macOS/Windows, or Engine on Linux)
+You need [Docker](https://www.docker.com/) (Desktop on macOS and Windows, or Engine on
+Linux), and nothing else.
 
-That is all for running the stack. Node and Python are only needed for local
-development outside Docker.
-
-## Run
-
-Just looking? The demo has a small class under way and simulated labs, so it starts no
-lab containers and pulls no lab images:
+**Look around** with simulated labs and a sample class. No lab images are downloaded:
 
 ```bash
-./start.sh --demo   # then open http://127.0.0.1:3000 and pick who to be
+./start.sh --demo        # then open http://127.0.0.1:3000 and pick who to be
 ```
 
-For real labs:
+**Run real labs** on your own machine:
 
 ```bash
-./start.sh          # builds and starts frontend (:3000) and backend (:8000)
+./start.sh               # then open http://localhost:3000
 ```
 
-Open http://localhost:3000. By default there is no sign-in: the API is open
-and everyone is an admin, which suits a lab on your own machine. Tear down with
-`docker compose down`.
+There is no sign-in by default and everyone who can open the page is an admin, which suits
+your own machine and nothing else. Ctrl-C stops AE3GIS; labs that are up stay up, so destroy
+them first.
 
-### Accounts (classes, several instructors)
+**For a class**, run it as a server with accounts, HTTPS and backups:
+[Hosting AE3GIS for a class](docs/HOSTING.md).
 
-For a class, run AE3GIS as a server with `./start.sh --prod`:
-[Hosting AE3GIS for a class](docs/HOSTING.md) covers settings, HTTPS, backups and
-updates. Either way, set the first admin's password:
+### Your first lab
 
-```bash
-AE3GIS_ADMIN_PASSWORD='choose-one' ./start.sh
-```
+1. In the library, open **Presets** and use **Two-Subnet Demo**: two computers, each behind
+   its own router.
+2. Press **Deploy**. The first time takes a few minutes, because it builds or downloads the
+   images; after that it takes seconds. The badge beside it says **Deployed** when it is up.
+3. Open the tutorial from the book icon in the top bar and press **Run** on each step. The
+   commands go into a real terminal, where you can type your own as well.
+4. Try the exercise next to it. It names goals instead of steps, and checks them in your lab.
+5. Right-click a link to capture its packets or make it slow, or a device to open a terminal.
+   **Destroy** removes the lab and can save it first.
 
-- You sign in as `admin` (`AE3GIS_ADMIN_USERNAME` to change it) with full
-  access. In the library's **Staff** section, add the other **admins** (full
-  access too) and **instructors**: each gets a temporary password, shown once,
-  and chooses their own at their first sign-in.
-- Every admin and instructor has their own **class**: in the library's
-  **Students** section, turn sign-up on and share its join code; students open
-  `http://<your-ip>:3000/login` → **Join class**, and the code puts them in
-  that class. Instructors see their own topologies and their students';
-  admins see every class and topology.
-- **Publish** a topology from the library: its tutorials and scenarios go with
-  it. Your students see it under *Lessons*; opening it gives each student their
-  own copy to deploy and edit. When you change it, they are told: new text comes
-  with one click while their lab runs, a changed lab when they are ready for it.
-  Unpublishing or deleting it removes those copies (running labs are destroyed);
-  republishing starts students afresh. Students keep what they *Duplicate to
-  My topologies*.
-- Add **exercises** to a lesson (More → Exercises…): goals students reach in their
-  own lab, checked by AE3GIS, and questions (multiple choice, short or written
-  answers), with a clock they start and submit, an optional time limit, and hints.
-  They see what they met as they work, or only after they submit. **Class** shows each student's goals, times and answers,
-  and opens a copy of the lab they submitted. Students never receive the checks or
-  the answers. Unpublishing keeps this progress and those labs.
-- Students also create, import and export their own topologies. They run
-  tutorials and scenarios but don't author them, and can't manage images, the
-  host's labs or a class. Instructors build images; registries, the host's
-  labs, benchmarks and the staff are the admins'.
-- Removing an instructor hands their topologies (running labs keep running)
-  and their students to another admin or instructor; nothing is destroyed.
-- Every lab runs on **your** Docker. `AE3GIS_STUDENT_MAX_LABS` (default 1)
-  caps how many each student can run at once; Students and Running list and
-  destroy them.
-- `AE3GIS_ADMIN_TOKEN` is an optional static admin bearer for scripts
-  (`./bench.sh --token`). The older `AE3GIS_INSTRUCTOR_PASSWORD`,
-  `_USERNAME` and `_TOKEN` still work when the `AE3GIS_ADMIN_*` ones are
-  unset; upgrading such an instance makes its instructor the admin, with the
-  same username, students and join code.
+On a link that speaks Modbus or IEC-104, a capture also shows what the devices report and who
+changed it, here in the plant of the Industroyer preset:
 
-Plain HTTP on a LAN carries passwords in the clear: fine for a classroom
-network, not for the internet.
+![A capture's Values tab: the engineering workstation closed the breaker](docs/images/values.png)
+
+The three ICS presets are the next step up. Each has a guide for the classroom:
+[Industroyer and IEC-104](docs/ics-scenarios/scenario-b-classroom-walkthrough.md),
+[the 2016 case study](docs/ics-scenarios/scenario-b2-classroom-walkthrough.md) and
+[four ways in](docs/ics-scenarios/scenario-b3-classroom-walkthrough.md).
+
+## Guides
+
+| For | Read |
+|---|---|
+| Instructors | [Teaching with AE3GIS](docs/TEACHING.md): lessons, tutorials, exercises, the live class, grading |
+| Whoever runs the server | [Hosting AE3GIS for a class](docs/HOSTING.md): settings, HTTPS, backups, updates |
+| People with images of their own | [The AE3GIS image standard](docs/image-standard.md): how an image on Docker Hub becomes a device |
+| Developers | [The architecture guide](docs/ARCHITECTURE.md): how a drawing becomes running containers, and where things go |
+| Everybody | [The roadmap](docs/ROADMAP.md): what may come next |
+
+## Security
+
+AE3GIS controls Docker on the machine it runs on, and everyone with access can open a root
+shell in a container there. With accounts off, that is everyone who can reach the page. Before
+others can reach it, read [Hosting AE3GIS](docs/HOSTING.md), and give accounts only to people
+you would let use that machine.
+
+The attack tools and tutorials are for labs you own. They run inside your lab's network.
 
 ## Develop
 
 ```bash
-# Frontend
-cd frontend && npm install && npm run dev      # :5173
-npm run build     # typecheck + production build
-npm run test      # vitest (store, canvas projection, layout, IP/CIDR utils)
-npm run lint      # eslint
+./start.sh                                     # everything, with auto-reload
 
-# Backend
+cd frontend && npm install && npm run dev      # the frontend alone, on :5173
+npm run build && npm run test && npm run lint
+
 cd backend && python -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-python -m pytest && ruff check .                # domain, jobs, reconcile, API tests
-python -m uvicorn main:create_app --factory --reload --port 8000
-AE3GIS_ENGINE=fake python -m uvicorn main:create_app --factory --port 8000   # no Docker needed
+python -m pytest && ruff check . && ruff format --check .
+AE3GIS_ENGINE=fake python -m uvicorn main:create_app --factory --reload --port 8000   # no Docker needed
 ```
+
+FastAPI and SQLite behind, React and React Flow in front. Start with the
+[architecture guide](docs/ARCHITECTURE.md); its last sections say how to add a device type, a
+validation rule or an endpoint. Pull requests run the same checks in CI, plus a browser test of
+the demo and a real lab.
+
+## License
+
+[MIT](LICENSE).
