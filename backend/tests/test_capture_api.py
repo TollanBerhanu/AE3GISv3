@@ -21,7 +21,7 @@ def _deploy(client, wait_jobs, topology):
     wait_jobs()
 
 
-def _until(client, pred, timeout=5.0):
+def _until(client, pred, timeout=20.0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         value = pred()

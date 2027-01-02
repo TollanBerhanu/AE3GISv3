@@ -39,7 +39,7 @@ import json
 import re
 import shlex
 from collections.abc import Iterable
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 Json = dict[str, Any]
@@ -312,11 +312,13 @@ def met(goal: Json, progress: Json | None) -> bool:
     return bool(current(goal, progress).get("met_at")) and not lost(goal, progress)
 
 
-def to_read(goal: Json, progress: Json | None) -> bool:
-    """A written answer the instructor hasn't looked at since it was written."""
+def to_read(goal: Json, progress: Json | None, *, handed_in: bool) -> bool:
+    """A written answer the instructor hasn't looked at since it was written. One is
+    saved as it is typed, so it only waits for them once the try was handed in."""
     p = current(goal, progress)
     return (
-        goal["kind"] == "written"
+        handed_in
+        and goal["kind"] == "written"
         and bool(p.get("answer"))
         and not p.get("met_at")
         and (p.get("reviewed_at") or "") < (p.get("answered_at") or "")
@@ -369,7 +371,27 @@ def parse(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
-def goal_times(started: datetime | None, goals: list[tuple[str, datetime | None]]) -> dict:
+Pauses = list[tuple[datetime, datetime]]
+
+
+def read_pauses(stored: list | None) -> Pauses:
+    """A try's ``pauses`` ([[from, to], ...] in iso)."""
+    return [(datetime.fromisoformat(a), datetime.fromisoformat(b)) for a, b in stored or []]
+
+
+def paused_s(start: datetime, end: datetime, pauses: Pauses = ()) -> float:
+    """How long the class stood still between two moments."""
+    return sum(max(0.0, (min(end, b) - max(start, a)).total_seconds()) for a, b in pauses)
+
+
+def worked_s(start: datetime, end: datetime, pauses: Pauses = ()) -> float:
+    """Seconds between two moments that count: pauses of the class don't."""
+    return max(0.0, (end - start).total_seconds() - paused_s(start, end, pauses))
+
+
+def goal_times(
+    started: datetime | None, goals: list[tuple[str, datetime | None]], pauses: Pauses = ()
+) -> dict:
     """Seconds each goal took: from the goal met before it (the first: from the
     start). ``goals``: (id, when it was met or handed in)."""
     out: dict[str, int] = {}
@@ -377,13 +399,15 @@ def goal_times(started: datetime | None, goals: list[tuple[str, datetime | None]
     if last is None:
         return out
     for gid, at in sorted(((g, a) for g, a in goals if a is not None), key=lambda x: x[1]):
-        out[gid] = max(0, round((at - last).total_seconds()))
+        out[gid] = round(worked_s(last, at, pauses))
         last = max(last, at)
     return out
 
 
-def over_by(started: datetime | None, ended: datetime, limit_min: int | None) -> int:
+def over_by(
+    started: datetime | None, ended: datetime, limit_min: int | None, pauses: Pauses = ()
+) -> int:
     """Seconds past the time limit (0: within it, or there is none)."""
     if started is None or not limit_min:
         return 0
-    return max(0, round((ended - started - timedelta(minutes=limit_min)).total_seconds()))
+    return max(0, round(worked_s(started, ended, pauses) - limit_min * 60))

@@ -37,10 +37,10 @@ from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
 from api.errors import Conflict, Forbidden, Invalid, NotFound
-from db.models import STAFF_ROLES, Exercise, ExerciseTry, Topology, User, utcnow
+from db.models import STAFF_ROLES, Class, Exercise, ExerciseTry, Topology, User, utcnow
 from domain import exercises as domain
 from services import jobs
-from services.accounts import Identity, student_ids_of, teacher_of
+from services.accounts import Identity, class_paused_at, student_ids_of, teacher_of
 
 if TYPE_CHECKING:
     from services.jobs import JobRunner
@@ -383,6 +383,33 @@ def open_hint(db: Session, ex: Exercise, t: ExerciseTry, goal_id: str) -> None:
     _edit(db, t.id, change)
 
 
+def pauses_of(
+    t: ExerciseTry, paused_at: datetime | None, now: datetime | None = None
+) -> domain.Pauses:
+    """What doesn't count on a try's clock: the class's pauses so far, and the one it
+    is in (``paused_at``)."""
+    pauses = domain.read_pauses(t.pauses)
+    if paused_at is not None and t.submitted_at is None:
+        pauses.append((paused_at, now or utcnow()))
+    return pauses
+
+
+def add_pause(db: Session, class_id: str, since: datetime, until: datetime) -> None:
+    """A class went on: take its pause off every try that was open (the caller commits)."""
+    with _LOCK:
+        for t in db.scalars(
+            select(ExerciseTry)
+            .where(
+                ExerciseTry.submitted_at.is_(None),
+                ExerciseTry.user_id.in_(select(User.id).where(User.class_id == class_id)),
+            )
+            .execution_options(populate_existing=True)
+        ):
+            at = max(since, t.started_at)
+            t.pauses = [*(t.pauses or []), [at.isoformat(), until.isoformat()]]
+        db.flush()
+
+
 def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = None) -> bool:
     """Stop the clock (``at``: when the student pressed Submit) and keep the goals as
     they are now. A second click is the same (False: nothing was submitted by this one)."""
@@ -473,11 +500,12 @@ def student_view(
     problem: str | None = None,
     deployed_at: datetime | None = None,
     ended: bool = False,
+    paused_at: datetime | None = None,
 ) -> Json:
     """The exercise as whoever works on it sees it: never a check, an accepted
     answer, a solution or the setup's commands. ``deployed_at``: since when the
     lab on screen is up (None: it is not). ``ended``: what the setup had running in
-    it isn't any more."""
+    it isn't any more. ``paused_at``: since when their class is paused."""
     t = tries[-1] if tries else None
     submitted = t is not None and t.submitted_at is not None
     hidden = bool(ex.results_at_submit) and not submitted
@@ -522,11 +550,15 @@ def student_view(
     limit = t.time_limit_min if submitted else ex.time_limit_min
     current = None
     if t is not None:
+        now, past = utcnow(), domain.read_pauses(t.pauses)
+        end = t.submitted_at or now
         current = {
             "number": t.number,
             "started_at": t.started_at,
             "submitted_at": t.submitted_at,
-            "over_by_s": domain.over_by(t.started_at, t.submitted_at or utcnow(), limit),
+            "over_by_s": domain.over_by(t.started_at, end, limit, pauses_of(t, paused_at, now)),
+            "paused_s": round(domain.paused_s(t.started_at, end, past)),
+            "paused_at": None if submitted else paused_at,
         }
     # The setup runs again on a lab deployed since it last ran, or where what it had
     # running has ended.
@@ -594,10 +626,14 @@ def results_by_topology(db: Session, topology_ids: set[str]) -> dict[str, Json]:
     by_id = {ex.id: ex for ex in found if any(g["kind"] == "written" for g in ex.goals or [])}
     unread: dict[str, int] = defaultdict(int)
     for t in db.scalars(
-        select(ExerciseTry).where(*of_students, ExerciseTry.exercise_id.in_(list(by_id)))
+        select(ExerciseTry).where(
+            *of_students,
+            ExerciseTry.exercise_id.in_(list(by_id)),
+            ExerciseTry.submitted_at.is_not(None),
+        )
     ):
         unread[t.exercise_id] += sum(
-            domain.to_read(g, (t.progress or {}).get(g["id"]))
+            domain.to_read(g, (t.progress or {}).get(g["id"]), handed_in=True)
             for g in _goals_of(by_id[t.exercise_id], t)
         )
     lessons: dict[str, list[Exercise]] = defaultdict(list)
@@ -653,6 +689,7 @@ def student_views(
     tries = tries_of(db, [e.id for e in found], who)
     up = jobs.last_deploy_finished(db, topo.id) if topo.status == "deployed" else None
     runs = runner.exercises
+    paused = class_paused_at(db, who)
     return [
         student_view(
             e,
@@ -661,6 +698,7 @@ def student_views(
             problem=runs.problem(e.id, who) if runs else None,
             deployed_at=up,
             ended=bool(runs and up and runs.ended(db, topo.id, e)),
+            paused_at=paused,
         )
         for e in found
     ]
@@ -704,7 +742,8 @@ def _state(v: Json) -> str:
         return "not started"
     if t["submitted_at"]:
         return "submitted"
-    minutes = int((v["now"] - t["started_at"]).total_seconds() // 60)
+    now = t["paused_at"] or v["now"]
+    minutes = int(((now - t["started_at"]).total_seconds() - t["paused_s"]) // 60)
     limit = f" of {v['time_limit_min']}" if v["time_limit_min"] else ""
     return f"in progress, {minutes}{limit} min on the clock"
 
@@ -756,8 +795,11 @@ def refuse_tutor(db: Session, identity: Identity, topology_id: str | None) -> No
 # ── what the instructor sees ────────────────────────────────────────
 
 
-def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
+def try_out(ex: Exercise, t: ExerciseTry, paused_at: datetime | None = None) -> Json:
+    """One try as the instructor reads it (``paused_at``: the class stands still)."""
     goals = _goals_of(ex, t)
+    now = utcnow()
+    pauses = pauses_of(t, paused_at, now)
     rows, done = [], []
     for g in goals:
         p = domain.current(g, (t.progress or {}).get(g["id"]))
@@ -784,10 +826,10 @@ def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
                 "answer": p.get("answer"),
                 "answered_at": p.get("answered_at"),
                 "comment": p.get("comment") or None,
-                "to_read": domain.to_read(g, p),
+                "to_read": domain.to_read(g, p, handed_in=t.submitted_at is not None),
             }
         )
-    took = domain.goal_times(t.started_at, done)
+    took = domain.goal_times(t.started_at, done, pauses)
     for row in rows:
         row["took_s"] = took.get(row["id"])
     limit = t.time_limit_min if t.submitted_at is not None else ex.time_limit_min
@@ -797,8 +839,8 @@ def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
         "number": t.number,
         "started_at": t.started_at,
         "submitted_at": t.submitted_at,
-        "over_by_s": domain.over_by(t.started_at, t.submitted_at or utcnow(), limit),
-        "time_s": max(0, round((end - t.started_at).total_seconds())) if end else None,
+        "over_by_s": domain.over_by(t.started_at, t.submitted_at or now, limit, pauses),
+        "time_s": round(domain.worked_s(t.started_at, end, pauses)) if end else None,
         "met": sum(r["met"] for r in rows),
         "total": len(rows),
         "goals": rows,
@@ -809,9 +851,11 @@ def class_progress(db: Session, runner: JobRunner, topo: Topology, ex: Exercise)
     """Every student of the class the topology is taught to, with their first
     try and, if they started over, their latest."""
 
+    paused = db.scalar(select(Class.paused_at).where(Class.instructor_id == topo.owner_id))
+
     def shown(t: ExerciseTry) -> Json:
         lab = runner.submissions.view(t.id) if t.submitted_at is not None else None
-        return {**_try_out(ex, t), "lab": lab}
+        return {**try_out(ex, t, paused), "lab": lab}
 
     students = (
         db.execute(

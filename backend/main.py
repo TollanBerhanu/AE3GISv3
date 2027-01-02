@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from types import SimpleNamespace
 
 from fastapi import FastAPI
@@ -60,6 +61,7 @@ from services.agent import mcp as agent_mcp
 from services.agent import runner as agent_runner
 from services.artifacts import ArtifactStore
 from services.checkpoints import Checkpoints
+from services.class_live import ClassLive
 from services.datasets import build as dataset_build
 from services.datasets import recording as dataset_recording
 from services.deployment import register_handlers
@@ -141,6 +143,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     runner.submissions = Submissions(settings.submissions_dir, runner)
     runner.submissions.register()
     runner.exercises = ExerciseRuns(runner)
+    runner.classes = ClassLive(runner)
     image_manager = ImageManager(settings, runner, Sources(settings, node_catalog.sources()))
     image_manager.register()
     runner.images = image_manager
@@ -201,11 +204,17 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
             # Lesson copies retired before a restart: destroy and delete them.
             if retired := lessons.resume(runner, engine):
                 log.info("Settling %d retired lesson cop(ies)", retired)
+        longest_pause = timedelta(minutes=settings.class_pause_max_minutes)
+        always = [
+            asyncio.create_task(backups.daily(settings), name="daily-backup"),
+            asyncio.create_task(runner.classes.watch(longest_pause), name="class-pauses"),
+        ]
         if settings.demo:
             demo.start(runner)
-        backing_up = asyncio.create_task(backups.daily(settings), name="daily-backup")
+            always.append(asyncio.create_task(demo.attend(runner), name="demo-class"))
         yield
-        backing_up.cancel()
+        for task in always:
+            task.cancel()
         runner.exercises.cancel_all()
         # Long builds are cancelled rather than awaited, so a restart (or a dev
         # reload) does not hang on them; everything else finishes.

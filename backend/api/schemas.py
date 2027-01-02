@@ -1396,6 +1396,139 @@ class StudentsOut(BaseModel):
     max_labs: int
 
 
+class LiveLabOut(BaseModel):
+    id: str
+    name: str
+    status: str
+    # The lesson it is a copy of.
+    lesson_id: str | None = None
+
+
+class LiveGoalOut(BaseModel):
+    id: str
+    title: str
+    kind: str
+    met: bool
+    tries: int
+    outcome: str | None = None
+    to_read: bool
+
+
+class LiveExerciseOut(BaseModel):
+    """The try something last happened in, today."""
+
+    id: str
+    title: str
+    # The lesson.
+    topology_id: str
+    number: int
+    started_at: datetime
+    submitted_at: datetime | None = None
+    # On the clock: without the time the class was paused.
+    elapsed_s: int
+    time_limit_min: int | None = None
+    over_by_s: int
+    # Since something last happened in it: a check, an answer, a hint.
+    quiet_s: int
+    met: int
+    total: int
+    goals: list[LiveGoalOut]
+
+
+class AttentionOut(BaseModel):
+    """Why a student may need their instructor."""
+
+    kind: Literal["help", "lab", "check", "tries", "time", "quiet", "away"]
+    text: str
+
+
+class TutorialStepIn(BaseModel):
+    title: str = Field(max_length=300)
+    # Steps of it that ran, and how many it has.
+    run: int = Field(ge=0, le=10_000)
+    total: int = Field(ge=0, le=10_000)
+
+
+class LiveTutorialOut(TutorialStepIn):
+    # When they ran the last one.
+    at: datetime
+
+
+class LiveStudentOut(BaseModel):
+    id: str
+    username: str
+    last_seen_at: datetime | None = None
+    # They have AE3GIS open now.
+    here: bool
+    help_at: datetime | None = None
+    lab: LiveLabOut | None = None
+    exercise: LiveExerciseOut | None = None
+    tutorial: LiveTutorialOut | None = None
+    attention: AttentionOut | None = None
+
+
+class ClassMessageOut(BaseModel):
+    id: int
+    text: str
+    at: datetime
+    # The one student it was for (null: the class).
+    to: str | None = None
+
+
+class LiveClassOut(BaseModel):
+    instructor_id: str
+    now: datetime
+    paused_at: datetime | None = None
+    students: list[LiveStudentOut]
+    # The newest first.
+    messages: list[ClassMessageOut]
+
+
+class ClassMessageIn(BaseModel):
+    text: str
+    # One student; the whole class without.
+    student_id: str | None = None
+
+
+class ClassPauseIn(BaseModel):
+    paused: bool
+
+
+class ClassPauseOut(BaseModel):
+    # Labs that were up, and those (student: lab) it did not work on.
+    labs: int
+    problems: list[str]
+
+
+class StopLabsIn(BaseModel):
+    # Keep what the students did in them: their next deploy goes on from there.
+    save: bool = True
+
+
+class StopLabsOut(BaseModel):
+    stopping: int
+
+
+class StudentMessageOut(BaseModel):
+    id: int
+    text: str
+    at: datetime
+    to_you: bool
+
+
+class ClassNowOut(BaseModel):
+    """What a student's instructor says, asked for every few seconds."""
+
+    paused_at: datetime | None = None
+    # Since when they have been asking for help.
+    help_at: datetime | None = None
+    messages: list[StudentMessageOut]
+
+
+class HelpIn(BaseModel):
+    asking: bool
+
+
 class TemporaryPasswordOut(BaseModel):
     password: str
 
@@ -2167,6 +2300,9 @@ class TryView(BaseModel):
     started_at: datetime
     submitted_at: datetime | None = None
     over_by_s: int = 0
+    # What the class's pauses took off the clock so far, and the one it is in.
+    paused_s: int = 0
+    paused_at: datetime | None = None
 
 
 class ExerciseBusy(BaseModel):

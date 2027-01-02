@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     # Labs one student may have deployed at once (0 = no limit). Every lab runs
     # on this host's Docker, whichever device the student browses from.
     student_max_labs: int = 1
+    # An instructor can pause their class: its labs and exercise clocks stand still.
+    # A pause nobody ends would lock the students out, so it ends by itself.
+    class_pause_max_minutes: float = Field(default=60, gt=0)
 
     # Comma-separated origins, or "*" for any (dev default).
     cors_origins: str = "*"

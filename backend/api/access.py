@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import Depends, WebSocket
+from fastapi import Depends, Request, WebSocket
 from sqlalchemy.orm import Session
 
 from api.deps import get_db
@@ -36,6 +36,7 @@ from auth import current_identity, ws_identity
 from db.models import AgentChat, Job, Topology
 from services.accounts import Identity, teacher_of
 from services.agent import access as agent_access
+from services.class_live import refuse_while_paused
 
 # Topology-less job kinds any signed-in caller may read (a deploy's images step
 # joins builds; the UI follows their logs).
@@ -93,10 +94,16 @@ def visible_topology(
 
 def owned_topology(
     topology_id: str,
+    request: Request,
     db: Session = Depends(get_db),
     identity: Identity = Depends(current_identity),
 ) -> Topology:
-    return check_own(db, identity, db.get(Topology, topology_id))
+    """The topology, for who may change it. While their class is paused a student only
+    looks and saves (PUT); what acts on a lab or an exercise is 409 ``class_paused``."""
+    topo = check_own(db, identity, db.get(Topology, topology_id))
+    if request.method not in ("GET", "HEAD", "PUT"):
+        refuse_while_paused(db, identity)
+    return topo
 
 
 def check_job(db: Session, identity: Identity, job: Job | None, *, write: bool) -> Job:
