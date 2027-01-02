@@ -3,7 +3,7 @@ import type { PacketSummary } from '@/api/client';
 import { appendPackets, formatBps, formatBytes, matchesFilter } from '../packetBuffer';
 import { detectPlatform, tcpdumpCommand, wiresharkCommand } from '../wiresharkCommand';
 
-const pkt = (n: number, over: Partial<PacketSummary> = {}): PacketSummary => ({ n, ts: n, len: 60, caplen: 60, src: '10.0.1.5', dst: '10.0.2.5', proto: 'ICMP', info: 'Echo request', ...over });
+const pkt = (n: number, over: Partial<PacketSummary> = {}): PacketSummary => ({ n, ts: n, len: 60, caplen: 60, src: '10.0.1.5', dst: '10.0.2.5', proto: 'ICMP', info: 'Echo request', command: false, ...over });
 
 describe('packet buffer', () => {
   it('appends in order, drops duplicates and keeps the newest', () => {
@@ -11,6 +11,12 @@ describe('packet buffer', () => {
     rows = appendPackets(rows, [pkt(2), pkt(3), pkt(4)], 3);
     expect(rows.map((p) => p.n)).toEqual([2, 3, 4]);
     expect(appendPackets(rows, [])).toBe(rows);
+  });
+
+  it('keeps the commands, however much comes after them', () => {
+    let rows = appendPackets([], [pkt(1), pkt(2, { command: true })]);
+    for (let n = 3; n < 12; n++) rows = appendPackets(rows, [pkt(n)], 3);
+    expect(rows.map((p) => p.n)).toEqual([2, 9, 10, 11]);
   });
 
   it('filters on every visible column, all terms must match', () => {

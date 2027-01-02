@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
-from collections import deque
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,6 +23,7 @@ from api.schemas import CaptureOut, CaptureRequest, PacketPageOut
 from db.models import Job, Topology
 from domain.packets import summarize
 from domain.pcap import PcapSplitter
+from domain.process_values import Watcher
 from services import capture, jobs, live, topologies
 from services.artifacts import ArtifactStore
 from services.jobs import JobRunner
@@ -206,30 +206,36 @@ def get_pcap(
 
 
 def _read_packets(path: Path, after: int, limit: int) -> tuple[list[dict[str, Any]], int]:
-    splitter = PcapSplitter()
+    splitter, watcher = PcapSplitter(), Watcher()
     items: list[dict[str, Any]] = []
     n = 0
     with path.open("rb") as fh:
         while chunk := fh.read(1 << 20):
             for rec in splitter.feed(chunk):
                 n += 1
+                said = watcher.look(rec.ts, rec.data, splitter.linktype)
                 if n > after and len(items) < limit:
                     items.append(
-                        summarize(n, rec.ts, rec.data, rec.origlen, splitter.linktype).to_dict()
+                        summarize(
+                            n, rec.ts, rec.data, rec.origlen, splitter.linktype, said
+                        ).to_dict()
                     )
     return items, n
 
 
-def _tail_packets(path: Path, keep: int) -> list[dict[str, Any]]:
-    splitter = PcapSplitter()
-    tail: deque[tuple[int, Any]] = deque(maxlen=keep)
+def _ended(path: Path) -> dict[str, Any]:
+    """What ``PcapRelay.so_far`` said at the end, from the file."""
+    splitter, shown = PcapSplitter(), capture.Shown()
     n = 0
     with path.open("rb") as fh:
         while chunk := fh.read(1 << 20):
             for rec in splitter.feed(chunk):
                 n += 1
-                tail.append((n, rec))
-    return [summarize(i, r.ts, r.data, r.origlen, splitter.linktype).to_dict() for i, r in tail]
+                shown.add(n, rec, splitter.linktype)
+    return {
+        "recent": capture.listed(shown.packets(), splitter.linktype),
+        **shown.watcher.everything(),
+    }
 
 
 @router.get("/captures/{job_id}/packets", response_model=PacketPageOut)
@@ -261,8 +267,8 @@ async def capture_live(
     job_id: str,
     token: str | None = Query(default=None),
 ):
-    """Live packet summaries. Messages (JSON): ``hello`` {capture, recent},
-    ``packets`` {items, undecoded, dropped}, ``status`` {packets, bytes,
+    """Live packet summaries. Messages (JSON): ``hello`` {capture, recent, values,
+    commands}, ``packets`` {items, undecoded, dropped, values, commands}, ``status`` {packets, bytes,
     file_bytes, pps, bps}, ``end`` {result}."""
     if not await ws_guard(websocket, token, topology_id):
         return
@@ -297,10 +303,10 @@ async def capture_live(
             # Finished (or from before a restart): the tail of the file, then the end.
             final = await asyncio.to_thread(info)
             path = store.path(job_id, capture.PCAP_NAME)
-            recent: list[dict[str, Any]] = []
+            shown: dict[str, Any] = {"recent": []}
             if path.exists():
-                recent = await asyncio.to_thread(_tail_packets, path, capture.RECENT_KEPT)
-            await websocket.send_json({"type": "hello", "capture": final, "recent": recent})
+                shown = await asyncio.to_thread(_ended, path)
+            await websocket.send_json({"type": "hello", "capture": final, **shown})
             await websocket.send_json(
                 {"type": "end", "result": (final or {}).get("job", {}).get("result")}
             )
@@ -309,15 +315,22 @@ async def capture_live(
         sub, _history = channel.subscribe(maxsize=64)
         # May overlap the first "packets" batch; clients dedupe by packet number.
         relay = capture.active_relay(job_id)  # None while the capture is still starting
-        recent = relay.recent_summaries() if relay else []
+        shown = relay.so_far() if relay else {"recent": []}
         hello = await asyncio.to_thread(info)
-        await websocket.send_json({"type": "hello", "capture": hello, "recent": recent})
+        await websocket.send_json({"type": "hello", "capture": hello, **shown})
+        told = 0
+
+        def with_dropped(m: dict[str, Any]) -> dict[str, Any]:
+            nonlocal told
+            if m.get("type") != "packets":
+                return m
+            # A value may have been in a message this browser was too slow for.
+            again = capture.active_relay(job_id) if sub.dropped > told else None
+            told = sub.dropped
+            return {**m, "dropped": sub.dropped, **(again.process() if again else {})}
+
         try:
-            await forward(
-                websocket,
-                sub,
-                lambda m: {**m, "dropped": sub.dropped} if m.get("type") == "packets" else m,
-            )
+            await forward(websocket, sub, with_dropped)
         finally:
             channel.unsubscribe(sub)
         with contextlib.suppress(Exception):

@@ -6159,6 +6159,11 @@ export interface components {
         PacketSummaryOut: {
             /** Caplen */
             caplen: number;
+            /**
+             * Command
+             * @default false
+             */
+            command: boolean;
             /** Dport */
             dport?: number | null;
             /**

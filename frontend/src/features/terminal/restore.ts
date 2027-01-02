@@ -57,6 +57,9 @@ export async function restoreTerminals(topologyId: string): Promise<void> {
     return hit?.kind === 'container' ? [hit.container] : [];
   });
   if (!back.length) return;
+  // In the order this tab had them; others after those.
+  const place = (id: string) => { const i = had?.nodes.indexOf(id) ?? -1; return i < 0 ? Infinity : i; };
+  back.sort((a, b) => (place(a.id) < place(b.id) ? -1 : place(a.id) > place(b.id) ? 1 : 0));
   s.restoreTerminals(back, had ?? undefined);
   // Also those not shown yet: a tab that is closed ends its shell.
   for (const c of back) acquireSession(terminalTabId(c.id), c.id);

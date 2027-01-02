@@ -8479,6 +8479,11 @@
             "title": "Caplen",
             "type": "integer"
           },
+          "command": {
+            "default": false,
+            "title": "Command",
+            "type": "boolean"
+          },
           "dport": {
             "anyOf": [
               {

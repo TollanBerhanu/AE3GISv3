@@ -51,7 +51,7 @@ export function PacketTable({ rows, follow, onFollowChange }: PacketTableProps) 
 
   const start = Math.max(0, Math.floor(view.top / ROW) - OVERSCAN);
   const end = Math.min(rows.length, Math.ceil((view.top + view.height) / ROW) + OVERSCAN);
-  const cols = 'grid grid-cols-[4.5rem_5.5rem_minmax(7rem,11rem)_minmax(7rem,11rem)_6.5rem_4rem_minmax(0,1fr)] gap-x-3 px-3';
+  const cols = 'grid grid-cols-[3.5rem_5rem_minmax(6.5rem,1fr)_minmax(6.5rem,1fr)_5.5rem_3rem_minmax(12rem,3fr)] gap-x-3 px-3';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col font-mono text-2xs">
@@ -77,9 +77,9 @@ export function PacketTable({ rows, follow, onFollowChange }: PacketTableProps) 
             <span className="text-right text-fg-muted">{(p.ts - t0).toFixed(6)}</span>
             <span className="truncate" title={p.src}>{p.src}</span>
             <span className="truncate" title={p.dst}>{p.dst}</span>
-            <span className={cn('truncate font-sans font-medium', protoClass(p.proto))}>{p.proto}</span>
+            <span className={cn('truncate font-sans font-medium', p.command ? 'text-danger' : protoClass(p.proto))}>{p.proto}</span>
             <span className="text-right text-fg-muted">{p.len}</span>
-            <span className="truncate text-fg" title={p.info}>{p.info}</span>
+            <span className={cn('truncate', p.command ? 'font-medium text-danger' : 'text-fg')} title={p.info}>{p.info}</span>
           </div>
         ))}
       </div>
