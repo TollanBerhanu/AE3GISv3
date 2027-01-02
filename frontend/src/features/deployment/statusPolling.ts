@@ -4,7 +4,7 @@
 import * as api from '@/api/client';
 import { useAppStore, type RuntimeStatus } from '@/store';
 import { toast } from '@/ui';
-import { refreshFromServer } from './actions';
+import { openNewVersion, refreshFromServer } from './actions';
 import { reportCheckpointJob, takeRestoredDesign } from './checkpoints';
 
 const FAST_MS = 1500;
@@ -14,13 +14,20 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let current: string | null = null;
 let lastJobId: string | null = null;
 let lastJobKind: string | null = null;
+/** The job stops a student's lab to start their copy again from its lesson. */
+let resetting = false;
+
+function follow(job: api.Job | null) {
+  lastJobId = job?.id ?? null;
+  lastJobKind = job?.kind ?? null;
+  resetting = !!job?.params?.reset;
+}
 
 export function stopPolling() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
   current = null;
-  lastJobId = null;
-  lastJobKind = null;
+  follow(null);
   useAppStore.getState().setActivity([]);
 }
 
@@ -40,7 +47,7 @@ async function tick(topologyId: string) {
     st.setActiveJob(rt.active_job ?? null);
     st.setActivity(rt.activity ?? []);
     st.setSavedState(rt.saved ?? null);
-    if (rt.update_available !== st.updateAvailable) st.setRecordMeta({ updateAvailable: rt.update_available });
+    if (rt.update?.id !== st.lessonUpdate?.id) st.setRecordMeta({ lessonUpdate: rt.update ?? null });
     if ((rt.deployed_at ?? null) !== st.deployedAt) st.setDeployedAt(rt.deployed_at ?? null);
     // Captures and traffic runs: poll briskly so their badges come and go on time.
     if (rt.activity?.length) delay = FAST_MS;
@@ -49,18 +56,22 @@ async function tick(topologyId: string) {
     // instead of silently overwriting the other change.
     // Going back to a checkpoint is our own change, and replaces them.
     const restoring = (rt.active_job?.kind ?? lastJobKind) === 'restore';
-    if (rt.version !== st.version) void (restoring ? takeRestoredDesign : refreshFromServer)(topologyId);
-
     const job = rt.active_job;
+    if (job) follow(job);
+    // A reset is opened when its job is done.
+    if (rt.version > (st.version ?? 0) && !resetting) void (restoring ? takeRestoredDesign : refreshFromServer)(topologyId);
+
     if (job) {
-      lastJobId = job.id;
-      lastJobKind = job.kind;
       delay = FAST_MS;
     } else if (lastJobId) {
       // The job we were watching finished: report how it ended.
       const finished = await api.getJob(lastJobId).catch(() => null);
-      lastJobId = null;
-      lastJobKind = null;
+      if (finished?.status === 'queued' || finished?.status === 'running') {
+        // This look began before the job did.
+        if (current === topologyId) startPolling(topologyId, finished);
+        return;
+      }
+      follow(null);
       if (finished) useAppStore.getState().setLastJob(finished);
       const details = { label: 'Details', onClick: () => useAppStore.getState().setJobDetailsOpen(true) };
       if (finished && (finished.kind === 'checkpoint' || finished.kind === 'restore')) {
@@ -69,9 +80,12 @@ async function tick(topologyId: string) {
       } else if (finished?.kind === 'submission') {
         // The copy of a submitted lab: only news when there is none.
         if (finished.status !== 'succeeded') toast.warning('Your instructor didn’t get a copy of your lab', { description: 'It couldn’t be saved. Your work is submitted all the same.', duration: 10000, action: details });
+      } else if (finished?.status === 'succeeded' && finished.params?.reset) {
+        openNewVersion(await api.getTopology(topologyId));
+        return;
       } else if (finished?.status === 'failed') {
         useAppStore.getState().setDeployStatus(rt.status as typeof st.deployStatus, finished.error ?? 'Job failed');
-        toast.error(finished.kind === 'deploy' ? 'Deploy failed' : 'Destroy failed', { description: finished.error ?? undefined, duration: 10000, action: details });
+        toast.error(finished.kind === 'deploy' ? 'Deploy failed' : finished.params?.reset ? 'Could not get the new version' : 'Destroy failed', { description: finished.error ?? undefined, duration: 10000, action: details });
       } else if (finished?.status === 'cancelled') {
         toast.info(finished.kind === 'deploy' ? 'Deploy cancelled' : 'Destroy cancelled', { action: details });
       } else if (finished?.status === 'succeeded') {
@@ -109,9 +123,11 @@ export function checkOnce(topologyId: string) {
   if (current !== topologyId) startPolling(topologyId);
 }
 
-/** Start (or restart) polling a topology's runtime. Safe to call repeatedly. */
-export function startPolling(topologyId: string) {
+/** Start (or restart) polling a topology's runtime. Safe to call repeatedly. `job`: one
+ *  just started, whose end is reported even if it is over before the first look. */
+export function startPolling(topologyId: string, job?: api.Job) {
   if (timer !== null) clearTimeout(timer);
+  if (job) follow(job);
   current = topologyId;
   timer = setTimeout(() => void tick(topologyId), 0);
 }

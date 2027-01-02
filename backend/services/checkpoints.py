@@ -10,7 +10,10 @@ leaves them as they are.
 Each is a file, ``<data_dir>/checkpoints/<topology id>/<checkpoint id>.json``::
 
     {"id", "name", "created_at": iso, "design": {the DESIGN_KEYS of the topology's data},
-     "source_version": int | None, "saved": a saved-state record | None}
+     "source_version": int | None, "source_lab": digest | None,
+     "saved": a saved-state record | None}
+
+(``source_*``: in a student's copy, which version of the lesson its lab was from.)
 
 Files, not a table, so an older AE3GIS still starts on the same data (Alembic
 refuses a database newer than its code) and the checkpoints are still there
@@ -39,6 +42,7 @@ from sqlalchemy.orm import Session
 from api.errors import Conflict, Invalid, NotFound
 from db.models import Job, Topology
 from domain import saved_state, validation
+from domain.lesson_update import DESIGN_KEYS, lab_digest
 from engine.base import EngineState
 from services import deployment, events, jobs, topologies
 from services.accounts import holds_lab
@@ -46,8 +50,6 @@ from services.jobs import JobRunner
 
 log = logging.getLogger(__name__)
 
-# The parts of a topology's data that describe the lab itself.
-DESIGN_KEYS = ("sites", "siteConnections", "layout")
 MAX_NAME = 80
 
 
@@ -59,14 +61,15 @@ def with_design(data: dict[str, Any] | None, design: dict[str, Any]) -> dict[str
     return {**{k: v for k, v in (data or {}).items() if k not in DESIGN_KEYS}, **design}
 
 
-def summary(record: dict[str, Any]) -> dict[str, Any]:
-    """What the API shows."""
+def summary(record: dict[str, Any], data: dict[str, Any] | None) -> dict[str, Any]:
+    """What the API shows, for a topology whose data is now ``data``."""
     saved = saved_state.summary(record.get("saved"))
     return {
         "id": record["id"],
         "name": record["name"],
         "created_at": record["created_at"],
         "nodes": saved["nodes"] if saved else 0,
+        "same_lab": lab_digest(record["design"]) == lab_digest(data),
     }
 
 
@@ -118,6 +121,7 @@ class Checkpoints:
         saved: dict[str, Any] | None,
         *,
         source_version: int | None = None,
+        source_lab: str | None = None,
     ) -> dict[str, Any]:
         record = {
             "id": uuid.uuid4().hex,
@@ -125,6 +129,7 @@ class Checkpoints:
             "created_at": datetime.now(UTC).isoformat(),
             "design": design,
             "source_version": source_version,
+            "source_lab": source_lab,
             "saved": saved,
         }
         self._write(topology_id, record)
@@ -271,10 +276,14 @@ class Checkpoints:
             topo = db.get(Topology, topology_id)
             state = EngineState.from_dict(topo.engine_state)
             saved = topo.saved_state if saved_state.refs(topo.saved_state) else None
-            design, source_version = design_of(topo.data), topo.source_version
+            design = design_of(topo.data)
+            source = {
+                "source_version": topo.source_version,
+                "source_lab": (topo.source_fingerprint or {}).get("lab"),
+            }
         if state:
             saved = await deployment.save_nodes(runner, job_id, topology_id, state)
-        record = self.add(topology_id, name, design, saved, source_version=source_version)
+        record = self.add(topology_id, name, design, saved, **source)
         runner.event(job_id, "checkpoint.saved", f"Saved checkpoint '{record['name']}'")
         return record
 
@@ -318,7 +327,12 @@ class Checkpoints:
             topo.engine_state = None
             topo.saved_state = record.get("saved")
             if topo.source_id and record.get("source_version") is not None:
+                # The lab is the lesson's of back then; the text stays today's.
                 topo.source_version = record["source_version"]
+                topo.source_fingerprint = {
+                    **(topo.source_fingerprint or {}),
+                    "lab": record.get("source_lab"),
+                }
             db.commit()
             topologies.update(db, topo, data=with_design(topo.data, record["design"]))
         runner.event(job_id, "checkpoint.restored", f"Going back to checkpoint '{record['name']}'")

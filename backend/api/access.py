@@ -31,7 +31,7 @@ from fastapi import Depends, Request, WebSocket
 from sqlalchemy.orm import Session
 
 from api.deps import get_db
-from api.errors import Forbidden, NotFound
+from api.errors import Conflict, Forbidden, NotFound
 from auth import current_identity, ws_identity
 from db.models import AgentChat, Job, Topology
 from services.accounts import Identity, teacher_of
@@ -104,6 +104,16 @@ def owned_topology(
     if request.method not in ("GET", "HEAD", "PUT"):
         refuse_while_paused(db, identity)
     return topo
+
+
+def lesson_of(db: Session, identity: Identity, topo: Topology) -> Topology:
+    """The lesson a copy was taken from, if the caller may still have it."""
+    source = db.get(Topology, topo.source_id) if topo.source_id else None
+    if source is None or not can_view(db, identity, source):
+        raise Conflict(
+            "This topology is not a copy of a topology published to you", code="no_source"
+        )
+    return source
 
 
 def check_job(db: Session, identity: Identity, job: Job | None, *, write: bool) -> Job:

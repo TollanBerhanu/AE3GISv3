@@ -20,7 +20,7 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set) => ({
   owner: null,
   published: false,
   sourceId: null,
-  updateAvailable: false,
+  lessonUpdate: null,
   submission: null,
 
   setBackendInfo: ({ id, name, status, version }) =>
@@ -79,7 +79,7 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set) => ({
       s.owner = null;
       s.published = false;
       s.sourceId = null;
-      s.updateAvailable = false;
+      s.lessonUpdate = null;
       s.submission = null;
     }, false, 'clearBackend'),
 });

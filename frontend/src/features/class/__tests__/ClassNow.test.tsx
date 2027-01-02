@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation } from 'react-router';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ClassNow as Now } from '@/api/client';
+import type { ClassNow as Now, Feedback } from '@/api/client';
 import { useAppStore } from '@/store';
 import { TooltipProvider } from '@/ui';
 import { ClassNow } from '../now/ClassNow';
@@ -10,17 +11,19 @@ vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
   getClassNow: vi.fn(),
   askForHelp: vi.fn(),
+  readFeedback: vi.fn(),
   listExercises: vi.fn().mockResolvedValue([]),
 }));
 const api = await import('@/api/client');
 
 const AT = new Date().toISOString();
-const now = (over: Partial<Now> = {}): Now => ({ paused_at: null, help_at: null, messages: [], stopped: [], ...over });
+const now = (over: Partial<Now> = {}): Now => ({ paused_at: null, help_at: null, messages: [], stopped: [], feedback: [], ...over });
 const msg = (id: number, text: string, to_you = false) => ({ id, text, at: AT, to_you });
 const user = (id: string, role: 'student' | 'instructor') => ({ id, username: id, role, must_change_password: false, env_managed: false });
 
+const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
 const page = async () => {
-  const view = render(<TooltipProvider><input aria-label="terminal" /><InstructorButton /><ClassNow /></TooltipProvider>);
+  const view = render(<MemoryRouter><TooltipProvider><input aria-label="terminal" /><InstructorButton /><ClassNow /><Where /></TooltipProvider></MemoryRouter>);
   await act(async () => {});
   return view;
 };
@@ -31,7 +34,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   vi.mocked(api.getClassNow).mockResolvedValue(now());
-  useAppStore.setState({ authRequired: true, user: user('ana', 'student'), backendId: null });
+  useAppStore.setState({ authRequired: true, user: user('ana', 'student'), backendId: null, sourceId: null });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -56,18 +59,38 @@ describe('what a student hears', () => {
   it('says who stopped their lab and what became of their work, until they read it', async () => {
     const stop = (id: string, minute: number, over: Partial<Now['stopped'][number]> = {}) => ({ id, name: 'Two subnets', at: `2027-01-01T10:0${minute}:00Z`, saved: false, by_instructor: true, ...over });
     const view = await page();
-    vi.mocked(api.getClassNow).mockResolvedValue(now({ stopped: [stop('j1', 1)] }));
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ stopped: [stop('j1', 1)], messages: [msg(7, 'Ten more minutes')] }));
     await poll();
-    expect(screen.getByRole('status')).toHaveTextContent(/Your instructor stopped your lab “Two subnets”. It was not saved/);
-    fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.getByText(/^Your instructor stopped your lab “Two subnets”. It was not saved/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Got it' })[1]);
+    expect(screen.queryByText(/stopped your lab/)).toBeNull();
+    expect(screen.getByText('Ten more minutes')).toBeInTheDocument(); // closed on its own
     view.unmount();
     await page(); // the same news is no news
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.queryByText(/stopped your lab/)).toBeNull();
     vi.mocked(api.getClassNow).mockResolvedValue(now({ stopped: [stop('j2', 2, { saved: true, by_instructor: false }), stop('j1', 1)] }));
     await poll();
-    expect(screen.getByRole('status')).toHaveTextContent(/An admin stopped your lab “Two subnets”. It was saved first/);
-    expect(screen.getByRole('status')).not.toHaveTextContent(/not saved/);
+    expect(screen.getByText(/stopped your lab/)).toHaveTextContent(/^An admin stopped your lab “Two subnets”. It was saved first/);
+  });
+
+  it('tells them that their work was looked at, and leads there', async () => {
+    const said = (number: number, over: Partial<Feedback> = {}): Feedback => ({ exercise_id: 'e1', title: 'Share a page', topology_id: 'lesson', number, at: AT, met: 5, total: 6, comments: 2, ...over });
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ feedback: [said(2), said(1, { met: null, comments: 0 })] }));
+    vi.mocked(api.readFeedback).mockImplementation(async (f) => now({ feedback: f.number === 2 ? [said(1)] : [] }));
+    await page();
+    expect(screen.getByText('Your instructor looked at your work on “Share a page”, try 2.')).toBeInTheDocument();
+    expect(screen.getByText(/^5 of 6 goals met · 2 comments · /)).toBeInTheDocument();
+    // Elsewhere: to the lesson, which opens on what is new and marks it read there.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Show' })[0]);
+    expect(screen.getByTestId('where')).toHaveTextContent('/t/lesson');
+    expect(api.readFeedback).not.toHaveBeenCalled();
+    // In it: the exercise opens beside what they are doing.
+    act(() => useAppStore.setState({ backendId: 'copy', sourceId: 'lesson', exercisesOpen: false }));
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Show' })[0]); });
+    expect(useAppStore.getState()).toMatchObject({ exercisesOpen: true, activeExerciseId: 'e1' });
+    expect(api.readFeedback).toHaveBeenCalledExactlyOnceWith(said(2));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Got it' })); });
+    expect(screen.queryByText(/looked at your work/)).toBeNull();
   });
 
   it('covers everything while the class is paused, and goes by itself', async () => {

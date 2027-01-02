@@ -120,6 +120,18 @@ describe('LibraryRoute', () => {
     expect(rows).toEqual([['alice', 'tess'], ['dana', 'root']]);
   });
 
+  it('shows who is on an older version of the lesson being followed', async () => {
+    signIn('instructor');
+    const copyOf = (who: string, extra: Partial<TopologySummary> = {}) =>
+      topo(`c-${who}`, 'ICS lesson', { owner: { id: who, username: who, role: 'student' }, source_id: 'l1', ...extra });
+    const old = copyOf('alice', { status: 'deployed', holds_lab: true, update_available: true, update: { kind: 'lab', parts: [], id: 'u1' } });
+    vi.mocked(api.listTopologies).mockResolvedValue([LESSON, old, copyOf('bob')]);
+    await renderLibrary('/?s=students&lesson=l1');
+    const lessonCells = within(screen.getByRole('table')).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1].textContent);
+    expect(lessonCells).toEqual(['deployedolder version', 'idle']);
+    expect(screen.getByText('2 of 2 started · 1 running · 1 on an older version')).toBeInTheDocument();
+  });
+
   it('gives an instructor every section but Staff, opening on their own topologies', async () => {
     signIn('instructor');
     await renderLibrary();

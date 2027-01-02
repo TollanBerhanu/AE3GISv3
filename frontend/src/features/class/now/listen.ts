@@ -1,5 +1,5 @@
-// What a student hears from their instructor: messages, a pause, that somebody stopped
-// their lab, and that they asked for help. One poller for the whole app, running while a student is signed in; it also
+// What a student hears from their instructor: messages, a word on their work, a pause,
+// that somebody stopped their lab, and that they asked for help. One poller for the whole app, running while a student is signed in; it also
 // is what tells the instructor that they are here. Its own small store: none of it is
 // saved or undoable.
 import { create } from 'zustand';
@@ -22,12 +22,16 @@ interface ClassNowStore extends api.ClassNow {
   stopsSeen: string;
 }
 
-const QUIET: api.ClassNow = { paused_at: null, help_at: null, messages: [], stopped: [] };
+const QUIET: api.ClassNow = { paused_at: null, help_at: null, messages: [], stopped: [], feedback: [] };
 
 export const useClassNow = create<ClassNowStore>()(() => ({ ...QUIET, seen: 0, stopsSeen: '' }));
 
 function read(key: string): string {
   try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
+}
+
+function remember(key: string, what: string): void {
+  try { localStorage.setItem(key, what); } catch { /* shown again next time */ }
 }
 
 function take(now: api.ClassNow): void {
@@ -63,16 +67,33 @@ export function followClass(): () => void {
   };
 }
 
-/** "Got it": everything so far is read. */
-export function newsRead(): void {
-  const was = useClassNow.getState();
-  const seen = Math.max(was.seen, ...was.messages.map((m) => m.id));
-  const stopsSeen = was.stopped[0]?.at ?? was.stopsSeen;
-  try {
-    localStorage.setItem(seenKey(), String(seen));
-    localStorage.setItem(stopsSeenKey(), stopsSeen);
-  } catch { /* shown again next time */ }
-  useClassNow.setState({ seen, stopsSeen });
+/** The messages so far are read. */
+export function messagesRead(): void {
+  const { messages, seen: was } = useClassNow.getState();
+  const seen = Math.max(was, ...messages.map((m) => m.id));
+  remember(seenKey(), String(seen));
+  useClassNow.setState({ seen });
+}
+
+/** They know that these labs were stopped. */
+export function stopsRead(): void {
+  const { stopped, stopsSeen: was } = useClassNow.getState();
+  const stopsSeen = stopped[0]?.at ?? was;
+  remember(stopsSeenKey(), stopsSeen);
+  useClassNow.setState({ stopsSeen });
+}
+
+/** What was said about these tries is read. Quiet: a failure shows it again. */
+export async function feedbackRead(items: api.Feedback[]): Promise<void> {
+  for (const f of items) {
+    useClassNow.setState((s) => ({ feedback: s.feedback.filter((x) => x !== f) }));
+    try { take(await api.readFeedback(f)); } catch { /* it comes back with the next look */ }
+  }
+}
+
+/** An exercise is on screen: so is what was said about it. */
+export function feedbackSeen(exerciseId: string): void {
+  void feedbackRead(useClassNow.getState().feedback.filter((f) => f.exercise_id === exerciseId));
 }
 
 export async function askForHelp(asking: boolean): Promise<void> {

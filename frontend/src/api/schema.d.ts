@@ -638,11 +638,32 @@ export interface paths {
         };
         /**
          * Get Now
-         * @description For a student: what their instructor said, whether the class is paused, and
-         *     their labs somebody else stopped (empty for anyone else).
+         * @description For a student: what their instructor said, to them and about what they handed
+         *     in, whether the class is paused, and their labs somebody else stopped (empty for
+         *     anyone else).
          */
         get: operations["get_now_api_v1_class_now_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/now/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Read Feedback
+         * @description A student read what their instructor said about one of their tries.
+         */
+        put: operations["read_feedback_api_v1_class_now_feedback_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -858,6 +879,53 @@ export interface paths {
          * @description Delete it with every student's tries and the labs they submitted.
          */
         delete: operations["delete_exercise_api_v1_exercises__exercise_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/ai-try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Try
+         * @description The AI student at work on it, else the last one's report (null: none yet).
+         */
+        get: operations["get_ai_try_api_v1_exercises__exercise_id__ai_try_get"];
+        put?: never;
+        /**
+         * Start Ai Try
+         * @description Let an AI with a student's view of the saved exercise try it, in a lab of its own
+         *     that is deployed for this and removed afterwards. Read it back with GET until
+         *     ``running`` is false. While one is at it, this returns that one. 409 ``agent_off``
+         *     without a model, ``ai_student_busy`` when enough are at work on this host.
+         */
+        post: operations["start_ai_try_api_v1_exercises__exercise_id__ai_try_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/ai-try/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Ai Try
+         * @description Stop it where it is; what it did so far stays readable, and its lab goes.
+         */
+        post: operations["stop_ai_try_api_v1_exercises__exercise_id__ai_try_stop_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1807,7 +1875,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Destroy */
+        /**
+         * Destroy
+         * @description Stop the lab (a job). ``reset`` does in one go what this and then ``POST
+         *     .../reset`` would: nothing of the copy is kept but its checkpoints.
+         */
         post: operations["destroy_api_v1_topologies__topology_id__destroy_post"];
         delete?: never;
         options?: never;
@@ -1999,7 +2071,7 @@ export interface paths {
         put?: never;
         /**
          * Start Exercise
-         * @description Start the clock, or, after submitting, a new try (the first one is kept). An
+         * @description Start the clock, or, after submitting, a new try (the ones before are kept). An
          *     exercise with a lab setup runs that first (``busy``), and runs it again when the
          *     lab was deployed since; when only what it had running there ended, that starts
          *     again (``needs_setup_again`` says when either is due). 409 ``bad_state`` when it
@@ -2094,6 +2166,29 @@ export interface paths {
          */
         get: operations["list_topology_jobs_api_v1_topologies__topology_id__jobs_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/lesson-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Take Lesson Text
+         * @description Take the new words of the lesson this is a copy of: tutorials, scenarios, and the
+         *     name and description unless you changed yours. Works at any time: the design, a
+         *     running lab, its saved state and exercises stay as they are. 409 ``lab_changed``
+         *     when the lab changed as well, ``no_source`` as for a reset.
+         */
+        put: operations["take_lesson_text_api_v1_topologies__topology_id__lesson_text_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2204,9 +2299,9 @@ export interface paths {
         /**
          * Reset Topology
          * @description Replace a copy's design with its source's latest (your edits to it are
-         *     lost). The lab must be destroyed first (409 ``bad_state``); its saved
-         *     state is discarded; its checkpoints stay. 409 ``no_source`` when it is not
-         *     a copy or its source is gone or no longer published.
+         *     lost). The lab must be down (409 ``bad_state``; ``destroy?reset=true`` stops it
+         *     and then does this); its saved state is discarded; its checkpoints stay. 409
+         *     ``no_source`` when it is not a copy or its source is gone or no longer published.
          */
         post: operations["reset_topology_api_v1_topologies__topology_id__reset_post"];
         delete?: never;
@@ -2781,6 +2876,133 @@ export interface components {
             explanation?: string | null;
             /** Topology Id */
             topology_id?: string | null;
+        };
+        /** AiTryGoal */
+        AiTryGoal: {
+            /** Answer */
+            answer?: string | null;
+            /**
+             * Hint
+             * @default false
+             */
+            hint: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "choice" | "written";
+            /** Met */
+            met: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Title */
+            title: string;
+            /**
+             * Tries
+             * @default 0
+             */
+            tries: number;
+            /** Verdict */
+            verdict?: ("clear" | "unclear" | "stuck") | null;
+        };
+        /**
+         * AiTryOut
+         * @description An AI student's go at an exercise (``services.ai_student``).
+         */
+        AiTryOut: {
+            /** Ended */
+            ended?: ("finished" | "limit" | "silent" | "stopped" | "problem") | null;
+            /** Exercise Version */
+            exercise_version: number;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Goals
+             * @default []
+             */
+            goals: components["schemas"]["AiTryGoal"][];
+            /**
+             * Met
+             * @default 0
+             */
+            met: number;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Outdated
+             * @default false
+             */
+            outdated: boolean;
+            /**
+             * Overall
+             * @default
+             */
+            overall: string;
+            /** Problem */
+            problem?: string | null;
+            /** Running */
+            running: boolean;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "deploy" | "setup" | "work" | "submit" | "done";
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Steps
+             * @default []
+             */
+            steps: components["schemas"]["AiTryStep"][];
+            /** Time S */
+            time_s?: number | null;
+            /** Total */
+            total: number;
+            /**
+             * Usage
+             * @default {}
+             */
+            usage: {
+                [key: string]: number;
+            };
+        };
+        /** AiTryStep */
+        AiTryStep: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "say" | "command" | "read" | "check" | "answer" | "hint";
+            /** Ok */
+            ok?: boolean | null;
+            /**
+             * Output
+             * @default
+             */
+            output: string;
+            /** Text */
+            text: string;
+            /**
+             * Where
+             * @default
+             */
+            where: string;
         };
         /** ApiTokenCreated */
         ApiTokenCreated: {
@@ -3469,6 +3691,11 @@ export interface components {
             name: string;
             /** Nodes */
             nodes: number;
+            /**
+             * Same Lab
+             * @default false
+             */
+            same_lab: boolean;
         };
         /** ClassMessageIn */
         ClassMessageIn: {
@@ -3496,6 +3723,8 @@ export interface components {
          * @description What a student's instructor says, asked for every few seconds.
          */
         ClassNowOut: {
+            /** Feedback */
+            feedback: components["schemas"]["FeedbackOut"][];
             /** Help At */
             help_at?: string | null;
             /** Messages */
@@ -4307,6 +4536,53 @@ export interface components {
             /** Warnings */
             warnings: number;
         };
+        /** EarlierGoal */
+        EarlierGoal: {
+            /** Answer */
+            answer?: string | null;
+            /** Comment */
+            comment?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "choice" | "written";
+            /** Met */
+            met: boolean;
+            /**
+             * New
+             * @default false
+             */
+            new: boolean;
+            /** Title */
+            title: string;
+        };
+        /**
+         * EarlierTry
+         * @description A try handed in before the one on screen, to read.
+         */
+        EarlierTry: {
+            /** Goals */
+            goals: components["schemas"]["EarlierGoal"][];
+            /** Met */
+            met: number;
+            /** Number */
+            number: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Submitted At
+             * Format: date-time
+             */
+            submitted_at: string;
+            /** Total */
+            total: number;
+        };
         /** EventOut */
         EventOut: {
             /** Data */
@@ -4651,6 +4927,8 @@ export interface components {
         ExerciseView: {
             busy?: components["schemas"]["ExerciseBusy"] | null;
             current_try?: components["schemas"]["TryView"] | null;
+            /** Earlier */
+            earlier?: components["schemas"]["EarlierTry"][];
             /** Goals */
             goals: components["schemas"]["GoalView"][];
             /** Has Setup */
@@ -4684,6 +4962,43 @@ export interface components {
             title: string;
             /** Tutor Allowed */
             tutor_allowed: boolean;
+        };
+        /**
+         * FeedbackOut
+         * @description A try the student's instructor looked at since they last read what was said.
+         */
+        FeedbackOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Comments */
+            comments: number;
+            /** Exercise Id */
+            exercise_id: string;
+            /** Met */
+            met?: number | null;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /** Topology Id */
+            topology_id: string;
+            /** Total */
+            total: number;
+        };
+        /** FeedbackReadIn */
+        FeedbackReadIn: {
+            /** Exercise Id */
+            exercise_id: string;
+            /** Number */
+            number: number;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
         };
         /** FlowSampleOut */
         FlowSampleOut: {
@@ -4921,6 +5236,11 @@ export interface components {
             met: boolean;
             /** Met At */
             met_at?: string | null;
+            /**
+             * New
+             * @default false
+             */
+            new: boolean;
             /** Outcome */
             outcome?: ("unmet" | "error") | null;
             /**
@@ -4930,6 +5250,11 @@ export interface components {
             pick_many: boolean;
             /** Problem */
             problem?: string | null;
+            /**
+             * Reviewed
+             * @default false
+             */
+            reviewed: boolean;
             /** Title */
             title: string;
         };
@@ -5245,6 +5570,44 @@ export interface components {
             submitted: number;
             /** To Read */
             to_read: number;
+        };
+        /**
+         * LessonUpdate
+         * @description What a student's copy can take from its lesson, which changed since. ``text``: only
+         *     words (``parts``: which, e.g. ``tutorials``), taken with ``PUT .../lesson-text`` while
+         *     the lab runs. ``lab``: devices or links too, taken by starting again (``.../reset``).
+         */
+        LessonUpdate: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "lab";
+            /**
+             * Parts
+             * @default []
+             */
+            parts: string[];
+        };
+        /**
+         * LessonWork
+         * @description A student's own, over the exercises of a lesson: how many they handed in and
+         *     are at, the goals met in what they handed in last of each, and how many tries
+         *     their instructor said something new about.
+         */
+        LessonWork: {
+            /** Feedback */
+            feedback: number;
+            /** Handed In */
+            handed_in: number;
+            /** In Progress */
+            in_progress: number;
+            /** Met */
+            met: number;
+            /** Total */
+            total: number;
         };
         /**
          * LinkConditionsIn
@@ -6071,6 +6434,7 @@ export interface components {
             status: string;
             /** Topology Id */
             topology_id: string;
+            update?: components["schemas"]["LessonUpdate"] | null;
             /**
              * Update Available
              * @default false
@@ -6438,10 +6802,10 @@ export interface components {
         };
         /** StudentProgress */
         StudentProgress: {
-            first?: components["schemas"]["ProgressTry"] | null;
             /** Id */
             id: string;
-            latest?: components["schemas"]["ProgressTry"] | null;
+            /** Tries */
+            tries: components["schemas"]["ProgressTry"][];
             /** Username */
             username: string;
         };
@@ -6473,7 +6837,8 @@ export interface components {
         };
         /**
          * SubmittedLab
-         * @description The copy of a student's lab kept at Submit (``none``: there was no lab).
+         * @description The copy of a student's lab kept at Submit (``none``: there was no lab;
+         *     ``dropped``: the first and the latest try keep theirs, this was one between).
          */
         SubmittedLab: {
             /** Error */
@@ -6484,7 +6849,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "saving" | "saved" | "none" | "failed";
+            status: "saving" | "saved" | "none" | "failed" | "dropped";
         };
         /** TemporaryPasswordOut */
         TemporaryPasswordOut: {
@@ -6502,6 +6867,8 @@ export interface components {
         };
         /** TopologyRecord */
         TopologyRecord: {
+            /** Copies Behind */
+            copies_behind?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -6549,6 +6916,7 @@ export interface components {
              * @default 0
              */
             tutorials: number;
+            update?: components["schemas"]["LessonUpdate"] | null;
             /**
              * Update Available
              * @default false
@@ -6561,6 +6929,7 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+            work?: components["schemas"]["LessonWork"] | null;
         };
         /** TopologySummary */
         TopologySummary: {
@@ -6600,6 +6969,7 @@ export interface components {
              * @default 0
              */
             tutorials: number;
+            update?: components["schemas"]["LessonUpdate"] | null;
             /**
              * Update Available
              * @default false
@@ -6612,6 +6982,7 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+            work?: components["schemas"]["LessonWork"] | null;
         };
         /** TopologyUpdate */
         TopologyUpdate: {
@@ -8133,6 +8504,41 @@ export interface operations {
             };
         };
     };
+    read_feedback_api_v1_class_now_feedback_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackReadIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassNowOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ask_for_help_api_v1_class_now_help_put: {
         parameters: {
             query?: never;
@@ -8559,6 +8965,105 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_try_api_v1_exercises__exercise_id__ai_try_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTryOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_ai_try_api_v1_exercises__exercise_id__ai_try_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_ai_try_api_v1_exercises__exercise_id__ai_try_stop_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTryOut"] | null;
+                };
             };
             /** @description Validation Error */
             422: {
@@ -10378,6 +10883,8 @@ export interface operations {
             query?: {
                 /** @description Save every node's filesystem first; the next deploy resumes from it. */
                 save?: boolean;
+                /** @description A copy of a lesson: then start again from the lesson as it is now. */
+                reset?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -10927,6 +11434,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_lesson_text_api_v1_topologies__topology_id__lesson_text_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopologyRecord"];
                 };
             };
             /** @description Validation Error */

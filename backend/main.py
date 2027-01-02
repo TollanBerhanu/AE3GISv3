@@ -59,6 +59,7 @@ from services import scenario as scenario_service
 from services import traffic as traffic_service
 from services.agent import mcp as agent_mcp
 from services.agent import runner as agent_runner
+from services.ai_student import AiStudent
 from services.artifacts import ArtifactStore
 from services.checkpoints import Checkpoints
 from services.class_live import ClassLive
@@ -143,6 +144,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     runner.submissions = Submissions(settings.submissions_dir, runner)
     runner.submissions.register()
     runner.exercises = ExerciseRuns(runner)
+    runner.ai_student = AiStudent(runner)
     runner.classes = ClassLive(runner)
     image_manager = ImageManager(settings, runner, Sources(settings, node_catalog.sources()))
     image_manager.register()
@@ -216,6 +218,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
         for task in always:
             task.cancel()
         runner.exercises.cancel_all()
+        runner.ai_student.cancel_all()
         # Long builds are cancelled rather than awaited, so a restart (or a dev
         # reload) does not hang on them; everything else finishes.
         await runner.shutdown(cancel_kinds=SHUTDOWN_CANCEL_KINDS, stop_kinds=SHUTDOWN_STOP_KINDS)

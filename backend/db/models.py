@@ -102,12 +102,14 @@ class Topology(Base):
     # when accounts are turned on). A staff member's published topologies are
     # visible to their students, who work on a copy: ``source_id`` /
     # ``source_version`` name the published topology and the version the copy
-    # was taken from. No foreign keys (migration 0007): the services keep these
-    # consistent.
+    # was taken from, ``source_fingerprint`` what that version said and built
+    # (``domain.lesson_update``; None for a copy from before 0015). No foreign keys
+    # (migration 0007): the services keep these consistent.
     owner_id = Column(String, nullable=True, index=True)
     published = Column(Boolean, default=False, server_default=false(), nullable=False)
     source_id = Column(String, nullable=True)
     source_version = Column(Integer, nullable=True)
+    source_fingerprint = Column(JSON, nullable=True)
     # A student's copy whose lesson was unpublished or deleted: hidden at once,
     # its lab destroyed and the row deleted in the background (services.lessons).
     retired_at = Column(UtcDateTime, nullable=True)
@@ -334,6 +336,8 @@ class Exercise(Base):
     tutor_allowed = Column(Boolean, default=False, server_default=false(), nullable=False)
     # Students learn what they met only once they submit.
     results_at_submit = Column(Boolean, default=False, server_default=false(), nullable=False)
+    # How the last AI student got on with it (``services.ai_student``).
+    ai_try = Column(JSON, nullable=True)
     version = Column(Integer, default=1, nullable=False)
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
     updated_at = Column(UtcDateTime, default=utcnow, onupdate=utcnow, nullable=False)
@@ -342,8 +346,8 @@ class Exercise(Base):
 class ExerciseTry(Base):
     """One go at an exercise, from Start to Submit. It belongs to the exercise and
     the student, not to the student's copy, so it outlives an unpublished lesson.
-    A student's first try and their latest are kept. ``user_id`` is ``""`` with
-    accounts off (no foreign key: the services keep it consistent)."""
+    All of a student's tries are kept (``services.exercises.KEEP_TRIES``).
+    ``user_id`` is ``""`` with accounts off (no foreign key: the services keep it consistent)."""
 
     __tablename__ = "exercise_tries"
     __table_args__ = (

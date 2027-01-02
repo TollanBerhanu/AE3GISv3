@@ -36,6 +36,7 @@ from services.joblogs import JobLogStore
 
 if TYPE_CHECKING:
     from config import Settings
+    from services.ai_student import AiStudent
     from services.artifacts import ArtifactStore
     from services.checkpoints import Checkpoints
     from services.class_live import ClassLive
@@ -222,6 +223,8 @@ class JobRunner:
         self.submissions: Submissions | None = None
         # Exercise runs in progress (services.exercise_runs), set by the app.
         self.exercises: ExerciseRuns | None = None
+        # AI students trying exercises (services.ai_student), set by the app.
+        self.ai_student: AiStudent | None = None
         # Pausing a class (services.class_live), set by the app.
         self.classes: ClassLive | None = None
         # The live lab view (services.pulse.PulseService), set by its ``register``.

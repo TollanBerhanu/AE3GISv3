@@ -14,7 +14,8 @@ unearned explanations never leave the server for a student. They are in no
 topology JSON (so in no record, export or copy), no job, event or log, and the
 agent's tools read ``agent_view``, which never has more than the student's.
 
-**A try** runs from Start to Submit; the first and the latest one are kept.
+**A try** runs from Start to Submit. Starting over makes another and keeps the ones
+before, with what the instructor said about them (``KEEP_TRIES``).
 Everything that changes one goes through ``_edit``, which re-reads the row under
 a lock: a check that finishes while the student opens a hint loses neither.
 
@@ -28,7 +29,7 @@ import copy
 import threading
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import delete as sql_delete
@@ -49,6 +50,14 @@ Json = dict[str, Any]
 
 # Whoever has no account (accounts off).
 NOBODY = ""
+
+# Tries kept per student and exercise: the first one and the newest. Nobody gets here
+# by working; it bounds what starting over again and again can store.
+KEEP_TRIES = 20
+
+# An instructor goes through a try goal by goal. The student is told once, when they
+# have been done for this long.
+FEEDBACK_AFTER = timedelta(minutes=1)
 
 # Tries are read, changed and written back whole; requests (threads) and checks
 # (the loop) both do it.
@@ -183,15 +192,17 @@ def copy_all(db: Session, source_id: str, target_id: str) -> None:
     for ex in db.scalars(
         select(Exercise).where(Exercise.topology_id == source_id).order_by(Exercise.created_at)
     ):
-        db.add(
-            Exercise(
-                topology_id=target_id,
-                version=1,
-                created_at=ex.created_at,  # their order
-                **{k: copy.deepcopy(getattr(ex, k)) for k in FIELDS},
-            )
-        )
+        db.add(copy_one(ex, target_id))
     db.commit()
+
+
+def copy_one(ex: Exercise, target_id: str) -> Exercise:
+    return Exercise(
+        topology_id=target_id,
+        version=1,
+        created_at=ex.created_at,  # their order
+        **{k: copy.deepcopy(getattr(ex, k)) for k in FIELDS},
+    )
 
 
 # ── tries ───────────────────────────────────────────────────────────
@@ -227,22 +238,18 @@ def running_try(db: Session, ex: Exercise, user_id: str) -> ExerciseTry:
 
 def begin(db: Session, ex: Exercise, user_id: str, *, setup_at: datetime | None) -> ExerciseTry:
     """A new try, its clock starting now; the one in progress if there is one
-    (a second click). Of the finished ones only the first is kept beside it."""
+    (a second click)."""
     with _LOCK:
         db.expire_all()
-        last = latest_try(db, ex, user_id)
+        before = tries_of(db, [ex.id], user_id).get(ex.id, [])
+        last = before[-1] if before else None
         if last is not None and last.submitted_at is None:
             if setup_at is not None:
                 last.setup_at = setup_at
             db.commit()
             return last
-        db.execute(
-            sql_delete(ExerciseTry).where(
-                ExerciseTry.exercise_id == ex.id,
-                ExerciseTry.user_id == user_id,
-                ExerciseTry.number > 1,
-            )
-        )
+        for old in before[1 : 2 - KEEP_TRIES]:
+            db.delete(old)
         t = ExerciseTry(
             exercise_id=ex.id,
             user_id=user_id,
@@ -545,6 +552,8 @@ def student_view(
                 "choices": g.get("choices") or [],
                 "pick_many": g["kind"] == "choice" and domain.picks_many(g),
                 "comment": p.get("comment") or None,
+                "reviewed": domain.reviewed(p),
+                "new": domain.unseen(p),
             }
         )
     limit = t.time_limit_min if submitted else ex.time_limit_min
@@ -581,10 +590,121 @@ def student_view(
         "needs_setup_again": stale,
         "goals": goals,
         "current_try": current,
+        "earlier": [_earlier(ex, old) for old in reversed(tries[:-1])],
         "busy": busy,
         "problem": problem,
         "now": utcnow(),
     }
+
+
+def _earlier(ex: Exercise, t: ExerciseTry) -> Json:
+    """A try they handed in before the one on screen: what they wrote and what was
+    said about it. Without the hints and explanations, which starting over closed."""
+    goals = []
+    for g in _goals_of(ex, t):
+        p = domain.current(g, (t.progress or {}).get(g["id"]))
+        goals.append(
+            {
+                **{k: g[k] for k in ("id", "title", "kind")},
+                "met": domain.met(g, p),
+                "answer": p.get("answer"),
+                "comment": p.get("comment") or None,
+                "new": domain.unseen(p),
+            }
+        )
+    return {
+        "number": t.number,
+        "started_at": t.started_at,
+        "submitted_at": t.submitted_at,
+        "met": sum(g["met"] for g in goals),
+        "total": len(goals),
+        "goals": goals,
+    }
+
+
+# ── what the instructor said ────────────────────────────────────────
+
+
+def _feedback(ex: Exercise, t: ExerciseTry) -> Json | None:
+    """What the student hasn't read yet of their instructor's look at a try."""
+    goals = _goals_of(ex, t)
+    now = {g["id"]: domain.current(g, (t.progress or {}).get(g["id"])) for g in goals}
+    fresh = [p for p in now.values() if domain.unseen(p)]
+    at = max((domain.parse(p["reviewed_at"]) for p in fresh), default=None)
+    if at is None or utcnow() - at < FEEDBACK_AFTER:
+        return None
+    told = t.submitted_at is not None or not ex.results_at_submit
+    return {
+        "exercise_id": ex.id,
+        "title": ex.title,
+        "topology_id": ex.topology_id,
+        "number": t.number,
+        "at": at,
+        "met": sum(domain.met(g, now[g["id"]]) for g in goals) if told else None,
+        "total": len(goals),
+        "comments": sum(bool(p.get("comment")) for p in fresh),
+    }
+
+
+def feedback_for(db: Session, user_id: str, teacher_id: str) -> list[Json]:
+    """The tries their instructor looked at since this student last read what was said,
+    the newest first. Only of lessons they can open."""
+    rows = db.execute(
+        select(Exercise, ExerciseTry)
+        .join(Exercise, Exercise.id == ExerciseTry.exercise_id)
+        .join(Topology, Topology.id == Exercise.topology_id)
+        .where(
+            ExerciseTry.user_id == user_id,
+            Topology.owner_id == teacher_id,
+            Topology.published.is_(True),
+        )
+    )
+    found = [f for f in (_feedback(ex, t) for ex, t in rows) if f is not None]
+    return sorted(found, key=lambda f: f["at"], reverse=True)
+
+
+def read_feedback(
+    db: Session, user_id: str, exercise_id: str, number: int, *, until: datetime
+) -> None:
+    """They read what their instructor said about a try, up to a moment: what was said
+    since is still new."""
+    ex = db.get(Exercise, exercise_id)
+    if ex is None:
+        raise NotFound("Exercise")
+
+    def change(_: ExerciseTry, progress: Json) -> None:
+        for p in progress.values():
+            at = domain.parse(p.get("reviewed_at"))
+            if at is not None and at <= until:
+                p["seen_at"] = p["reviewed_at"]
+
+    _edit(db, numbered_try(db, ex, user_id, number).id, change)
+
+
+def work_by_topology(db: Session, topology_ids: set[str], user_id: str) -> dict[str, Json]:
+    """For a student, per lesson: how many of its exercises they handed in or are at,
+    the goals met in what they handed in last, and how many tries have something new
+    from their instructor. Lessons they have started none of are left out."""
+    found = db.scalars(select(Exercise).where(Exercise.topology_id.in_(topology_ids))).all()
+    tries = tries_of(db, [ex.id for ex in found], user_id)
+    out: dict[str, Json] = {}
+    for ex in found:
+        mine = tries.get(ex.id)
+        if not mine:
+            continue
+        row = out.setdefault(
+            ex.topology_id,
+            {"handed_in": 0, "in_progress": 0, "met": 0, "total": 0, "feedback": 0},
+        )
+        row["in_progress"] += mine[-1].submitted_at is None
+        row["feedback"] += sum(_feedback(ex, t) is not None for t in mine)
+        done = next((t for t in reversed(mine) if t.submitted_at is not None), None)
+        if done is not None:
+            seen = _earlier(ex, done)
+            row["handed_in"] += 1
+            row["met"] += seen["met"]
+            row["total"] += seen["total"]
+    return out
 
 
 def count_by_topology(db: Session, topology_ids: set[str]) -> dict[str, int]:
@@ -722,11 +842,14 @@ def agent_view(views: list[Json]) -> list[Json]:
             "goals": [
                 {
                     **{k: g[k] for k in ("title", "kind", "hint", "explanation", "answer")},
-                    **{k: g[k] for k in ("comment", "problem", "lost")},
+                    **{k: g[k] for k in ("comment", "problem", "lost", "choices", "pick_many")},
                     "met": g["met"] if _told(v) else None,
                     "unopened_hint": g["has_hint"] and g["hint"] is None,
                     "waits": bool(
-                        g["kind"] == "written" and g["answer"] and not g["met"] and not g["comment"]
+                        g["kind"] == "written"
+                        and g["answer"]
+                        and not g["met"]
+                        and not g["reviewed"]
                     ),
                 }
                 for g in v["goals"]
@@ -848,8 +971,8 @@ def try_out(ex: Exercise, t: ExerciseTry, paused_at: datetime | None = None) -> 
 
 
 def class_progress(db: Session, runner: JobRunner, topo: Topology, ex: Exercise) -> Json:
-    """Every student of the class the topology is taught to, with their first
-    try and, if they started over, their latest."""
+    """Every student of the class the topology is taught to, with their tries, the
+    first one first."""
 
     paused = db.scalar(select(Class.paused_at).where(Class.instructor_id == topo.owner_id))
 
@@ -879,12 +1002,7 @@ def class_progress(db: Session, runner: JobRunner, topo: Topology, ex: Exercise)
         "time_limit_min": ex.time_limit_min,
         "goals": [{"id": g["id"], "title": g["title"], "kind": g["kind"]} for g in ex.goals or []],
         "students": [
-            {
-                "id": uid,
-                "username": name,
-                "first": shown(tries[uid][0]) if tries.get(uid) else None,
-                "latest": shown(tries[uid][-1]) if len(tries.get(uid, [])) > 1 else None,
-            }
+            {"id": uid, "username": name, "tries": [shown(t) for t in tries.get(uid, [])]}
             for uid, name in students
         ],
     }

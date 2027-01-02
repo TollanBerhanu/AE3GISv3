@@ -99,7 +99,7 @@ export function LiveClass({ instructor, q, howToJoin, onStudent, onLab }: {
         </table>
         {rows.length ? null : <p className="px-3 py-6 text-center text-xs text-fg-muted">Nobody matches “{q}”.</p>}
       </div>
-      {work ? <ProgressSheet exercises={[{ id: work.exercise.id, title: work.exercise.title }]} student={work.student} onClose={() => setWork(null)} /> : null}
+      {work ? <ProgressSheet exercises={[{ id: work.exercise.id, title: work.exercise.title }]} student={work.student} number={work.exercise.number} onClose={() => setWork(null)} /> : null}
     </div>
   );
 }

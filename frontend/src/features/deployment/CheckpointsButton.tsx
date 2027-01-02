@@ -10,9 +10,11 @@ import { goBackTo, saveCheckpoint } from './checkpoints';
 /** The lab's named checkpoints: save one while it runs, go back to one, delete one.
  *  Not shown while there is nothing to save and nothing to go back to. */
 export function CheckpointsButton({ readOnly }: { readOnly?: boolean }) {
-  const { backendId, deployed, working, open, lastJobId } = useAppShallow((s) => ({
+  const { backendId, deployed, saved, dirty, working, open, lastJobId } = useAppShallow((s) => ({
     backendId: s.backendId,
     deployed: s.deployStatus === 'deployed',
+    saved: !!s.savedState,
+    dirty: s.dirty,
     working: s.busy || !!s.activeJob,
     open: s.checkpointsOpen,
     lastJobId: s.lastJob?.id,
@@ -38,6 +40,12 @@ export function CheckpointsButton({ readOnly }: { readOnly?: boolean }) {
     setGoingBack(null);
     if (target) void goBackTo(target, { save });
   };
+  /** Ask only about what going back would take away. */
+  const ask = (c: api.Checkpoint) => {
+    setOpen(false);
+    if (deployed || saved || dirty || !c.same_lab) setGoingBack(c);
+    else void goBackTo(c, { save: false });
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -53,7 +61,7 @@ export function CheckpointsButton({ readOnly }: { readOnly?: boolean }) {
                 key={c.id}
                 checkpoint={c}
                 disabled={working || readOnly}
-                onGoBack={() => { setOpen(false); setGoingBack(c); }}
+                onGoBack={() => ask(c)}
                 onDeleted={() => setDeleted((n) => n + 1)}
               />
             ))}
@@ -74,7 +82,10 @@ export function CheckpointsButton({ readOnly }: { readOnly?: boolean }) {
           </>
         }
       >
-        <p className="text-sm text-fg-muted">Going back to “{goingBack?.name}” replaces the current devices and their files. The lab restarts, so programs you started by hand stop.</p>
+        <p className="text-sm text-fg-muted">
+          Going back to “{goingBack?.name}” replaces {deployed ? 'the current devices and their files. The lab restarts, so programs you started by hand stop.'
+            : saved ? 'the current devices and the lab you saved when you stopped it.' : 'the current devices.'}
+        </p>
       </Dialog>
     </Popover>
   );
