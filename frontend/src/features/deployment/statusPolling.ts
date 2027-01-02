@@ -78,7 +78,10 @@ async function tick(topologyId: string) {
         const linkErrors = Object.values(rt.link_errors ?? {});
         if (finished.kind === 'deploy' && linkErrors.length) toast.warning('Deployed without link conditions', { description: linkErrors[0], duration: 10000, action: details });
         else if (finished.kind === 'deploy') toast.success('Deployed', { description: `${rt.nodes.length} nodes running` });
-        else if (finished.params?.save) toast.success('Saved & destroyed', { description: 'The next deploy resumes from the saved state.' });
+        else if (finished.params?.by && finished.params.by !== st.user?.id) {
+          // A student reads who it was, and what became of their work, in `ClassNow`.
+          if (st.user?.role !== 'student') toast.info('Somebody else stopped this lab', { description: finished.params.save ? 'It was saved: the next deploy resumes it.' : 'It was not saved.' });
+        } else if (finished.params?.save) toast.success('Saved & destroyed', { description: 'The next deploy resumes from the saved state.' });
         else toast.success('Destroyed', { description: 'All containers were removed.' });
       }
     }

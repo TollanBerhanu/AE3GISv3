@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { Dialog as RDialog } from 'radix-ui';
 import { Megaphone, Pause } from 'lucide-react';
+import type { ClassNow as Now } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { useIsStudent } from '@/lib/permissions';
 import { ago } from '@/lib/time';
 import { Button } from '@/ui';
 import { LAYER } from '@/ui/layers';
 import { signOut } from '@/features/auth/actions';
-import { followClass, messagesRead, useClassNow } from './listen';
+import { followClass, newsRead, useClassNow } from './listen';
 
 const WHY_MS = 5 * 60_000;
 
@@ -18,17 +19,26 @@ export function ClassNow() {
   if (!student) return null;
   return (
     <>
-      <NewMessages />
+      <News />
       <PausedScreen />
     </>
   );
 }
 
+/** Who stopped their lab, and what became of their work in it. */
+function stoppedText({ name, saved, by_instructor }: Now['stopped'][number]): string {
+  return `${by_instructor ? 'Your instructor' : 'An admin'} stopped your lab “${name}”. ${saved
+    ? 'It was saved first: Resume goes on where you were.'
+    : 'It was not saved, so what you did inside its devices since you started it is gone.'}`;
+}
+
 /** What they haven't read yet, over the page until they close it. */
-function NewMessages() {
-  const messages = useClassNow((s) => s.messages);
-  const seen = useClassNow((s) => s.seen);
-  const fresh = messages.filter((m) => m.id > seen).reverse();
+function News() {
+  const { messages, stopped, seen, stopsSeen } = useClassNow();
+  const fresh = [
+    ...messages.filter((m) => m.id > seen).map((m) => ({ id: m.id, text: m.text, from: `Your instructor${m.to_you ? ', to you' : ''}`, at: m.at })),
+    ...stopped.filter((s) => s.at > stopsSeen).map((s) => ({ id: s.id, text: stoppedText(s), from: null, at: s.at })),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   return (
     <div role="status" className={cn('pointer-events-none fixed inset-x-0 top-14 flex justify-center px-4', LAYER.palette)}>
       {fresh.length ? (
@@ -38,11 +48,11 @@ function NewMessages() {
             {fresh.map((m) => (
               <div key={m.id} className="min-w-0">
                 <p className="whitespace-pre-wrap break-words text-[13px] text-fg">{m.text}</p>
-                <p className="mt-0.5 text-2xs text-fg-muted">Your instructor{m.to_you ? ', to you' : ''} · {ago(m.at)}</p>
+                <p className="mt-0.5 text-2xs text-fg-muted">{m.from ? `${m.from} · ` : ''}{ago(m.at)}</p>
               </div>
             ))}
           </div>
-          <Button size="xs" variant="secondary" onClick={messagesRead}>Got it</Button>
+          <Button size="xs" variant="secondary" onClick={newsRead}>Got it</Button>
         </div>
       ) : null}
     </div>

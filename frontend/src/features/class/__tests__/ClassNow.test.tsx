@@ -15,7 +15,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
 const api = await import('@/api/client');
 
 const AT = new Date().toISOString();
-const now = (over: Partial<Now> = {}): Now => ({ paused_at: null, help_at: null, messages: [], ...over });
+const now = (over: Partial<Now> = {}): Now => ({ paused_at: null, help_at: null, messages: [], stopped: [], ...over });
 const msg = (id: number, text: string, to_you = false) => ({ id, text, at: AT, to_you });
 const user = (id: string, role: 'student' | 'instructor') => ({ id, username: id, role, must_change_password: false, env_managed: false });
 
@@ -51,6 +51,23 @@ describe('what a student hears', () => {
     useAppStore.setState({ user: user('ben', 'student') });
     await page();
     expect(screen.getByText('Ten more minutes')).toBeInTheDocument();
+  });
+
+  it('says who stopped their lab and what became of their work, until they read it', async () => {
+    const stop = (id: string, minute: number, over: Partial<Now['stopped'][number]> = {}) => ({ id, name: 'Two subnets', at: `2027-01-01T10:0${minute}:00Z`, saved: false, by_instructor: true, ...over });
+    const view = await page();
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ stopped: [stop('j1', 1)] }));
+    await poll();
+    expect(screen.getByRole('status')).toHaveTextContent(/Your instructor stopped your lab “Two subnets”. It was not saved/);
+    fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    view.unmount();
+    await page(); // the same news is no news
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ stopped: [stop('j2', 2, { saved: true, by_instructor: false }), stop('j1', 1)] }));
+    await poll();
+    expect(screen.getByRole('status')).toHaveTextContent(/An admin stopped your lab “Two subnets”. It was saved first/);
+    expect(screen.getByRole('status')).not.toHaveTextContent(/not saved/);
   });
 
   it('covers everything while the class is paused, and goes by itself', async () => {
