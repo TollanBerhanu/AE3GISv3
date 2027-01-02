@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from api.deps import get_db, get_engine, get_runner, get_settings
+from api.errors import Conflict
 from api.schemas import (
     ClassMessageIn,
     ClassNowOut,
@@ -20,6 +21,7 @@ from api.schemas import (
     ClassPauseOut,
     ClassSettingsIn,
     ClassSettingsOut,
+    FeedbackReadIn,
     HelpIn,
     LiveClassOut,
     StopLabsIn,
@@ -33,7 +35,7 @@ from auth import current_identity, require_staff
 from config import Settings
 from db.models import Class
 from engine.base import DeploymentEngine
-from services import accounts, class_live, topologies
+from services import accounts, class_live, exercises, topologies
 from services.accounts import Identity
 from services.jobs import JobRunner
 
@@ -177,8 +179,8 @@ def helped(user_id: str, db: Session = Depends(get_db), cls: Class = Depends(liv
 
 @router.get("/now", response_model=ClassNowOut)
 def get_now(db: Session = Depends(get_db), identity: Identity = Depends(current_identity)):
-    """For a student: what their instructor said, and whether the class is paused
-    (empty for anyone else)."""
+    """For a student: what their instructor said, to them and about what they handed
+    in, and whether the class is paused (empty for anyone else)."""
     return class_live.now_for(db, identity)
 
 
@@ -188,6 +190,19 @@ def ask_for_help(
 ):
     """Ask your instructor for help, or say that you don't need it any more."""
     class_live.ask_for_help(db, identity, body.asking)
+    return class_live.now_for(db, identity)
+
+
+@router.put("/now/feedback", response_model=ClassNowOut)
+def read_feedback(
+    body: FeedbackReadIn,
+    db: Session = Depends(get_db),
+    identity: Identity = Depends(current_identity),
+):
+    """A student read what their instructor said about one of their tries."""
+    if not identity.is_student or not identity.user_id:
+        raise Conflict("Only a student gets feedback on their work", code="not_a_student")
+    exercises.read_feedback(db, identity.user_id, body.exercise_id, body.number, until=body.until)
     return class_live.now_for(db, identity)
 
 

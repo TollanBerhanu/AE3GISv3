@@ -82,6 +82,8 @@ def _goal_lines(g: dict) -> list[str]:
         lines.append("could not be checked: " + g["problem"])
     if g["unopened_hint"]:
         lines.append("has a hint they haven't opened (the light bulb beside it)")
+    elif not g["hint"] and not g["met"]:
+        lines.append("has no hint")  # unsaid, it sent them looking for one
     if g["hint"]:
         lines.append("hint they opened: " + clip(g["hint"], 1000))
     if g["explanation"]:

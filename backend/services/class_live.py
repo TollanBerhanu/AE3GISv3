@@ -3,8 +3,8 @@
 ``view`` is what the instructor watches (polled every few seconds): each student,
 the lab they have up, the exercise they are at and why they may need help
 (``domain.class_live.attention``). ``now`` is the other side, what a student's
-browser asks for just as often: what the instructor said, and whether the class is
-paused.
+browser asks for just as often: what the instructor said, to the class or about an
+exercise they handed in, and whether the class is paused.
 
 **A pause** stops three things for a class's students. Their labs freeze (every node
 stands still where it is, ``DeploymentEngine.pause_nodes``), the clocks of their
@@ -259,7 +259,7 @@ def now_for(db: Session, identity: Identity) -> Json:
     user = db.get(User, identity.user_id) if identity.is_student and identity.user_id else None
     cls = db.get(Class, user.class_id) if user is not None and user.class_id else None
     if user is None or cls is None:
-        return {"paused_at": None, "help_at": None, "messages": []}
+        return {"paused_at": None, "help_at": None, "messages": [], "feedback": []}
     since = max(utcnow() - NEWS_FOR, user.created_at)
     rows = db.scalars(
         select(ClassMessage)
@@ -278,6 +278,7 @@ def now_for(db: Session, identity: Identity) -> Json:
             {"id": m.id, "text": m.text, "at": m.created_at, "to_you": m.user_id is not None}
             for m in rows
         ],
+        "feedback": exercises.feedback_for(db, user.id, cls.instructor_id),
     }
 
 

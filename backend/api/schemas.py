@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     Field,
     StringConstraints,
@@ -105,6 +106,18 @@ class LessonResults(BaseModel):
     exercises: list[ExerciseResults]
 
 
+class LessonWork(BaseModel):
+    """A student's own, over the exercises of a lesson: how many they handed in and
+    are at, the goals met in what they handed in last of each, and how many tries
+    their instructor said something new about."""
+
+    handed_in: int
+    in_progress: int
+    met: int
+    total: int
+    feedback: int
+
+
 class TopologySummary(BaseModel):
     id: str
     name: str
@@ -128,6 +141,8 @@ class TopologySummary(BaseModel):
     # Staff, in the list only: how the class is doing on its exercises (None: nobody
     # has started one).
     results: LessonResults | None = None
+    # Students, in the list only, on a lesson (None: they haven't started one).
+    work: LessonWork | None = None
     # A submitted lab its instructor opened.
     submission: SubmissionOf | None = None
 
@@ -1516,6 +1531,28 @@ class StudentMessageOut(BaseModel):
     to_you: bool
 
 
+class FeedbackOut(BaseModel):
+    """A try the student's instructor looked at since they last read what was said."""
+
+    exercise_id: str
+    title: str
+    # The lesson it belongs to.
+    topology_id: str
+    number: int
+    at: datetime
+    # Null: a try in progress whose results show only at Submit.
+    met: int | None = None
+    total: int
+    comments: int
+
+
+class FeedbackReadIn(BaseModel):
+    exercise_id: str
+    number: int = Field(ge=1)
+    # The ``at`` of what they read: anything said later is still new.
+    until: AwareDatetime
+
+
 class ClassNowOut(BaseModel):
     """What a student's instructor says, asked for every few seconds."""
 
@@ -1523,6 +1560,8 @@ class ClassNowOut(BaseModel):
     # Since when they have been asking for help.
     help_at: datetime | None = None
     messages: list[StudentMessageOut]
+    # The newest first.
+    feedback: list[FeedbackOut]
 
 
 class HelpIn(BaseModel):
@@ -2292,7 +2331,32 @@ class GoalView(BaseModel):
     choices: list[str] = Field(default_factory=list)
     # Several are right: pick all that apply.
     pick_many: bool = False
+    # The instructor's. ``reviewed``: they looked at it since it was answered; ``new``:
+    # since the student last read what they said.
     comment: str | None = None
+    reviewed: bool = False
+    new: bool = False
+
+
+class EarlierGoal(BaseModel):
+    id: str
+    title: str
+    kind: GoalKind
+    met: bool
+    answer: str | None = None
+    comment: str | None = None
+    new: bool = False
+
+
+class EarlierTry(BaseModel):
+    """A try handed in before the one on screen, to read."""
+
+    number: int
+    started_at: datetime
+    submitted_at: datetime
+    met: int
+    total: int
+    goals: list[EarlierGoal]
 
 
 class TryView(BaseModel):
@@ -2327,6 +2391,8 @@ class ExerciseView(BaseModel):
     needs_setup_again: bool = False
     goals: list[GoalView]
     current_try: TryView | None = None
+    # The newest first.
+    earlier: list[EarlierTry] = Field(default_factory=list)
     # A setup or check in progress: ask again until it is null.
     busy: ExerciseBusy | None = None
     problem: str | None = None
@@ -2395,9 +2461,10 @@ class ProgressGoal(BaseModel):
 
 
 class SubmittedLab(BaseModel):
-    """The copy of a student's lab kept at Submit (``none``: there was no lab)."""
+    """The copy of a student's lab kept at Submit (``none``: there was no lab;
+    ``dropped``: the first and the latest try keep theirs, this was one between)."""
 
-    status: Literal["saving", "saved", "none", "failed"]
+    status: Literal["saving", "saved", "none", "failed", "dropped"]
     # Before the submission when the student had saved and destroyed the lab.
     saved_at: datetime | None = None
     error: str | None = None
@@ -2420,9 +2487,8 @@ class ProgressTry(BaseModel):
 class StudentProgress(BaseModel):
     id: str
     username: str
-    first: ProgressTry | None = None
-    # Only when they started over.
-    latest: ProgressTry | None = None
+    # In order, the first one first (empty: not started).
+    tries: list[ProgressTry]
 
 
 class GoalTitle(BaseModel):
