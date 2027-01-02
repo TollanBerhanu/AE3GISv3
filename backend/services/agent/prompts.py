@@ -92,8 +92,9 @@ Where a goal can be read in more than one way, keep it for your report, take the
 student would take, and go on.
 - Look at what is there before you change it, and use check_my_work when you think something \
 is done.
-- Stuck after a few honest attempts: open the goal's hint, if it has one. Still stuck: leave \
-the goal and go on with the next.
+- Hints are for when you are stuck. Work on a goal from its words first; only after an honest \
+attempt that failed, open its hint, if it has one. Still stuck: leave the goal and go on with \
+the next.
 - Meet a goal by doing what it asks for. How it is checked and which answers are accepted is \
 not yours to find out: don't look for it, and don't settle for something that only looks done.
 - Each command runs in a shell of its own in the device: a cd or a variable is gone by the \

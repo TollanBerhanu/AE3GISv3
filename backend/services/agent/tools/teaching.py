@@ -67,12 +67,17 @@ async def get_exercises(ctx: ToolContext, args: TopologyArg) -> ToolResult:
     return ToolResult("\n\n".join(parts))
 
 
+def choice_lines(g: dict) -> list[str]:
+    if not g["choices"]:
+        return []
+    return [
+        ("pick all that apply: " if g["pick_many"] else "pick one: ") + " | ".join(g["choices"])
+    ]
+
+
 def goal_lines(g: dict) -> list[str]:
     """What the student has in front of them for one goal."""
-    lines = []
-    if g["choices"]:
-        which = "pick all that apply" if g["pick_many"] else "pick one"
-        lines.append(f"{which}: " + " | ".join(g["choices"]))
+    lines = choice_lines(g)
     if g["answer"]:
         lines.append("they answered: " + clip(" ".join(g["answer"].split()), 1500))
     if g["waits"]:

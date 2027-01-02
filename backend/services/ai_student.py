@@ -36,7 +36,7 @@ from services.accounts import Identity
 from services.agent.llm import Message, ProviderError, ToolCall, ToolSpec, make_provider
 from services.agent.prompts import STUDENT
 from services.agent.tools.base import Tool, ToolContext, ToolResult, run_tool
-from services.agent.tools.teaching import goal_lines
+from services.agent.tools.teaching import choice_lines
 from services.jobs import JobRunner
 
 log = logging.getLogger(__name__)
@@ -110,6 +110,22 @@ class FinishIn(BaseModel):
         "thing to change first.",
     )
     goals: list[Remark]
+
+
+def _goal_lines(g: Json) -> list[str]:
+    """What there is about a goal besides its title (``exercises.agent_view``)."""
+    lines = choice_lines(g)
+    if g["answer"]:
+        lines.append("your answer: " + clip(" ".join(g["answer"].split()), 1500))
+    if g["lost"]:
+        lines.append("it was met, and isn't any more")
+    if g["problem"]:
+        lines.append("could not be checked: " + g["problem"])
+    if g["hint"]:
+        lines.append("hint: " + clip(g["hint"], 1000))
+    elif not g["met"]:
+        lines.append("has a hint (open_hint)" if g["unopened_hint"] else "has no hint")
+    return lines
 
 
 class _Attempt:
@@ -235,8 +251,10 @@ class _Attempt:
         lines = [f"# {v['title']} ({v['state']})", v["instructions"], "", "Goals:"]
         for n, g in enumerate(v["goals"], 1):
             met = {True: " [met]", False: " [not met]", None: ""}[g["met"]]
+            if g["kind"] == "written":
+                met = " [answered]" if g["answer"] else " [your instructor reads your answer]"
             lines.append(f"{n}. {g['title']} ({g['kind']}){met}")
-            lines += [f"   {line}" for line in goal_lines(g)]
+            lines += [f"   {line}" for line in _goal_lines(g)]
         if any(g["met"] is None for g in v["goals"]):
             lines.append("Which goals are met shows once it is handed in, not before.")
         return "\n".join(lines)
@@ -271,7 +289,13 @@ class _Attempt:
                 self._check,
             ),
             Tool("answer", "Answer a question among the goals.", AnswerIn, self._answer),
-            Tool("open_hint", "Open a goal's hint, if it has one.", GoalIn, self._hint),
+            Tool(
+                "open_hint",
+                "Open a goal's hint. Only when you tried that goal and are stuck at it: your "
+                "instructor counts the hints to see where the words alone weren't enough.",
+                GoalIn,
+                self._hint,
+            ),
             Tool(
                 "finish",
                 "Hand in the exercise with your report for the instructor. This ends it.",
@@ -354,7 +378,15 @@ class _Attempt:
             goal = self._goal(ex, args.goal)
             if not (goal.get("hint") or "").strip():
                 return ToolResult("This goal has no hint.")
-            exercises.open_hint(db, ex, exercises.running_try(db, ex, self.who), goal["id"])
+            t = exercises.running_try(db, ex, self.who)
+            tried = (t.progress or {}).get(goal["id"], {}).get("tries")
+            if goal["kind"] == "check" and not tried and not ex.results_at_submit:
+                raise Invalid(
+                    "Not yet: work on this goal and check it first. A hint is for when you are "
+                    "stuck",
+                    code="not_tried",
+                )
+            exercises.open_hint(db, ex, t, goal["id"])
             (v,) = exercises.student_views(db, self.runner, topo)
         self.step("hint", goal["title"])
         return ToolResult(v["goals"][args.goal - 1]["hint"] or "")

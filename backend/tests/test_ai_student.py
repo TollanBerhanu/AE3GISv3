@@ -146,8 +146,28 @@ def test_it_never_sees_what_a_student_does_not(school, fake_engine):
     )
     seen = told()
     assert "Telnet is off" in seen and "has no hint" in seen
+    assert "has a hint (open_hint)" in seen
     # Its first goal is met by then, which earns the explanation a student sees as well.
     assert "SECRET" not in seen.replace("SECRET why one", "")
+
+
+def test_a_hint_is_for_who_tried(school, fake_engine):
+    fake_engine.unreachable.add("hB")
+    hint = lambda: reply("", call("open_hint", goal=1))  # noqa: E731
+    out = tried(
+        school,
+        hint(),
+        reply("", call("check_my_work")),
+        hint(),
+        reply("", call("answer", goal=4, answer="No encryption")),
+        reply("", call("check_my_work")),
+        finish(g1="stuck:how?"),
+    )
+    results = [c["history"][-1].content["results"][0]["text"] for c in FakeProvider.calls[1:]]
+    assert "not_tried" in results[0] and results[2] == "SECRET hint one"
+    # A written answer reads as what it is: the instructor's, not a goal missed.
+    assert "4. Why is telnet a bad idea? (written) [answered]" in results[4]
+    assert out["goals"][0]["hint"] and [s["kind"] for s in out["steps"]].count("hint") == 1
 
 
 def test_choices_are_shown_and_one_of_them_is_the_answer(tmp_path, fake_engine):
