@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useAppStore } from '@/store';
 import { MarkdownCell } from '../MarkdownCell';
 
 const cell = { id: 'n1', kind: 'markdown' as const, source: 'Hello' };
@@ -23,6 +24,19 @@ describe('closing an open note', () => {
     expect(onClose).not.toHaveBeenCalled();
     act(() => { vi.runAllTimers(); });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what was typed when it is left with Esc', () => {
+    const save = vi.fn();
+    const was = useAppStore.getState().updateTutorialCell;
+    act(() => useAppStore.setState({ updateTutorialCell: save }));
+    const note = screen.getByLabelText('Note');
+    note.focus();
+    fireEvent.change(note, { target: { value: 'Hello, class' } });
+    fireEvent.keyDown(note, { key: 'Escape' });
+    expect(save).toHaveBeenCalledWith('t', 'n1', { source: 'Hello, class' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    act(() => useAppStore.setState({ updateTutorialCell: was }));
   });
 
   it('closes at once when left with the keyboard', () => {

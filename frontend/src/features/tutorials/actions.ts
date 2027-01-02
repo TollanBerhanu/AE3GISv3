@@ -32,8 +32,9 @@ export function runBlocker(): string | null {
 }
 
 /** Type a command cell into its node's terminal and press Enter. Resolves
- *  true once sent (it does not wait for the command to finish). */
-export async function runTutorialCell(tutorialId: string, cellId: string): Promise<boolean> {
+ *  true once sent (it does not wait for the command to finish). `follow`: the keyboard
+ *  goes to the terminal too, for whoever clicked and types on there. */
+export async function runTutorialCell(tutorialId: string, cellId: string, { follow = false } = {}): Promise<boolean> {
   const st = useAppStore.getState();
   const cell = (st.topology as TopologyData).tutorials?.find((t) => t.id === tutorialId)?.cells.find((c) => c.id === cellId);
   if (cell?.kind !== 'command' || !cell.command.trim()) return false;
@@ -48,7 +49,7 @@ export async function runTutorialCell(tutorialId: string, cellId: string): Promi
     return false;
   }
   const node = hit.container;
-  st.openTerminal(node, { focus: false });
+  st.openTerminal(node, { focus: follow });
   // xterm loads with the first terminal, not with the editor.
   const { acquireSession } = await import('@/features/terminal/sessions');
   const session = acquireSession(terminalTabId(node.id), node.id);
@@ -62,6 +63,10 @@ export async function runTutorialCell(tutorialId: string, cellId: string): Promi
     : 'offline';
   if (sent === 'offline') {
     toast.error(`Couldn't reach ${node.name}'s shell`, { description: 'Check the terminal tab for details.' });
+    return false;
+  }
+  if (sent === 'taken') {
+    toast.warning(`${node.name}'s terminal is showing a program, such as an editor`, { description: 'The command would be typed into it. Leave the program first, then run the step.' });
     return false;
   }
   const after = useAppStore.getState();
@@ -128,9 +133,9 @@ export async function askAboutTutorialCell(tutorialId: string, cellId: string, q
 }
 
 /** Run the step after the one run last (the first, if none has). */
-export async function runNextStep(tutorialId: string): Promise<boolean> {
+export async function runNextStep(tutorialId: string, options?: { follow?: boolean }): Promise<boolean> {
   const st = useAppStore.getState();
   const tutorial = (st.topology as TopologyData).tutorials?.find((t) => t.id === tutorialId);
   const next = tutorial ? nextCell(tutorial, st.tutorialProgress[tutorialId]) : null;
-  return next ? runTutorialCell(tutorialId, next.id) : false;
+  return next ? runTutorialCell(tutorialId, next.id, options) : false;
 }

@@ -352,7 +352,7 @@ export interface TutorialSlice {
   setStepChat: (cellId: string, chatId: string) => void;
   setTerminalBusy: (containerId: string, busy: boolean) => void;
   /** The steps run before this tab was opened (`features/tutorials/useTutorialProgress`). */
-  setTutorialProgress: (progress: Record<string, Record<string, number>>) => void;
+  setTutorialProgress: (progress: Record<string, Record<string, number>>, statuses?: Record<string, Record<string, CellStatus>>) => void;
   resetTutorialProgress: (tutorialId: string) => void;
   /** Close every tab and forget progress (another topology was opened). */
   resetTutorialSession: () => void;

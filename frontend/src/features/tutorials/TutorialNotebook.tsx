@@ -84,9 +84,9 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
     (editing ? el?.querySelector('textarea') : el)?.focus();
   };
 
-  const stepNext = async () => {
+  const stepNext = async (follow: boolean) => {
     setStepping(true);
-    try { await runNextStep(tutorial.id); } finally { setStepping(false); }
+    try { await runNextStep(tutorial.id, { follow }); } finally { setStepping(false); }
   };
 
   const remove = () => {
@@ -155,7 +155,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
               </span>
             </div>
             {next ? (
-              <Button size="xs" variant="primary" disabled={!!nextBlocked || stepping} loading={stepping} title={nextBlocked ?? 'Run the next step'} onClick={() => void stepNext()}>
+              <Button size="xs" variant="primary" disabled={!!nextBlocked} loading={stepping} title={nextBlocked ?? 'Run the next step'} onClick={(e) => void stepNext(e.detail > 0)}>
                 {stepping ? null : <SkipForward />} Next step
               </Button>
             ) : (

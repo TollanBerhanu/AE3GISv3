@@ -215,8 +215,10 @@ export class TerminalSessionHandle {
   /** `runCommand`, and tell `onEnd` when the prompt is back. 'tracked' when the
    *  shell will report it; 'sent' when it can't (no prompt markers, or the
    *  command went to whatever already holds the shell, e.g. an open ssh);
-   *  'offline' when not connected. `onEnd` is only called for 'tracked'. */
-  runTracked(text: string, onEnd: (end: RunEnd) => void): 'tracked' | 'sent' | 'offline' {
+   *  'offline' when not connected; 'taken' when a program has the whole screen (vim, less):
+   *  nothing is typed into it. `onEnd` is only called for 'tracked'. */
+  runTracked(text: string, onEnd: (end: RunEnd) => void): 'tracked' | 'sent' | 'offline' | 'taken' {
+    if (this.term.buffer?.active.type === 'alternate') return 'taken';
     // The prompt is already back from the last command: don't wait out the settle.
     if (this.idleTimer) this.settleIdle();
     if (!this.integrated || this.busy) return this.runCommand(text) ? 'sent' : 'offline';
@@ -264,11 +266,13 @@ export class TerminalSessionHandle {
   sync(): void {
     const key = this.deployedKey();
     if (key === this.syncedKey) return;
+    const was = this.syncedKey;
     this.syncedKey = key;
     this.close();
     this.term.reset();
     if (!key) {
-      this.term.writeln('\x1b[33mTopology is not deployed. Deploy it to open a shell.\x1b[0m');
+      // Who stopped it, if they didn't, is told over the page.
+      this.term.writeln(`\x1b[33m${was ? 'The lab was stopped. Deploy it again' : 'The lab is not deployed. Deploy it'} to open a shell.\x1b[0m`);
       return;
     }
     this.connect();

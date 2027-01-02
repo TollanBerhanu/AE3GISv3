@@ -26,6 +26,7 @@ export function MarkdownCell({ tutorialId, cell, editing, open, onOpen, onClose,
       <div data-cell-id={cell.id}>
         <CommitTextarea
           autoFocus
+          keepOnEscape
           className="font-mono text-xs leading-relaxed"
           value={cell.source}
           onCommit={(source) => useAppStore.getState().updateTutorialCell(tutorialId, cell.id, { source })}
@@ -33,7 +34,7 @@ export function MarkdownCell({ tutorialId, cell, editing, open, onOpen, onClose,
           placeholder={'Notes in Markdown — **bold**, `code`, - lists, ## headings'}
           aria-label="Note"
         />
-        <p className="mt-1 text-2xs text-fg-subtle">Markdown · click outside to finish · Esc to discard</p>
+        <p className="mt-1 text-2xs text-fg-subtle">Markdown · click outside or press Esc to finish</p>
       </div>
     );
   }

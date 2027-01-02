@@ -78,11 +78,11 @@ export function CommandCell({ tutorialId, cell, node, nodeOptions, editing, isNe
     if (!helpShown && editing && !explanation && !explaining && !(await explain('step'))) setHelpOpen(false);
   };
 
-  const run = async () => {
+  const run = async (follow = false) => {
     if (reason || pending || running) return;
     setPending(true);
     try {
-      if (await runTutorialCell(tutorialId, cell.id)) onRan?.();
+      if (await runTutorialCell(tutorialId, cell.id, { follow }) && !follow) onRan?.();
     } finally {
       setPending(false);
     }
@@ -157,8 +157,9 @@ export function CommandCell({ tutorialId, cell, node, nodeOptions, editing, isNe
               tooltip={reason ?? (editing ? 'Run this step' : 'Run this step (Shift+Enter)')}
               size="icon-xs"
               variant={isNext && !reason ? 'primary' : 'ghost'}
-              disabled={!!reason || pending}
-              onClick={() => void run()}
+              disabled={!!reason}
+              // By mouse they look at the terminal next, by keyboard at the next step.
+              onClick={(e) => void run(e.detail > 0 && !editing)}
             >
               {pending ? <Spinner className="size-3" /> : <Play />}
             </IconButton>

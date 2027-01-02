@@ -27,7 +27,9 @@ export function DialogContent({ title, description, size = 'md', hideClose, foot
   const width = sizes[size] ?? size;
   return (
     <RDialog.Portal>
-      <RDialog.Overlay className={cn("fixed inset-0 bg-black/50 backdrop-blur-[1px] animate-fade", LAYER.overlay)} />
+      {/* It fades rather than goes: the second click of a double click lands on it, not on
+          what is below. */}
+      <RDialog.Overlay className={cn("fixed inset-0 bg-black/50 backdrop-blur-[1px] animate-fade data-[state=closed]:[animation:ae-fade-out_250ms_ease-in_forwards]", LAYER.overlay)} />
       <RDialog.Content
         className={cn(
           'fixed left-1/2 top-1/2 flex max-h-[85vh] w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col',

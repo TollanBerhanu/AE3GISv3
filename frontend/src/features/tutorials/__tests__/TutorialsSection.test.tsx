@@ -120,6 +120,21 @@ describe('TutorialsSection', () => {
     for (const b of screen.getAllByRole('button', { name: /^Run on/ })) expect(b).toBeDisabled();
   });
 
+  it('gives the terminal the keyboard after a click, and leaves it on the button after a key', async () => {
+    const { id, attacker } = setup();
+    S().openTutorial(id);
+    renderSection();
+    deploy();
+    const next = screen.getByRole('button', { name: /Next step/ });
+    next.focus();
+    await act(async () => { fireEvent.click(next, { detail: 0 }); });
+    expect(S().terminalToFocus).toBeNull();
+    expect(next).toHaveFocus();
+    await act(async () => { fireEvent.click(next, { detail: 1 }); });
+    expect(S().terminalToFocus).toBe(`term:${attacker}`);
+    act(() => S().terminalFocused());
+  });
+
   it('types steps into the node’s terminal: Next, then a chosen cell', async () => {
     const { id, attacker, c2 } = setup();
     S().openTutorial(id);

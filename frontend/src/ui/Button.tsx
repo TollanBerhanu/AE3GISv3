@@ -7,7 +7,7 @@ export const buttonVariants = cva(
   [
     'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium',
     'transition-colors duration-100 select-none',
-    'disabled:pointer-events-none disabled:opacity-50',
+    'disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50',
     'focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-1',
     '[&_svg]:pointer-events-none [&_svg]:shrink-0',
   ],
@@ -42,15 +42,19 @@ export interface ButtonProps
   loading?: boolean;
 }
 
-export function Button({ className, variant, size, asChild, loading, disabled, children, ...props }: ButtonProps) {
+/** While it loads it does nothing, but stays where the keyboard is: a browser takes the
+ *  focus off a button that is disabled under it. */
+export function Button({ className, variant, size, asChild, loading, disabled, onClick, children, ...props }: ButtonProps) {
   const Comp = asChild ? Slot.Root : 'button';
   return (
     <Comp
       type={asChild ? undefined : 'button'}
       className={cn(buttonVariants({ variant, size }), className)}
       data-variant={variant ?? 'secondary'}
-      disabled={disabled || loading}
+      disabled={disabled && !loading}
+      aria-disabled={loading || undefined}
       aria-busy={loading || undefined}
+      onClick={loading ? (e) => { e.preventDefault(); e.stopPropagation(); } : onClick}
       {...props}
     >
       {loading ? <Loader2 className="animate-spin" /> : null}
