@@ -177,6 +177,8 @@ def test_what_keeps_the_connection_going():
         False,
     )
     assert line.answer(iec(100, 7, [(0, b"\x14")]))[0].endswith(": accepted")
+    # Everyone who connects sets the clock: nothing to watch for.
+    assert line.ask(iec(103, 6, [(0, b"\x00" * 7)])) == ("Sets the clock", False)
     assert line.ask(iec(105, 6, [(0, b"\x01")])) == ("Resets the station", True)
 
 

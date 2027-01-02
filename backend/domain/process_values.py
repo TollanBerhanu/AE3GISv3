@@ -219,7 +219,7 @@ _SYSTEM = {
     105: "Resets the station",
     107: "Test",
 }
-_CHANGES_STATION = {103, 105}
+_CHANGES_STATION = {105}  # not the clock: everyone who connects sets it
 _CONTROL = {
     0x07: "Start of data transfer",
     0x0B: "Start confirmed",
