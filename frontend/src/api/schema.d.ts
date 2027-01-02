@@ -6306,6 +6306,10 @@ export interface components {
             time_s?: number | null;
             /** Total */
             total: number;
+            /** Values */
+            values?: {
+                [key: string]: string;
+            };
         };
         /** PublishIn */
         PublishIn: {
@@ -6837,10 +6841,6 @@ export interface components {
             tries: components["schemas"]["ProgressTry"][];
             /** Username */
             username: string;
-            /** Values */
-            values?: {
-                [key: string]: string;
-            };
         };
         /** StudentsOut */
         StudentsOut: {

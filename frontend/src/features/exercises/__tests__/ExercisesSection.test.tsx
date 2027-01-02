@@ -471,11 +471,38 @@ describe('the author', () => {
     act(() => S().editExerciseDraft((x) => { x.goals[0].check = { type: 'command', node: ws, command: 'nft list ruleset', contains: 'drop' }; }));
     const tryIt = vi.spyOn(api, 'tryGoal').mockResolvedValue({ status: 'unmet', output: 'table inet filter', detail: '', reason: '', exit_code: 0 });
     fireEvent.click(screen.getByRole('button', { name: /Try it now/ }));
-    expect(tryIt).toHaveBeenCalledWith('t1', expect.objectContaining({ title: 'Untitled' }));
+    expect(tryIt).toHaveBeenCalledWith('t1', expect.objectContaining({ title: 'Untitled' }), []);
     expect(await screen.findByText('Not met right now')).toBeInTheDocument();
     expect(screen.getByText('table inet filter')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'Goal 1: command' }), { target: { value: 'true' } });
     expect(screen.queryByText('Not met right now')).not.toBeInTheDocument();
+  });
+
+  it('makes a name written in a text a value that differs per student', async () => {
+    show([]);
+    fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
+    await screen.findByLabelText('Title');
+    const ws = S().topology.sites![0].subnets![0].containers![0].id;
+    act(() => S().editExerciseDraft((x) => { x.goals[0].check = { type: 'reach', node: ws, to: ws, port: null, blocked: false }; }));
+    const port = screen.getByRole('textbox', { name: 'Goal 1: TCP port, empty to ping' });
+    fireEvent.change(port, { target: { value: '80a8' } });
+    expect(port).toHaveValue('808');
+    fireEvent.change(port, { target: { value: '{{web}}' } });
+    expect(S().exerciseDraft!.value.goals[0].check).toMatchObject({ port: '{{web}}' });
+    expect(screen.getByText(/Students would read/)).toHaveTextContent('{{web}}');
+    fireEvent.click(screen.getByRole('button', { name: 'One per student' }));
+    expect(screen.queryByText(/Students would read/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /More options/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'web: lowest' }), { target: { value: '9000' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'web: highest' }), { target: { value: '9100x' } });
+    const tryIt = vi.spyOn(api, 'tryGoal').mockResolvedValue({ status: 'met', output: '', detail: '', reason: '', exit_code: null });
+    act(() => S().editExerciseDraft((x) => { x.goals[0].check = { type: 'command', node: ws, command: 'echo {{web}}', contains: '' }; }));
+    fireEvent.click(screen.getByRole('button', { name: /Try it now/ }));
+    expect(tryIt).toHaveBeenCalledWith('t1', expect.anything(), [expect.objectContaining({ name: 'web', kind: 'number', min: 9000, max: 9100 })]);
+    expect(await screen.findByText(/Met right now/)).toBeInTheDocument();
+    // Another range, another port: that result is about the old one.
+    fireEvent.change(screen.getByRole('textbox', { name: 'web: highest' }), { target: { value: '9200' } });
+    expect(screen.queryByText(/Met right now/)).not.toBeInTheDocument();
   });
 
   it('tests the whole exercise and shows a result on each goal', async () => {

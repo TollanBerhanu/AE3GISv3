@@ -1,6 +1,6 @@
 // Exercises, the pure part: clocks, a try's state in words, and an exercise
 // being written (its defaults, what is missing, what is sent).
-import type { ExerciseDetail, ExerciseGoal, ExerciseInput, ExerciseTraffic, ExerciseView, GoalCheck, GoalView, ProgressTry, StudentProgress } from '@/api/client';
+import type { ExerciseDetail, ExerciseGoal, ExerciseInput, ExerciseTraffic, ExerciseValue, ExerciseView, GoalCheck, GoalView, ProgressTry, StudentProgress } from '@/api/client';
 import type { ExerciseDraft } from '@/store/types';
 import { generateId } from '@/lib/ids';
 
@@ -145,7 +145,7 @@ export function newGoal(): ExerciseGoal {
 }
 
 export function newExercise(): ExerciseInput {
-  return { title: '', instructions: '', goals: [newGoal()], setup: { steps: [], traffic: [] }, time_limit_min: null, tutor_allowed: false, results_at_submit: false };
+  return { title: '', instructions: '', goals: [newGoal()], setup: { steps: [], traffic: [] }, per_student: [], time_limit_min: null, tutor_allowed: false, results_at_submit: false };
 }
 
 export function inputOf(ex: ExerciseDetail): ExerciseInput {
@@ -154,6 +154,7 @@ export function inputOf(ex: ExerciseDetail): ExerciseInput {
     instructions: ex.instructions ?? '',
     goals: ex.goals,
     setup: { steps: ex.setup?.steps ?? [], traffic: ex.setup?.traffic ?? [] },
+    per_student: ex.per_student ?? [],
     time_limit_min: ex.time_limit_min ?? null,
     tutor_allowed: ex.tutor_allowed ?? false,
     results_at_submit: ex.results_at_submit ?? false,
@@ -167,6 +168,7 @@ export function wholeExercise(ex: Partial<ExerciseInput>): ExerciseInput {
     ...ex,
     goals: (ex.goals ?? []).map((g) => ({ ...newGoal(), check: null, ...g })),
     setup: { steps: ex.setup?.steps ?? [], traffic: ex.setup?.traffic ?? [] },
+    per_student: (ex.per_student ?? []).map((v) => ({ ...newValue(v.name), ...v })),
   };
 }
 
@@ -196,7 +198,68 @@ export function cleaned(ex: ExerciseInput): ExerciseInput {
       solution: (g.solution ?? []).filter((s) => s.command.trim()),
     })),
     setup: { steps: (ex.setup?.steps ?? []).filter((s) => s.command.trim()), traffic: ex.setup?.traffic ?? [] },
+    per_student: (ex.per_student ?? []).map((v) => ({ ...v, options: v.kind === 'pick' ? (v.options ?? []).map((o) => o.trim()).filter(Boolean) : [] })),
   };
+}
+
+// ── what differs per student ──
+
+const NAME = '[A-Za-z][A-Za-z0-9_-]{0,31}';
+const PLACES = new RegExp(`\\{\\{(${NAME})\\}\\}`, 'g');
+const IS_NAME = new RegExp(`^${NAME}$`);
+const IS_PLACE = new RegExp(`^\\{\\{(${NAME})\\}\\}$`);
+// They stand in commands as they are (`api.schemas.ValueOption`).
+const PLAIN = /^[\p{L}\p{N}_ .,:@/+-]+$/u;
+
+export const newValue = (name: string): ExerciseValue => ({ name, kind: 'number', min: 8000, max: 8999, length: 8, options: [] });
+export const placeOf = (name: string) => `{{${name}}}`;
+
+/** A name for one more: "port", then "value2"… */
+export function nextName(values: ExerciseValue[]): string {
+  const taken = new Set(values.map((v) => v.name));
+  if (!taken.has('port')) return 'port';
+  let i = values.length + 1;
+  while (taken.has(`value${i}`)) i += 1;
+  return `value${i}`;
+}
+
+/** Every `{{name}}` written in the exercise, its title left out (that is everyone's). */
+export function namesIn(ex: ExerciseInput): string[] {
+  const text = JSON.stringify([ex.instructions, ex.goals, ex.setup]);
+  return [...new Set([...text.matchAll(PLACES)].map((m) => m[1]))];
+}
+
+/** Names written somewhere that nobody gave a value. Students would read them as they are. */
+export function namelessIn(ex: ExerciseInput): string[] {
+  const known = new Set((ex.per_student ?? []).map((v) => v.name));
+  return namesIn(ex).filter((n) => !known.has(n));
+}
+
+/** What keeps the values from being saved, or null. */
+export function valuesProblem(ex: ExerciseInput): string | null {
+  const values = ex.per_student ?? [];
+  for (const v of values) {
+    if (!IS_NAME.test(v.name)) return 'A name is a letter, then letters, digits, - or _';
+    if (v.kind === 'number' && v.max <= v.min) return `${v.name}: the highest number has to be above the lowest`;
+    if (v.kind === 'pick') {
+      const options = (v.options ?? []).map((o) => o.trim()).filter(Boolean);
+      if (new Set(options).size < 2) return `${v.name}: give at least two different ones`;
+      const odd = options.find((o) => !PLAIN.test(o));
+      if (odd) return `${v.name}: “${odd}” has more than letters, digits, spaces and . , : @ / + - _`;
+    }
+  }
+  if (new Set(values.map((v) => v.name)).size < values.length) return 'Two have the same name';
+  const titled = values.find((v) => ex.title.includes(placeOf(v.name)));
+  if (titled) return `The title is the same for everyone: leave ${placeOf(titled.name)} out of it`;
+  for (const g of ex.goals) {
+    const name = g.kind === 'check' && g.check?.type === 'reach' && typeof g.check.port === 'string' ? IS_PLACE.exec(g.check.port)?.[1] : undefined;
+    if (!name) continue;
+    const v = values.find((x) => x.name === name);
+    if (!v) return `${placeOf(name)} has no value`;
+    if (v.kind !== 'number' || v.min < 1 || v.max > 65535) return `${placeOf(name)} is a port: make it a number from 1 to 65535`;
+  }
+  const [missing] = values.length ? namelessIn(ex) : [];
+  return missing ? `${placeOf(missing)} has no value` : null;
 }
 
 type Known = { has(id: string): boolean };
@@ -208,6 +271,7 @@ export function checkProblem(check: GoalCheck | null | undefined, nodes: Known):
   const node = nodeProblem(check.node, nodes);
   if (node) return node;
   if (check.type === 'command') return check.command.trim() ? null : 'Write the command to run';
+  if (typeof check.port === 'string' && !IS_PLACE.test(check.port)) return 'A port is a number, or the {{name}} of one';
   return nodeProblem(check.to, nodes) ?? (check.to === check.node ? 'Pick two different devices' : null);
 }
 
@@ -243,13 +307,15 @@ const trafficProblem = (t: ExerciseTraffic, nodes: Known) => {
 /** The options an exercise has set, in a few words. */
 export function optionsSet(ex: ExerciseInput): string {
   const lab = (ex.setup?.steps ?? []).length + (ex.setup?.traffic ?? []).length;
-  return [ex.time_limit_min ? `${ex.time_limit_min} min` : '', ex.tutor_allowed ? 'tutor on' : '', ex.results_at_submit ? 'results after Submit' : '', lab ? 'prepares the lab' : ''].filter(Boolean).join(' · ');
+  const own = (ex.per_student ?? []).length;
+  return [ex.time_limit_min ? `${ex.time_limit_min} min` : '', ex.tutor_allowed ? 'tutor on' : '', ex.results_at_submit ? 'results after Submit' : '', lab ? 'prepares the lab' : '', own ? `${own} value${own === 1 ? '' : 's'} per student` : ''].filter(Boolean).join(' · ');
 }
 
 export interface Problems {
   title: string | null;
   goals: Record<string, string>;
   setup: string | null;
+  values: string | null;
 }
 
 /** Everything that keeps an exercise from being saved; null when nothing does. */
@@ -263,8 +329,9 @@ export function problemsOf(ex: ExerciseInput, nodes: Known): Problems | null {
     title: ex.title.trim() ? null : 'Give the exercise a title',
     goals,
     setup: stepsProblem(ex.setup?.steps, nodes) ?? (ex.setup?.traffic ?? []).map((t) => trafficProblem(t, nodes)).find(Boolean) ?? null,
+    values: valuesProblem(ex),
   };
-  return out.title || out.setup || Object.keys(goals).length ? out : null;
+  return out.title || out.setup || out.values || Object.keys(goals).length ? out : null;
 }
 
 // ── a file of them ──

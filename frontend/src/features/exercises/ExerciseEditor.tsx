@@ -13,7 +13,8 @@ import { saveExerciseDraft } from './actions';
 import { CommandRows } from './CommandRows';
 import { GoalEditor } from './GoalEditor';
 import { GrowingText } from './GrowingText';
-import { cleaned, draftDirty, newGoal, optionsSet, problemsOf } from './model';
+import { cleaned, draftDirty, namelessIn, newGoal, newValue, optionsSet, placeOf, problemsOf } from './model';
+import { PerStudent } from './PerStudent';
 
 const TEST_MS = 1000;
 const RESULTS: SelectOption<'now' | 'submit'>[] = [
@@ -76,6 +77,7 @@ export function ExerciseEditor() {
               last={i === ex.goals.length - 1}
               nodes={options}
               nodeIds={nodes}
+              perStudent={ex.per_student ?? []}
               topologyId={topologyId}
               deployed={deployed}
               problem={shown?.goals[g.id] ?? null}
@@ -92,7 +94,8 @@ export function ExerciseEditor() {
           <Button size="xs" variant="outline" disabled={ex.goals.length >= 40} onClick={() => edit((x) => { x.goals.push(newGoal()); })}><Plus /> Goal</Button>
           <div className="h-px flex-1 bg-border" />
         </div>
-        <Options ex={ex} options={options} known={nodes} problem={shown?.setup ?? null} />
+        <Nameless ex={ex} />
+        <Options ex={ex} options={options} known={nodes} problem={shown?.setup ?? null} valuesProblem={shown?.values ?? null} />
       </div>
 
       <footer className="shrink-0 space-y-1.5 border-t border-border px-3 py-2">
@@ -147,7 +150,7 @@ function useTest(topologyId: string, ex: ExerciseInput) {
     return () => clearInterval(timer);
   }, [running, topologyId]);
 
-  const print = (goals: ExerciseInput['goals']) => Object.fromEntries(goals.map((g) => [g.id, JSON.stringify([g.kind, g.check, g.hold, g.answers, g.choices, g.solution])]));
+  const print = (goals: ExerciseInput['goals']) => Object.fromEntries(goals.map((g) => [g.id, JSON.stringify([g.kind, g.check, g.hold, g.answers, g.choices, g.solution, ex.per_student])]));
   const now = print(ex.goals);
   return {
     test,
@@ -164,12 +167,25 @@ function useTest(topologyId: string, ex: ExerciseInput) {
   };
 }
 
-/** What most exercises don't need: a time limit, the tutor, when results show, and what happens in a
- *  student's lab when they press Start. Closed, it says what is set. */
-function Options({ ex, options, known, problem }: { ex: ExerciseInput; options: SelectOption<string>[]; known: { has(id: string): boolean }; problem: string | null }) {
+/** `{{port}}` is written somewhere, and nothing says what it is. */
+function Nameless({ ex }: { ex: ExerciseInput }) {
+  const edit = useAppStore((s) => s.editExerciseDraft);
+  const [name] = namelessIn(ex);
+  if (!name) return null;
+  return (
+    <p role="status" className="flex items-center gap-2 rounded-md bg-warning-soft px-2.5 py-1.5 text-xs text-warning">
+      <span className="min-w-0 flex-1 break-words">Students would read <code className="font-mono">{placeOf(name)}</code> as it is.</span>
+      <Button size="xs" variant="secondary" onClick={() => edit((x) => { x.per_student = [...(x.per_student ?? []), newValue(name)]; })}>One per student</Button>
+    </p>
+  );
+}
+
+/** What most exercises don't need: a time limit, the tutor, when results show, what happens in a
+ *  student's lab when they press Start, and what differs per student. Closed, it says what is set. */
+function Options({ ex, options, known, problem, valuesProblem }: { ex: ExerciseInput; options: SelectOption<string>[]; known: { has(id: string): boolean }; problem: string | null; valuesProblem: string | null }) {
   const edit = useAppStore((s) => s.editExerciseDraft);
   const [opened, setOpen] = useState(false);
-  const open = opened || !!problem;
+  const open = opened || !!problem || !!valuesProblem;
   const steps = ex.setup?.steps ?? [];
   const traffic = ex.setup?.traffic ?? [];
   const setup = (recipe: (s: { steps: typeof steps; traffic: ExerciseTraffic[] }) => void) => edit((x) => {
@@ -259,6 +275,7 @@ function Options({ ex, options, known, problem }: { ex: ExerciseInput; options: 
             />
             {problem ? <p role="alert" className="text-2xs text-danger">{problem}</p> : null}
           </div>
+          <PerStudent values={ex.per_student ?? []} problem={valuesProblem} onChange={(values) => edit((x) => { x.per_student = values; })} />
         </div>
       ) : null}
     </section>
