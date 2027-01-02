@@ -90,6 +90,10 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   a tier, a lean packet parse, window/count feature plugins with
   documented columns that flush window by window, NFStream column docs,
   manifest + README).
+- `presets/` — shipped topologies as JSON (`name`, `description`, `topology`, optional
+  `exercises`, `guide`, `order`), read by `services/presets.py`. Exercises (answers) and
+  the guide link only reach staff. Changed an exercise? Prove it on a real lab with
+  "Test this exercise"; `tests/test_presets.py` checks what can be checked without one.
 - `services/` — orchestration: `accounts` (the admin from the environment,
   staff accounts, classes and student sign-up with a class's join code,
   sessions, temporary passwords, the per-student lab cap), `topologies` (CRUD, `version` bump, optimistic
@@ -618,7 +622,7 @@ accepted answer or an unopened hint).
   job), `DELETE {id}` (409 `registry_busy` while syncing).
 - `system` — `health`, `labs` (reconcile report), `environment`, `reconcile`,
   `labs/{hash}/purge`.
-- `catalog`, `presets` as before.
+- `catalog`; `presets` (list, one, `{id}/load`; for staff with its exercises).
 - `agent` — `status`, `chats` (`?topology_id=`, staff `?owner=<student>`),
   `chats/{id}` (GET/PATCH title, auto_approve/DELETE), `chats/{id}/messages`
   (202 + a run, or `queued` into the running one), `chats/{id}/approvals/{call}`;

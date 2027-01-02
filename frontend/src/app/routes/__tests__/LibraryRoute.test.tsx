@@ -37,7 +37,7 @@ const byTess = { owner: { id: 'tess', username: 'tess', role: 'instructor' as co
 const LESSON = topo('l1', 'ICS lesson', { published: true, ...byTess });
 const DRAFT = topo('d1', 'Draft', { status: 'deployed', holds_lab: true, updated_at: '2026-11-02T00:00:00Z', ...byTess });
 const ALICE = topo('a1', 'Firewall test', { owner: { id: 'alice', username: 'alice', role: 'student' } });
-const PRESETS: PresetSummary[] = [{ id: 'two-subnet-demo', name: 'Two-Subnet Demo', description: 'Two LANs', scenario_count: 0, site_count: 1 }];
+const PRESETS: PresetSummary[] = [{ id: 'two-subnet-demo', name: 'Two-Subnet Demo', description: 'Two LANs', scenario_count: 0, site_count: 1, tutorial_count: 1, exercise_count: 1 }];
 
 function Where() {
   const { search } = useLocation();
@@ -191,5 +191,14 @@ describe('LibraryRoute', () => {
     vi.mocked(api.listTopologies).mockResolvedValue([topo('l1', 'ICS lesson', { published: true, ...byTess, tutorials: 1, exercises: 2 }), topo('l2', 'Bare', { published: true, ...byTess })]);
     await renderLibrary('/?s=lessons');
     expect(screen.getAllByText(/tutorial|exercise/).map((e) => e.textContent)).toEqual(['1 tutorial · 2 exercises']);
+  });
+
+  it('shows what a preset brings along, and staff its guide', async () => {
+    signIn('instructor');
+    vi.mocked(api.listPresets).mockResolvedValue({ presets: [{ ...PRESETS[0], guide_url: 'https://example.org/guide' }] });
+    await renderLibrary('/?s=presets');
+    expect(screen.getByText('1 tutorial · 1 exercise')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Guide' })).toHaveAttribute('href', 'https://example.org/guide');
+    expect(screen.queryByText('Show more')).not.toBeInTheDocument(); // it fits
   });
 });

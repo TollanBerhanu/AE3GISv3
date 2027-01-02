@@ -25,7 +25,7 @@ export function Flag({ tone, title, children }: { tone: 'accent' | 'warning'; ti
 const counted = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`);
 
 /** "1 tutorial · 2 exercises": what there is to do in it. */
-export function WhatsInside({ t }: { t: TopologySummary }) {
+export function WhatsInside({ t }: { t: { tutorials: number; exercises: number } }) {
   const inside = [t.tutorials ? counted(t.tutorials, 'tutorial') : null, t.exercises ? counted(t.exercises, 'exercise') : null].filter(Boolean).join(' · ');
   return inside ? <span className="min-w-0 truncate" title={inside}>{inside}</span> : null;
 }

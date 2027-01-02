@@ -7335,6 +7335,22 @@
             "title": "Description",
             "type": "string"
           },
+          "exercise_count": {
+            "default": 0,
+            "title": "Exercise Count",
+            "type": "integer"
+          },
+          "guide_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guide Url"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -7351,6 +7367,11 @@
           "site_count": {
             "default": 0,
             "title": "Site Count",
+            "type": "integer"
+          },
+          "tutorial_count": {
+            "default": 0,
+            "title": "Tutorial Count",
             "type": "integer"
           }
         },
@@ -13226,6 +13247,24 @@
     "/api/v1/presets": {
       "get": {
         "operationId": "list_presets_api_v1_presets_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -13236,6 +13275,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List Presets",
@@ -13246,6 +13295,7 @@
     },
     "/api/v1/presets/{preset_id}": {
       "get": {
+        "description": "The preset file; its exercises, which hold the answers, for staff only.",
         "operationId": "get_preset_api_v1_presets__preset_id__get",
         "parameters": [
           {
@@ -13255,6 +13305,22 @@
             "schema": {
               "title": "Preset Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
             }
           }
         ],
@@ -13290,7 +13356,7 @@
     },
     "/api/v1/presets/{preset_id}/load": {
       "post": {
-        "description": "Create a new topology (the caller's) from a preset template.",
+        "description": "Create a new topology (the caller's) from a preset template; for staff, with\nits exercises.",
         "operationId": "load_preset_api_v1_presets__preset_id__load_post",
         "parameters": [
           {

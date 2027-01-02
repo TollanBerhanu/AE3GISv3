@@ -1,6 +1,8 @@
 {
   "name": "ICS Scenario B3 — Industroyer (four ways in)",
-  "description": "A simpler, more intuitive Industroyer lab focused on a realistic IT→OT intrusion where every hop is a DIFFERENT technique (a failed default-cred spray → an SMB key-drop → a sanctioned SFTP service account → a database credential dump → SSH key theft), ending in the IEC-104 breaker trip, wiper and manual recovery from Scenario B2. The attacker starts on a compromised IoT sensor and crosses iot → fileserver → gateway → historian → ew. Short per-command explanations, clean commands. Uses the tollan Docker Hub registry (you'll be prompted to add it). The detailed case-study narrative lives in B2. Classroom guide: docs/ics-scenarios/scenario-b3-classroom-walkthrough.md.",
+  "description": "The same plant as Scenario B2 with a shorter story: every step from the office to the breaker uses a different weakness, with a short explanation for each command. In the exercise you build the firewall rules. Needs the images of the \"tollan\" Docker Hub registry.",
+  "guide": "docs/ics-scenarios/scenario-b3-classroom-walkthrough.md",
+  "order": 3,
   "topology": {
     "name": "ICS Scenario B3 — Industroyer (four ways in)",
     "description": "Four Purdue zones (IT 10.0.5.0/24 → DMZ 10.0.4.0/24 → OT 10.0.3.0/24 → PROCESS 10.0.1.0/24), two nftables firewalls flanking the DMZ, a dual-homed IEC-104 RTU with measured current/voltage, and an OVS SPAN to the IDS. Each IT→OT hop uses a distinct access technique and a distinct credential. Import after syncing the `tollan` registry.",
@@ -463,5 +465,139 @@
         ]
       }
     ]
-  }
+  },
+  "exercises": [
+    {
+      "title": "Two firewalls, two openings",
+      "instructions": "Both firewalls drop everything between the zones. The plant needs exactly two paths:\n\n1. **it-fileserver** hands files to the **gateway** in the DMZ (TCP 22), through **fw-it**.\n2. The **historian** in the DMZ reads values from the **rtu** (TCP 2404). Find out first which way its packets take.\n\nOpen those two and nothing else. Use `nft`; `nft list ruleset` shows what is there. If you prepared this lab for the tutorial, its rules are still in place, and one of them is too wide.",
+      "tutor_allowed": true,
+      "goals": [
+        {
+          "id": "files",
+          "title": "it-fileserver reaches the gateway on TCP 22",
+          "kind": "check",
+          "check": {
+            "type": "reach",
+            "node": "it-fileserver",
+            "to": "gateway",
+            "port": 22
+          },
+          "hold": true,
+          "hint": "The rule goes on fw-it, at the top of the `forward` chain: `nft insert rule inet filter forward …`. Name the source, the destination and the port.",
+          "explanation": "Source, destination and port: the three together are what makes this one opening and not a hole.",
+          "solution": [
+            {
+              "node": "fw-it",
+              "command": "nft insert rule inet filter forward ip saddr 10.0.5.30 ip daddr 10.0.4.20 tcp dport 22 accept"
+            }
+          ]
+        },
+        {
+          "id": "iot-gateway",
+          "title": "The iot sensor still cannot reach the gateway on TCP 22",
+          "kind": "check",
+          "check": {
+            "type": "reach",
+            "node": "iot",
+            "to": "gateway",
+            "port": 22,
+            "blocked": true
+          },
+          "hold": true,
+          "hint": "Does your rule name one device, or the whole IT network?"
+        },
+        {
+          "id": "values",
+          "title": "The historian reaches the rtu on TCP 2404",
+          "kind": "check",
+          "check": {
+            "type": "reach",
+            "node": "historian",
+            "to": "rtu",
+            "port": 2404
+          },
+          "hold": true,
+          "hint": "`ip route` on the historian: whom does it hand the packet to? Its default gateway is fw-it, which passes it on to fw-ot. Both have to let it through.",
+          "explanation": "The historian's default gateway is fw-it, so its packets pass both firewalls and each needs the rule. The answers need none: `ct state established,related accept` lets them back.",
+          "solution": [
+            {
+              "node": "fw-it",
+              "command": "nft insert rule inet filter forward ip saddr 10.0.4.30 ip daddr 10.0.3.50 tcp dport 2404 accept"
+            },
+            {
+              "node": "fw-ot",
+              "command": "nft insert rule inet filter forward ip saddr 10.0.4.30 ip daddr 10.0.3.50 tcp dport 2404 accept"
+            }
+          ]
+        },
+        {
+          "id": "gateway-rtu",
+          "title": "The gateway still cannot reach the rtu on TCP 2404",
+          "kind": "check",
+          "check": {
+            "type": "reach",
+            "node": "gateway",
+            "to": "rtu",
+            "port": 2404,
+            "blocked": true
+          },
+          "hold": true,
+          "explanation": "The gateway is the device the office can reach. If it could also reach the rtu, taking it over would be enough to get at the plant."
+        },
+        {
+          "id": "historian-hmi",
+          "title": "The historian reaches nothing else in the plant: not the hmi's web page (TCP 8080)",
+          "kind": "check",
+          "check": {
+            "type": "reach",
+            "node": "historian",
+            "to": "hmi",
+            "port": 8080,
+            "blocked": true
+          },
+          "hold": true,
+          "hint": "If it can, a rule on each firewall lets the historian into the whole network `10.0.3.0/24`. `nft -a list chain inet filter forward` shows each rule's handle, and `nft delete rule inet filter forward handle …` removes one.",
+          "explanation": "The historian only ever needs one port on one device. A rule for the whole network is a door to everything in it."
+        },
+        {
+          "id": "dmz",
+          "title": "Which devices are in the DMZ? Pick all that apply.",
+          "kind": "choice",
+          "choices": [
+            "gateway",
+            "historian",
+            "it-fileserver",
+            "hmi",
+            "rtu"
+          ],
+          "answers": [
+            "gateway",
+            "historian"
+          ],
+          "explanation": "Nothing in the DMZ is trusted by both sides at once: that is the point of it."
+        },
+        {
+          "id": "protocol",
+          "title": "Which protocol is TCP port 2404 registered for?",
+          "kind": "answer",
+          "answers": [
+            "IEC 60870-5-104",
+            "IEC-104",
+            "IEC 104",
+            "IEC104",
+            "60870-5-104",
+            "iec-104 (IEC 60870-5-104)"
+          ],
+          "hint": "It is a protocol for remote control of power grids, often shortened to three letters and three digits.",
+          "explanation": "It has no login: whoever can connect can send commands. That is why who can connect matters so much."
+        },
+        {
+          "id": "why",
+          "title": "Why do the historian and the gateway stand between two firewalls instead of in the office or in the plant?",
+          "kind": "written",
+          "explanation": "The office and the plant each talk only to the zone between them, never to each other. MITRE ATT&CK for ICS lists this under Network Segmentation (M0930), and the narrow rules you wrote under Network Allowlists (M0807)."
+        }
+      ]
+    }
+  ]
 }
