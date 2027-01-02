@@ -351,8 +351,8 @@ export function LibraryRoute() {
       trailing: canManageClass ? (
         <>
           {t.results ? (
-            <Button size="xs" variant="ghost" className={t.results.to_read ? 'text-accent' : undefined} onClick={() => setResults(t.results!)} title="How the class did on its exercises, and answers to read">
-              <ClipboardCheck /> {t.results.submitted} submitted{t.results.to_read ? ` · ${t.results.to_read} to read` : ''}
+            <Button size="xs" variant="ghost" className={t.results.to_read ? 'text-accent' : undefined} onClick={() => setResults(t.results!)} title={`${t.results.submitted} submitted: see how the class did on its exercises`}>
+              <ClipboardCheck /> {t.results.to_read ? `${t.results.to_read} to read` : `${t.results.submitted} submitted`}
             </Button>
           ) : null}
           <Button size="xs" variant="ghost" onClick={() => loc.go('students', { lesson: t.id })} title="See who started it">

@@ -118,7 +118,7 @@ describe('an opened lab', () => {
   it('says whose it is and what isn’t running, and leads back to their results', async () => {
     useAppStore.setState({ backendId: 't9', submission: of, deployStatus: 'deployed', savedState: null });
     sheet(<SubmissionBanner />);
-    expect(screen.getByText(/^dana’s lab as they submitted it \(try 3\).*Programs they had started.*aren’t running/)).toBeInTheDocument();
+    expect(screen.getByText(/^dana’s lab as submitted \(try 3\)\. Programs they had started.*aren’t running/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back to results' }));
     expect(await screen.findByText(/^Try 1 of 3 · started/)).toBeInTheDocument(); // dana's work is open
   });
@@ -136,7 +136,7 @@ describe('an opened lab', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open lab' }));
     await waitFor(() => expect(S().savedState).toEqual(saved));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByText(/as they submitted it/)).toBeInTheDocument();
+    expect(screen.getByText(/lab as submitted/)).toBeInTheDocument();
   });
 
   it('is nobody’s on an ordinary topology', () => {

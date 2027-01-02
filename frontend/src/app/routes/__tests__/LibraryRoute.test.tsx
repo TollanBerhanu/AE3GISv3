@@ -195,7 +195,7 @@ describe('LibraryRoute', () => {
     vi.mocked(api.listTopologies).mockResolvedValue([{ ...LESSON, exercises: 2, results }, copy]);
     vi.mocked(api.getExerciseProgress).mockResolvedValue({ id: 'e2', title: 'Second', time_limit_min: null, goals: [], students: [] });
     await renderLibrary('/?s=lessons');
-    fireEvent.click(screen.getByRole('button', { name: /4 submitted · 2 to read/ }));
+    fireEvent.click(screen.getByRole('button', { name: '2 to read' }));
     // Straight to the exercise with something to read.
     expect(await screen.findByRole('dialog', { name: 'Second' })).toBeInTheDocument();
     expect(api.getExerciseProgress).toHaveBeenCalledWith('e2');

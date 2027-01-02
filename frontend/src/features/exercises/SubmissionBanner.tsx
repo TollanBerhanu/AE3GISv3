@@ -17,7 +17,7 @@ export function SubmissionBanner() {
       <span className="min-w-0 flex-1">
         {gone
           ? `${of.username}’s lab was destroyed here without saving. Open it from the results again to get it back as they submitted it.`
-          : `${of.username}’s lab as they submitted it${of.number > 1 ? ` (try ${of.number})` : ''}: their files and settings. Programs they had started, like a web server, aren’t running.`}
+          : `${of.username}’s lab as submitted${of.number > 1 ? ` (try ${of.number})` : ''}. Programs they had started, like a web server, aren’t running.`}
       </span>
       <Button size="xs" variant="ghost" onClick={() => setOpen(true)}><ClipboardCheck /> Back to results</Button>
       {open ? <ProgressSheet exercises={[{ id: of.exercise_id, title: of.title }]} student={of.user_id} onClose={() => setOpen(false)} /> : null}

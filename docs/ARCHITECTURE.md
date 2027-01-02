@@ -1775,7 +1775,7 @@ row opens to their answers and **Open lab**, the lab as they submitted it. The w
 table shows the first try (what they could do by themselves) or the latest, and says
 which; **Download** writes both to a CSV (`results.ts`). Comments not saved yet are kept
 outside React until they are. It opens from the exercise, from the lesson's card in the
-library ("4 submitted · 2 to read") and from an opened lab, whose `SubmissionBanner`
+library ("2 to read", or "4 submitted") and from an opened lab, whose `SubmissionBanner`
 says whose it is and that their programs aren't running. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what
 every exercise needs; a goal's hint, explanation and solution are in its ⋯ menu until
