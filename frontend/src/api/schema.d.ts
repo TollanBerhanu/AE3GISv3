@@ -4002,6 +4002,20 @@ export interface components {
             /** Subnets */
             subnets?: string[];
         };
+        /** DemoSignIn */
+        DemoSignIn: {
+            /** About */
+            about: string;
+            /** Password */
+            password: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "admin" | "instructor" | "student";
+            /** Username */
+            username: string;
+        };
         /**
          * DeployedInterfacesOut
          * @description The deployed lab's interfaces: what captures can target.
@@ -4682,6 +4696,8 @@ export interface components {
         HealthOut: {
             /** Auth Required */
             auth_required: boolean;
+            /** Demo */
+            demo?: components["schemas"]["DemoSignIn"][] | null;
             /** Engine */
             engine: string;
             /** Engine Detail */

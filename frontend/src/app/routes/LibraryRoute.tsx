@@ -12,6 +12,7 @@ import {
 } from '@/ui';
 import { AppearanceMenu } from '@/shell/AppearanceMenu';
 import { AgentButton } from '@/features/agent/AgentButton';
+import { DemoBadge } from '@/shell/DemoBadge';
 import { UserMenu } from '@/shell/UserMenu';
 import { LabsDialog } from '@/features/system/LabsDialog';
 import { ImagesSheet } from '@/features/images/ImagesSheet';
@@ -637,6 +638,7 @@ export function LibraryRoute() {
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-surface px-4">
         <span className="ae-brand text-sm font-semibold tracking-tight">AE3GIS</span>
         <span className="hidden text-xs text-fg-muted sm:inline">Topology library</span>
+        <DemoBadge />
         <div className="ml-auto flex items-center gap-1">
           {canManageImages ? <Button size="sm" variant="ghost" onClick={() => useAppStore.getState().openImages()}><Boxes /> Images</Button> : null}
           {canManageHost ? <Button size="sm" variant="ghost" onClick={() => setLabsOpen(true)}><Server /> Labs on this host</Button> : null}
