@@ -2166,6 +2166,11 @@
           "nodes": {
             "title": "Nodes",
             "type": "integer"
+          },
+          "same_lab": {
+            "default": false,
+            "title": "Same Lab",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6656,6 +6661,37 @@
         "title": "LessonResults",
         "type": "object"
       },
+      "LessonUpdate": {
+        "description": "What a student's copy can take from its lesson, which changed since. ``text``: only\nwords (``parts``: which, e.g. ``tutorials``), taken with ``PUT .../lesson-text`` while\nthe lab runs. ``lab``: devices or links too, taken by starting again (``.../reset``).",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "lab"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "parts": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "LessonUpdate",
+        "type": "object"
+      },
       "LessonWork": {
         "description": "A student's own, over the exercises of a lesson: how many they handed in and\nare at, the goals met in what they handed in last of each, and how many tries\ntheir instructor said something new about.",
         "properties": {
@@ -8952,6 +8988,16 @@
             "title": "Topology Id",
             "type": "string"
           },
+          "update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LessonUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "update_available": {
             "default": false,
             "title": "Update Available",
@@ -9934,6 +9980,17 @@
       },
       "TopologyRecord": {
         "properties": {
+          "copies_behind": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copies Behind"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -10045,6 +10102,16 @@
             "default": 0,
             "title": "Tutorials",
             "type": "integer"
+          },
+          "update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LessonUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "update_available": {
             "default": false,
@@ -10162,6 +10229,16 @@
             "default": 0,
             "title": "Tutorials",
             "type": "integer"
+          },
+          "update": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LessonUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "update_available": {
             "default": false,
@@ -17259,6 +17336,7 @@
     },
     "/api/v1/topologies/{topology_id}/destroy": {
       "post": {
+        "description": "Stop the lab (a job). ``reset`` does in one go what this and then ``POST\n.../reset`` would: nothing of the copy is kept but its checkpoints.",
         "operationId": "destroy_api_v1_topologies__topology_id__destroy_post",
         "parameters": [
           {
@@ -17279,6 +17357,18 @@
               "default": false,
               "description": "Save every node's filesystem first; the next deploy resumes from it.",
               "title": "Save",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "A copy of a lesson: then start again from the lesson as it is now.",
+            "in": "query",
+            "name": "reset",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "A copy of a lesson: then start again from the lesson as it is now.",
+              "title": "Reset",
               "type": "boolean"
             }
           },
@@ -18402,6 +18492,65 @@
         ]
       }
     },
+    "/api/v1/topologies/{topology_id}/lesson-text": {
+      "put": {
+        "description": "Take the new words of the lesson this is a copy of: tutorials, scenarios, and the\nname and description unless you changed yours. Works at any time: the design, a\nrunning lab, its saved state and exercises stay as they are. 409 ``lab_changed``\nwhen the lab changed as well, ``no_source`` as for a reset.",
+        "operationId": "take_lesson_text_api_v1_topologies__topology_id__lesson_text_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopologyRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Lesson Text",
+        "tags": [
+          "topologies"
+        ]
+      }
+    },
     "/api/v1/topologies/{topology_id}/link-conditions": {
       "put": {
         "description": "Save delay, jitter, loss and bandwidth for some links, leaving the rest of\nthe design as it is. A running lab gets them at once (follow ``job``; what\ncould not be applied is in ``/runtime``'s ``link_errors``). Ids that are not\na saved connection are skipped.",
@@ -18742,7 +18891,7 @@
     },
     "/api/v1/topologies/{topology_id}/reset": {
       "post": {
-        "description": "Replace a copy's design with its source's latest (your edits to it are\nlost). The lab must be destroyed first (409 ``bad_state``); its saved\nstate is discarded; its checkpoints stay. 409 ``no_source`` when it is not\na copy or its source is gone or no longer published.",
+        "description": "Replace a copy's design with its source's latest (your edits to it are\nlost). The lab must be down (409 ``bad_state``; ``destroy?reset=true`` stops it\nand then does this); its saved state is discarded; its checkpoints stay. 409\n``no_source`` when it is not a copy or its source is gone or no longer published.",
         "operationId": "reset_topology_api_v1_topologies__topology_id__reset_post",
         "parameters": [
           {

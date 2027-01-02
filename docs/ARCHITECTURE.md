@@ -303,13 +303,13 @@ rather than matching message text.
 | `GET/PUT /class`, `GET /class/students`, `POST /class/students/{id}/reset-password`, `DELETE /class/students/{id}` | The caller's class: sign-up, join code, students (an admin: every student) (§5.10) |
 | `GET/POST /users`, `PATCH/DELETE /users/{id}`, `POST /users/{id}/reset-password` | Staff accounts (admins): create with a temporary password, role, reset, remove handing their work on (§5.10) |
 | `GET/POST /topologies`, `GET/PUT/DELETE /topologies/{id}` | CRUD. `PUT` takes `version` for optimistic concurrency |
-| `POST /topologies/{id}/copy`, `.../reset`, `PUT .../published` | A student's copy of a published topology (or a duplicate), reset it to its source, publish (§5.10) |
+| `POST /topologies/{id}/copy`, `PUT .../lesson-text`, `POST .../reset`, `PUT .../published` | A student's copy of a published topology (or a duplicate), take its source's new text, reset it to its source, publish (§5.10) |
 | `POST /topologies/import-json` | Import a design file |
 | `POST /topologies/validate` | Validate a document without saving |
 | `POST /topologies/{id}/validate` | Validate what is stored |
 | `GET /topologies/{id}/plan` | The computed lab plan |
 | `GET /topologies/{id}/export?format=` | `labspec` \| `kathara` \| `containerlab` |
-| `POST /topologies/{id}/deploy`, `.../destroy` | 202 + a job |
+| `POST /topologies/{id}/deploy`, `.../destroy[?save=true\|?reset=true]` | 202 + a job. `save` keeps the lab's state (§5.5a), `reset` then starts a copy again from its lesson (§5.10) |
 | `PUT /topologies/{id}/link-conditions` | Delay, jitter, loss, bandwidth of some links: saved, and applied to a running lab (§5.7c) |
 | `GET /topologies/{id}/runtime` | Status + active job + node states, in one call |
 | `GET /topologies/{id}/events`, `.../jobs`, `GET /jobs/{id}` | History |
@@ -444,8 +444,8 @@ can't be applied to it. The main tables:
 
 - **`topologies`** — `data` (the opaque document), `engine_state` (how to find
   the deployed lab), `status`, `version`, `saved_state` (§5.5a), and the
-  account columns `owner_id`, `published`, `source_id`, `source_version`
-  (§5.10; plain columns without foreign keys, kept consistent by the services).
+  account columns `owner_id`, `published`, `source_id`, `source_version`,
+  `source_fingerprint` (§5.10; plain columns without foreign keys, kept consistent by the services).
   Named checkpoints and submitted labs are files beside the database, not rows
   (§5.5b, §5.7d).
 - **`jobs`** — kind, `subject`, `params`, status, ordered `steps`, error,
@@ -536,7 +536,10 @@ back to as often as you like. Both are the same thing underneath
   checkpoint's record the topology's `saved_state`, puts its devices and links in
   `data` (a new version if they differ) and runs the ordinary deploy, which resumes
   it. If that deploy fails, Resume tries again. Tutorials, datasets, scenarios and
-  the name stay as they are now: they are written *about* the lab. The design is
+  the name stay as they are now: they are written *about* the lab. In a lesson copy
+  the record also says which lab of the lesson it was (`source_version`, `source_lab`),
+  so a lab the lesson has since changed is offered again, text already taken is not
+  (§5.10). The design is
   validated before anything stops. `save` first makes a checkpoint of what is there
   (`Before "<name>"`): the running lab, else the saved state, else the design alone.
 - **Records** are files, `data/checkpoints/<topology>/<checkpoint>.json`. Alembic
@@ -553,7 +556,9 @@ back to as often as you like. Both are the same thing underneath
 
 In the UI it is one icon beside Destroy / Deploy, shown while a lab runs or a
 checkpoint exists (`features/deployment/CheckpointsButton`). Going back asks "Save
-before going back?", as Destroy does. The restored design arrives as one undo step
+before going back?", as Destroy does, when it would take something away: a running
+lab, a saved one, unsaved edits, or devices other than the checkpoint's (`same_lab` in
+the list). The restored design arrives as one undo step
 over any unsaved edits (`takeRestoredDesign`).
 
 ### 5.6 Node images built from Dockerfiles
@@ -1297,13 +1302,30 @@ browsers. **Accounts are off by default**: every caller is an admin
 - **Published → lesson copy.** A lab is one per topology record
   (`lab_name(id)`, subject `topology:<id>`), so students never deploy their
   instructor's record: `POST /topologies/{id}/copy` gives a student their
-  lesson copy (one per lesson, reopened after), remembering `source_id` and
-  `source_version`; they reach it only from the lesson's card. When the
-  lesson's `version` moves on, summaries say `update_available` and
-  `POST …/reset` (lab down; "Start over" in the UI) replaces the copy's data and
-  discards its saved state. Tutorials and scenarios live in `data`, so they
-  travel with the topology. Only a staff member's topology can be published
-  (409 `not_publishable` for a student's).
+  lesson copy (one per lesson, reopened after), remembering `source_id`,
+  `source_version` and `source_fingerprint`; they reach it only from the lesson's
+  card. Tutorials and scenarios live in `data`, so they travel with the topology.
+  Only a staff member's topology can be published (409 `not_publishable` for a
+  student's).
+- **A lesson that changed.** Nothing reaches a copy by itself. Its fingerprint
+  ([`domain/lesson_update.py`](../backend/domain/lesson_update.py)) has one digest of
+  the lab and one per piece of text, taken when the copy is made or reset;
+  compared with the lesson's now, it says what there is to take (`update` in
+  summaries and `/runtime`: `kind`, `parts`, an `id` that holds until the next
+  change). Where devices stand, link ids and the like are not a change; a copy from
+  before fingerprints counts as a changed lab.
+  - `text` (tutorials, scenarios, name, description, notes):
+    `PUT …/lesson-text` puts the new words into the copy at any time. The design, a
+    running lab, its saved state, the student's traffic flows and a name or
+    description they changed themselves stay. It is a `PUT` because a paused class
+    may still use it. 409 `lab_changed` when the lab changed as well.
+  - `lab`: `POST …/reset` (lab down; also "Start over" in the UI) replaces the copy's
+    data and discards its saved state. With the lab up, `POST …/destroy?reset=true`
+    does both in one job (`reset` step), so a closed tab can't leave it half done.
+    Exercise tries and checkpoints stay.
+
+  The instructor's save of a published topology answers `copies_behind`, the number of
+  copies that now have something to take; Students → "Follow a lesson" shows whose.
 - **Lesson copies live and die with publishing.** Unpublishing or deleting a
   lesson retires its copies (`topologies.retire_copies`: `retired_at` set, hidden
   from everyone at once, not counted in the lab cap); `services/lessons.py`

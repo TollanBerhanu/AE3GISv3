@@ -18,6 +18,8 @@ export type NodeState = S['NodeState'];
 export type Runtime = S['RuntimeOut'];
 export type SavedState = S['SavedStateOut'];
 export type Checkpoint = S['CheckpointOut'];
+/** What a student's copy can take from its lesson, which changed since. */
+export type LessonUpdate = S['LessonUpdate'];
 /** An exercise as whoever works on it sees it: no checks, no answers. */
 export type ExerciseView = S['ExerciseView'];
 export type GoalView = S['GoalView'];
@@ -335,6 +337,10 @@ export function copyTopology(id: string, opts: { duplicate?: boolean } = {}): Pr
 export function resetTopology(id: string): Promise<TopologyRecord> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/reset`, { method: 'POST' });
 }
+/** Take the lesson's new words into a copy of it, whatever its lab is doing. */
+export function takeLessonText(id: string): Promise<TopologyRecord> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/lesson-text`, { method: 'PUT' });
+}
 /** Publish a topology to students, or stop (instructor). */
 export function setPublished(id: string, published: boolean): Promise<TopologyRecord> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/published`, json({ published }, 'PUT'));
@@ -384,9 +390,10 @@ export function downloadExport(id: string, format: ExportFormat): Promise<void> 
 export function deployTopology(id: string): Promise<Job> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/deploy`, { method: 'POST' });
 }
-/** `save`: commit every node's filesystem first; the next deploy resumes from it. */
-export function destroyTopology(id: string, opts: { save?: boolean } = {}): Promise<Job> {
-  const q = opts.save ? '?save=true' : '';
+/** `save`: commit every node's filesystem first; the next deploy resumes from it.
+ *  `reset`: a copy of a lesson then starts again from the lesson as it is now. */
+export function destroyTopology(id: string, opts: { save?: boolean; reset?: boolean } = {}): Promise<Job> {
+  const q = opts.reset ? '?reset=true' : opts.save ? '?save=true' : '';
   return request(`${V1}/topologies/${encodeURIComponent(id)}/destroy${q}`, { method: 'POST' });
 }
 /** Forget a topology's saved lab state: the next deploy starts fresh. */

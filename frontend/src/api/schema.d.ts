@@ -1826,7 +1826,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Destroy */
+        /**
+         * Destroy
+         * @description Stop the lab (a job). ``reset`` does in one go what this and then ``POST
+         *     .../reset`` would: nothing of the copy is kept but its checkpoints.
+         */
         post: operations["destroy_api_v1_topologies__topology_id__destroy_post"];
         delete?: never;
         options?: never;
@@ -2120,6 +2124,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/topologies/{topology_id}/lesson-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Take Lesson Text
+         * @description Take the new words of the lesson this is a copy of: tutorials, scenarios, and the
+         *     name and description unless you changed yours. Works at any time: the design, a
+         *     running lab, its saved state and exercises stay as they are. 409 ``lab_changed``
+         *     when the lab changed as well, ``no_source`` as for a reset.
+         */
+        put: operations["take_lesson_text_api_v1_topologies__topology_id__lesson_text_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/topologies/{topology_id}/link-conditions": {
         parameters: {
             query?: never;
@@ -2223,9 +2250,9 @@ export interface paths {
         /**
          * Reset Topology
          * @description Replace a copy's design with its source's latest (your edits to it are
-         *     lost). The lab must be destroyed first (409 ``bad_state``); its saved
-         *     state is discarded; its checkpoints stay. 409 ``no_source`` when it is not
-         *     a copy or its source is gone or no longer published.
+         *     lost). The lab must be down (409 ``bad_state``; ``destroy?reset=true`` stops it
+         *     and then does this); its saved state is discarded; its checkpoints stay. 409
+         *     ``no_source`` when it is not a copy or its source is gone or no longer published.
          */
         post: operations["reset_topology_api_v1_topologies__topology_id__reset_post"];
         delete?: never;
@@ -3487,6 +3514,11 @@ export interface components {
             name: string;
             /** Nodes */
             nodes: number;
+            /**
+             * Same Lab
+             * @default false
+             */
+            same_lab: boolean;
         };
         /** ClassMessageIn */
         ClassMessageIn: {
@@ -5359,6 +5391,26 @@ export interface components {
             to_read: number;
         };
         /**
+         * LessonUpdate
+         * @description What a student's copy can take from its lesson, which changed since. ``text``: only
+         *     words (``parts``: which, e.g. ``tutorials``), taken with ``PUT .../lesson-text`` while
+         *     the lab runs. ``lab``: devices or links too, taken by starting again (``.../reset``).
+         */
+        LessonUpdate: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "lab";
+            /**
+             * Parts
+             * @default []
+             */
+            parts: string[];
+        };
+        /**
          * LessonWork
          * @description A student's own, over the exercises of a lesson: how many they handed in and
          *     are at, the goals met in what they handed in last of each, and how many tries
@@ -6201,6 +6253,7 @@ export interface components {
             status: string;
             /** Topology Id */
             topology_id: string;
+            update?: components["schemas"]["LessonUpdate"] | null;
             /**
              * Update Available
              * @default false
@@ -6613,6 +6666,8 @@ export interface components {
         };
         /** TopologyRecord */
         TopologyRecord: {
+            /** Copies Behind */
+            copies_behind?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -6660,6 +6715,7 @@ export interface components {
              * @default 0
              */
             tutorials: number;
+            update?: components["schemas"]["LessonUpdate"] | null;
             /**
              * Update Available
              * @default false
@@ -6712,6 +6768,7 @@ export interface components {
              * @default 0
              */
             tutorials: number;
+            update?: components["schemas"]["LessonUpdate"] | null;
             /**
              * Update Available
              * @default false
@@ -10520,6 +10577,8 @@ export interface operations {
             query?: {
                 /** @description Save every node's filesystem first; the next deploy resumes from it. */
                 save?: boolean;
+                /** @description A copy of a lesson: then start again from the lesson as it is now. */
+                reset?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -11069,6 +11128,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_lesson_text_api_v1_topologies__topology_id__lesson_text_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopologyRecord"];
                 };
             };
             /** @description Validation Error */

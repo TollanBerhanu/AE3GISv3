@@ -8,7 +8,7 @@ import logging
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
-from api.access import WS_NOT_FOUND, WS_UNAUTHORIZED, owned_topology, ws_access
+from api.access import WS_NOT_FOUND, WS_UNAUTHORIZED, lesson_of, owned_topology, ws_access
 from api.deps import get_db, get_runner, get_settings
 from api.errors import Invalid
 from api.schemas import DeployedInterfacesOut, JobOut, LinkConditionsOut, LinkConditionsUpdate
@@ -51,11 +51,21 @@ def destroy(
         False,
         description="Save every node's filesystem first; the next deploy resumes from it.",
     ),
+    reset: bool = Query(
+        False,
+        description="A copy of a lesson: then start again from the lesson as it is now.",
+    ),
     db: Session = Depends(get_db),
     runner: JobRunner = Depends(get_runner),
+    identity: Identity = Depends(current_identity),
     topo: Topology = Depends(owned_topology),
 ):
-    return jobs.job_to_dict(deployment.start_destroy(db, runner, topo, save=save))
+    """Stop the lab (a job). ``reset`` does in one go what this and then ``POST
+    .../reset`` would: nothing of the copy is kept but its checkpoints."""
+    if reset:
+        lesson_of(db, identity, topo)
+        save = False
+    return jobs.job_to_dict(deployment.start_destroy(db, runner, topo, save=save, reset=reset))
 
 
 @router.put("/{topology_id}/link-conditions", response_model=LinkConditionsOut)
