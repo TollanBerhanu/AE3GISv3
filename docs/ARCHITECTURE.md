@@ -2321,8 +2321,3 @@ What may come next is in the [roadmap](ROADMAP.md). Where some of it would go:
 - **Full web UIs**: the relay (§5.9) carries simple pages. WebSockets and bigger apps need a
   proxy that publishes ports.
 - **Prebuilt node images** from CI, pulled before falling back to a local build (§5.6).
-
-> A note on `backend/scripts/`: the read-only mounting its README describes was
-> a ContainerLab feature and is **not** wired to the Kathará engine. The scenario
-> runner (§5.7a) deliberately does not revive it — its steps are plain commands
-> run through `engine.exec_stream`, not scripts mounted into the node.
