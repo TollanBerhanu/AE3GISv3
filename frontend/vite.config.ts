@@ -62,6 +62,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    include: ['src/**/*.test.{ts,tsx}'], // e2e/ is Playwright's
     setupFiles: ['./src/test/setup.ts'],
     // Only the theme files, which tests read as text (themes.test.ts).
     css: { include: [/src\/styles\/themes\//] },
