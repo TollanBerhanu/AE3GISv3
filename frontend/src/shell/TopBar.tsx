@@ -13,9 +13,6 @@ import { nodesOf } from '@/features/monitor/selection';
 import { CheckpointsButton } from '@/features/deployment/CheckpointsButton';
 import { JobDetailsPopover } from '@/features/deployment/JobDetailsPopover';
 import { openScenarioPanel } from '@/features/scenario/actions';
-import { openTutorialsPanel } from '@/features/tutorials/actions';
-import { openDatasetsPanel } from '@/features/datasets/actions';
-import { openExercisesPanel } from '@/features/exercises/actions';
 import { useCan } from '@/lib/permissions';
 import { RecordChips } from '@/features/topology/SourceBanner';
 import { AgentButton } from '@/features/agent/AgentButton';
@@ -23,6 +20,7 @@ import { InstructorButton } from '@/features/class/now/InstructorButton';
 import { AppearanceMenu } from './AppearanceMenu';
 import { DemoBadge } from './DemoBadge';
 import { UserMenu } from './UserMenu';
+import { goToSection } from './goToSection';
 
 export interface TopBarProps {
   onSave: () => void;
@@ -115,8 +113,8 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
             </Tooltip>
           </>
         ) : null}
-        {tutorials && !tutorialsOpen ? <IconButton label={tutorials === 1 ? 'Tutorial' : `${tutorials} tutorials`} size="icon-sm" onClick={() => openTutorialsPanel()}><BookOpen /></IconButton> : null}
-        {exercises && !exercisesOpen ? <IconButton label={exercises === 1 ? 'Exercise' : `${exercises} exercises`} size="icon-sm" onClick={() => openExercisesPanel()}><ClipboardCheck /></IconButton> : null}
+        {tutorials && !tutorialsOpen ? <IconButton label={tutorials === 1 ? 'Tutorial' : `${tutorials} tutorials`} size="icon-sm" onClick={() => goToSection('Tutorials')}><BookOpen /></IconButton> : null}
+        {exercises && !exercisesOpen ? <IconButton label={exercises === 1 ? 'Exercise' : `${exercises} exercises`} size="icon-sm" onClick={() => goToSection('Exercises')}><ClipboardCheck /></IconButton> : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button size="sm" variant="ghost" aria-label="More"><span className="hidden @4xl:inline">More</span><Ellipsis className="@4xl:hidden" /><ChevronDown className="-mr-1 hidden opacity-70 @4xl:block" /></Button>
@@ -130,9 +128,9 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
             <DropdownMenuSeparator />
             {manageImages ? <DropdownMenuItem onSelect={() => openImages()}><Boxes /> Images…</DropdownMenuItem> : null}
             <DropdownMenuItem onSelect={() => openScenarioPanel()}><ListChecks /> Scenario runner…</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => openTutorialsPanel()}><BookOpen /> Tutorials…</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => openExercisesPanel()}><ClipboardCheck /> Exercises…</DropdownMenuItem>
-            {datasets ? <DropdownMenuItem onSelect={() => openDatasetsPanel()}><Database /> Datasets…</DropdownMenuItem> : null}
+            <DropdownMenuItem onSelect={() => goToSection('Tutorials')}><BookOpen /> Tutorials…</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => goToSection('Exercises')}><ClipboardCheck /> Exercises…</DropdownMenuItem>
+            {datasets ? <DropdownMenuItem onSelect={() => goToSection('Datasets')}><Database /> Datasets…</DropdownMenuItem> : null}
             <DropdownMenuItem onSelect={() => setPurdueOpen(true)}><Layers3 /> Purdue model…</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => useAppStore.getState().setRunsOpen(true)} disabled={!backendId}><Activity /> Monitors, captures & traffic…</DropdownMenuItem>
             <DropdownMenuItem onSelect={onLibrary}><Library /> Topology library</DropdownMenuItem>
