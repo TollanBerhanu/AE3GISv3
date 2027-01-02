@@ -9,6 +9,8 @@ import { useAgentStore } from '@/features/agent/agentStore';
 import { feedbackSeen } from '@/features/class/now/listen';
 import { Markdown } from '@/features/tutorials/Markdown';
 import { Badge, Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton } from '@/ui';
+import { AiTrySheet } from './AiTrySheet';
+import { openAiTry, useAiTry } from './aiTry';
 import { checkWork, deleteExercise, editExercise, startExercise, submitExercise } from './actions';
 import { TryTimer } from './Clock';
 import { FromInstructor, GoalCard } from './GoalCard';
@@ -37,6 +39,8 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
     stopped: !!s.savedState,
   }));
   const tutor = useAgentStore((s) => s.status?.mode === 'tutor');
+  const agent = useAgentStore((s) => s.status?.mode === 'full');
+  const aiOpen = useAiTry((s) => s.openId === view.id);
   const { tutorOpen, setAgentOpen } = useAppShallow((s) => ({ tutorOpen: s.agentOpen, setAgentOpen: s.setAgentOpen }));
   const [submitting, setSubmitting] = useState(false);
   const [restarting, setRestarting] = useState(false);
@@ -71,6 +75,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
               <DropdownMenu>
                 <DropdownMenuTrigger asChild><IconButton label="More" size="icon-xs"><Ellipsis /></IconButton></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  {agent ? <DropdownMenuItem onSelect={() => void openAiTry(view.id, view.title)}><AgentMark /> Try with an AI student…</DropdownMenuItem> : null}
                   <DropdownMenuItem variant="danger" onSelect={() => setDeleting(true)}><Trash2 /> Delete exercise…</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -190,6 +195,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         <p className="text-xs text-fg-muted">{accounts ? 'Every student’s work on it goes too. ' : ''}This can’t be undone.</p>
       </Dialog>
       {author && classOpen ? <ProgressSheet exercises={[view]} onClose={() => setClassOpen(false)} /> : null}
+      {author && aiOpen ? <AiTrySheet view={view} /> : null}
     </div>
   );
 }
