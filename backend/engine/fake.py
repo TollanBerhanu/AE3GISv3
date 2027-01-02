@@ -1,7 +1,6 @@
-"""In-memory DeploymentEngine for tests and for running the UI without Docker.
-
-Select with ``AE3GIS_ENGINE=fake``. Deploys succeed instantly and every node
-reports running. Test hooks:
+"""In-memory DeploymentEngine for tests: deploys succeed instantly and every node
+reports running. ``AE3GIS_ENGINE=fake`` runs the engine built on this one,
+``engine.demo``, whose devices can be typed in. Test hooks:
 
 - ``fail_deploy`` / ``fail_destroy``: raise instead of deploying/destroying.
 - ``fail_after_create``: create the lab, then raise (a deploy that dies part-way).
@@ -49,7 +48,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from domain.pcap import global_header, record
 from domain.plan import LabPlan
@@ -81,6 +80,9 @@ from engine.fake_helpers import (
     fake_container_id,
 )
 from engine.kathara.naming import lab_hash as hash_for_name
+
+if TYPE_CHECKING:
+    from fastapi import WebSocket
 
 LOCAL_PREFIX = "ae3gis.local/"
 
@@ -606,6 +608,11 @@ class FakeEngine:
         sidecar.start()
         return sidecar
 
+    async def open_terminal(
+        self, websocket: WebSocket, state: EngineState, node_id: str, container: str
+    ) -> None:
+        await websocket.send_text("Terminals need a real lab.\r\n")
+
     async def exec_stream(self, state: EngineState, node_id: str, argv: list[str]) -> FakeExec:
         lab = self._lab_for(state)
         if node_id not in lab.running:
@@ -785,6 +792,50 @@ class FakeEngine:
                 return nid
         return None
 
+    # ── what the helpers ask: how the network behaves ──
+    # (``engine.demo`` works it out from the lab; here the test hooks decide)
+    def reaches(self, pid: int, address: str, port: int) -> bool:
+        """An exercise's reach check."""
+        return (address, port) not in self.no_answer and self.node_for_pid(
+            pid
+        ) not in self.unreachable
+
+    def carry(self, pid: int, address: str, port: int = 0, protocol: str = "tcp") -> bool:
+        """Some traffic from a node to an address: does it get there?"""
+        return True
+
+    def tc(self, pid: int, argv: list[str]) -> tuple[int, str]:
+        """A ``tc`` line in a node: exit code and output."""
+        key = (self.node_for_pid(pid) or "", argv[argv.index("dev") + 1] if "dev" in argv else "")
+        if "netem" in argv:
+            if self.no_netem:
+                return 2, "Error: Specified qdisc kind is unknown."
+            self.qdiscs[key] = " ".join(argv)
+        elif self.qdiscs.pop(key, None) is None:
+            return 2, "Error: Cannot delete qdisc with handle of zero."
+        return 0, ""
+
+    def moving(self, lab: _Lab, link: dict[str, Any], busy: set[str]) -> bool:
+        """Whether a link carries traffic now; ``busy``: nodes that send some."""
+        return any(ep["node"] in busy for ep in link["endpoints"])
+
+    def node_processes(self, lab: _Lab, node_id: str) -> list[tuple[str, str]]:
+        """(name, command line) of what was started in a node."""
+        return list(self.fake_procs.get(node_id, [])) + [
+            ("sh", f"sh -lc {e.command}") for e in self.running_execs if e.node_id == node_id
+        ]
+
+    def tap(
+        self, lab: _Lab | None, node_id: str, iface: str, on_frame: Callable[[bytes], None]
+    ) -> Callable[[], None] | None:
+        """Hear the frames on an interface's link; returns how to stop. None: this
+        engine has no frames, so a capture makes up pings."""
+        return None
+
+    def captures(self, argv: list[str], frame: bytes) -> bool:
+        """Whether a tcpdump command line's filter keeps a frame."""
+        return True
+
     async def list_containers(self) -> list[ContainerRef]:
         out = [
             ContainerRef(
@@ -856,10 +907,9 @@ class FakeEngine:
 def make_engine(name: str, *, docker_timeout_s: float = 300):
     """Engine factory used by the app (``Settings.engine``)."""
     if name == "fake":
-        engine = FakeEngine()
-        engine.build_delay = 0.5  # visible progress when driving the UI
-        engine.traffic_interval = 1.0  # iperf3 reports once a second, as it does for real
-        return engine
+        from engine.demo.engine import DemoEngine
+
+        return DemoEngine()
     from engine.kathara.engine import KatharaEngine
 
     return KatharaEngine(docker_timeout_s=docker_timeout_s)

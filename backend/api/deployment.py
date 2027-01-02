@@ -19,7 +19,6 @@ from domain import link_conditions as conditions
 from domain.links import interfaces_by_node
 from domain.topology import find_container
 from engine.base import DeploymentEngine, EngineState
-from engine.terminal import bridge_terminal
 from services import accounts, deployment, jobs, link_conditions
 from services.accounts import Identity
 from services.jobs import JobRunner
@@ -140,7 +139,7 @@ async def exec_terminal(
             await websocket.close(code=4004)
             return
         await websocket.send_text(f"Connecting to {container_name}...\r\n")
-        await bridge_terminal(websocket, container_name)
+        await engine.open_terminal(websocket, state, container_id, container_name)
         with contextlib.suppress(Exception):
             await websocket.close()
     except WebSocketDisconnect:

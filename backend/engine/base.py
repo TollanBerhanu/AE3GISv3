@@ -10,9 +10,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from domain.plan import LabPlan
+
+if TYPE_CHECKING:
+    from fastapi import WebSocket
 
 Progress = Callable[[str], None]
 
@@ -415,6 +418,13 @@ class DeploymentEngine(Protocol):
         writes stay in the container. The node is resolved by label, like
         ``resolve_container``.
         """
+        ...
+
+    async def open_terminal(
+        self, websocket: WebSocket, state: EngineState, node_id: str, container: str
+    ) -> None:
+        """Bridge an accepted WebSocket to an interactive shell in a node, until
+        either side ends. ``container`` is what ``resolve_container`` gave."""
         ...
 
     async def exec_output(
