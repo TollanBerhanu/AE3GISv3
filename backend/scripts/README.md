@@ -1,7 +1,7 @@
-> **Status:** these directories are *not* mounted by the Kathara engine yet.
-> The mounting described below is how the retired ContainerLab engine worked.
-> `catalog.json` is kept as the input for the planned script runner (see
-> FUTURE_WORK.md), which will run scripts through Kathara's native `exec`.
+> **Nothing uses the device folders below.** They are from the retired ContainerLab engine,
+> which mounted them into containers; the Kathara engine doesn't. Tutorials, scenarios and an
+> exercise's setup run plain commands instead (`docs/ARCHITECTURE.md` §5.7a). The `.py` files
+> here are AE3GIS's own tools and are in use.
 
 # Container Scripts Directory
 
