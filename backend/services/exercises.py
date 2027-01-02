@@ -12,7 +12,7 @@ a goal they met (of every goal once they submitted), and their own answers.
 Checks, accepted answers, solutions, the lab setup, unopened hints and
 unearned explanations never leave the server for a student. They are in no
 topology JSON (so in no record, export or copy), no job, event or log, and the
-agent's tools read ``agent_view``, which has less than the student's.
+agent's tools read ``agent_view``, which never has more than the student's.
 
 **A try** runs from Start to Submit; the first and the latest one are kept.
 Everything that changes one goes through ``_edit``, which re-reads the row under
@@ -588,28 +588,58 @@ def student_views(
     ]
 
 
+def _told(v: Json) -> bool:
+    """Whether this student is told which goals are met."""
+    return not v["results_at_submit"] or bool((v["current_try"] or {}).get("submitted_at"))
+
+
 def agent_view(views: list[Json]) -> list[Json]:
-    """What the agent and the tutor get: the goals and whether they are met (None:
-    the student isn't told yet). Not even hints the student opened, or the
-    explanations they earned."""
-
-    def told(v: Json) -> bool:
-        return not v["results_at_submit"] or bool((v["current_try"] or {}).get("submitted_at"))
-
+    """What the agent and the tutor get: what is on the student's screen, and that a
+    goal has a hint they haven't opened (never what it says). ``met`` is None while
+    the student isn't told."""
     return [
         {
             "id": v["id"],
             "title": v["title"],
             "instructions": v["instructions"],
-            "started": v["current_try"] is not None,
-            "submitted": bool(v["current_try"] and v["current_try"]["submitted_at"]),
+            "state": _state(v),
             "goals": [
-                {"title": g["title"], "kind": g["kind"], "met": g["met"] if told(v) else None}
+                {
+                    **{k: g[k] for k in ("title", "kind", "hint", "explanation", "answer")},
+                    **{k: g[k] for k in ("comment", "problem", "lost")},
+                    "met": g["met"] if _told(v) else None,
+                    "unopened_hint": g["has_hint"] and g["hint"] is None,
+                    "waits": bool(
+                        g["kind"] == "written" and g["answer"] and not g["met"] and not g["comment"]
+                    ),
+                }
                 for g in v["goals"]
             ],
         }
         for v in views
     ]
+
+
+def _state(v: Json) -> str:
+    t = v["current_try"]
+    if t is None:
+        return "not started"
+    if t["submitted_at"]:
+        return "submitted"
+    minutes = int((v["now"] - t["started_at"]).total_seconds() // 60)
+    limit = f" of {v['time_limit_min']}" if v["time_limit_min"] else ""
+    return f"in progress, {minutes}{limit} min on the clock"
+
+
+def note_lines(views: list[Json]) -> list[str]:
+    """A line for each exercise, sent with a student's message to the tutor: without
+    it, it asked whether there was an exercise while one was open beside it."""
+    lines = []
+    for v in views:
+        met = sum(g["met"] for g in v["goals"])
+        count = f", {met} of {len(v['goals'])} goals met" if v["current_try"] and _told(v) else ""
+        lines.append(f"exercise here: {v['title']} [{v['id']}] ({_state(v)}{count})")
+    return lines
 
 
 # ── the tutor while a student is working ────────────────────────────

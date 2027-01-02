@@ -42,8 +42,9 @@ async def get_tutorial(ctx: ToolContext, args: TutorialIn) -> ToolResult:
 
 @tool(
     "get_exercises",
-    "A topology's exercises as a student sees them: the instructions, the goals and which "
-    "are met so far. What is checked, the answers, hints and explanations are not available.",
+    "A topology's exercises as its student sees them right now: the instructions, the clock, the "
+    "goals and which are met, what they answered, the hints they opened. How goals are checked, "
+    "the right answers and unopened hints are not available.",
     TopologyArg,
     tier="tutor",
 )
@@ -55,16 +56,37 @@ async def get_exercises(ctx: ToolContext, args: TopologyArg) -> ToolResult:
         return ToolResult("This topology has no exercises.")
     parts = []
     for ex in found:
-        state = (
-            "submitted" if ex["submitted"] else "in progress" if ex["started"] else "not started"
-        )
-        lines = [f"# {ex['title']} [{ex['id']}] ({state})", clip(ex["instructions"], 2000)]
+        lines = [f"# {ex['title']} [{ex['id']}] ({ex['state']})", clip(ex["instructions"], 2000)]
         if any(g["met"] is None for g in ex["goals"]):
             lines.append("Which goals are met shows once it is submitted, not before.")
         box = {True: "[x] ", False: "[ ] ", None: ""}
-        lines += [f"- {box[g['met']]}{g['title']} ({g['kind']})" for g in ex["goals"]]
+        for g in ex["goals"]:
+            lines.append(f"- {box[g['met']]}{g['title']} ({g['kind']})")
+            lines += [f"  {line}" for line in _goal_lines(g)]
         parts.append("\n".join(line for line in lines if line))
     return ToolResult("\n\n".join(parts))
+
+
+def _goal_lines(g: dict) -> list[str]:
+    """What the student has in front of them for one goal."""
+    lines = []
+    if g["answer"]:
+        lines.append("they answered: " + clip(" ".join(g["answer"].split()), 1500))
+    if g["waits"]:
+        lines.append("saved; their instructor reads it, and nothing else decides it")
+    if g["comment"]:
+        lines.append("their instructor wrote: " + clip(g["comment"], 1000))
+    if g["lost"]:
+        lines.append("it was met, and isn't any more")
+    if g["problem"]:
+        lines.append("could not be checked: " + g["problem"])
+    if g["unopened_hint"]:
+        lines.append("has a hint they haven't opened (the light bulb beside it)")
+    if g["hint"]:
+        lines.append("hint they opened: " + clip(g["hint"], 1000))
+    if g["explanation"]:
+        lines.append("explanation they see now: " + clip(g["explanation"], 1000))
+    return lines
 
 
 def doc_topics() -> list[str]:

@@ -27,9 +27,9 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from api.errors import Conflict
-from db.models import AgentChat, Job, User
+from db.models import AgentChat, Job, Topology, User
 from domain.agent_views import clip
-from services import accounts, jobs
+from services import accounts, exercises, jobs
 from services.accounts import OPEN_ADMIN, Identity
 from services.agent import store
 from services.agent.access import agent_mode
@@ -84,6 +84,20 @@ def decide(job_id: str, call_id: str, approve: bool) -> bool:
 # ── starting a run (from a request) ──
 
 
+def _facts(
+    db: Session, runner: JobRunner, identity: Identity, context: dict[str, Any] | None
+) -> list[str]:
+    """How things stand in the open topology (one the caller may see)."""
+    topo = db.get(Topology, (context or {}).get("topology_id") or "")
+    if topo is None:
+        return []
+    lines = [f"lab: {'not deployed' if topo.status == 'idle' else topo.status}"]
+    if identity.is_student and topo.owner_id == identity.user_id:
+        lines.append(f"tutorials here: {len((topo.data or {}).get('tutorials') or [])}")
+        lines += exercises.note_lines(exercises.student_views(db, runner, topo))
+    return lines
+
+
 def send_message(
     db: Session,
     runner: JobRunner,
@@ -100,7 +114,12 @@ def send_message(
     content = {
         "text": text,
         "context": context or None,
-        "note": context_note(context, username=identity.username, role=identity.role),
+        "note": context_note(
+            context,
+            username=identity.username,
+            role=identity.role,
+            facts=_facts(db, runner, identity, context),
+        ),
     }
     with runner.admission:
         active = jobs.active_for_subject(db, subject(chat.id))

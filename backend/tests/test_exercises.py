@@ -1033,11 +1033,65 @@ def test_nothing_a_student_can_call_tells_the_answers(school, classroom_app, fak
         args = args if tool == "get_job" else {**args, "topology_id": ana.id}
         out = call_tool(ana.client, classroom_app, tool, me, **args)
         assert not out.is_error, out.text
-        assert "SECRET" not in out.text + json.dumps(out.data, default=str), tool
-    assert (
-        "Telnet is off"
-        in call_tool(ana.client, classroom_app, "get_exercises", me, topology_id=ana.id).text
+        assert not leaks(out.text + json.dumps(out.data, default=str)), tool
+
+
+def test_the_tutor_sees_what_the_student_has_in_front_of_them(school, classroom_app, fake_engine):
+    school.edit(lambda e: e.update(tutor_allowed=True))
+    ana = school.opened_by("ana")
+    me = identity_of(classroom_app, school.room.ids["ana"])
+
+    def look() -> str:
+        return call_tool(ana.client, classroom_app, "get_exercises", me, topology_id=ana.id).text
+
+    assert "(not started)" in look()
+    ana.do("/start")
+    ana.post("/goals/g3/answer", {"answer": "nope"})
+    ana.post("/goals/g4/answer", {"answer": "Anyone can read it"})
+    before = look()
+    assert "in progress, 0 min on the clock" in before
+    assert before.count("has a hint they haven't opened") == 2  # g1 and g3, never what they say
+    assert "they answered: nope" in before and "SECRET" not in before
+    assert "their instructor reads it" in before
+    ana.post("/goals/g3/hint")
+    opened = look()
+    assert "hint they opened: SECRET hint three" in opened
+    assert "SECRET" not in opened.replace("SECRET hint three", "")
+    ana.submit()
+    school.client.put(
+        f"/api/v1/exercises/{school.ex}/progress/{school.room.ids['ana']}/goals/g4",
+        json={"number": 1, "met": False, "comment": "Who is anyone?"},
+        headers=school.tess,
     )
+    done = look()
+    assert "(submitted)" in done and "their instructor wrote: Who is anyone?" in done
+    assert "their instructor reads it" not in done
+
+
+def test_the_tutor_is_told_about_the_exercise_in_progress(school, classroom_app):
+    """Without being asked, and without a count while the student isn't told either."""
+    from db.models import Topology
+    from services.agent.runner import _facts
+
+    ana = school.opened_by("ana")
+    me = identity_of(classroom_app, school.room.ids["ana"])
+
+    def facts(who=me) -> list[str]:
+        with classroom_app.state.session_factory() as db:
+            return _facts(db, classroom_app.state.runner, who, {"topology_id": ana.id})
+
+    about = f"exercise here: Close telnet [{school.ex}]"
+    assert facts() == ["lab: deployed", "tutorials here: 0", f"{about} (not started)"]
+    ana.do("/start")
+    ana.do("/check")
+    assert facts()[-1] == f"{about} (in progress, 0 min on the clock, 1 of 4 goals met)"
+    school.edit(lambda e: e.update(results_at_submit=True, time_limit_min=30))
+    assert facts()[-1] == f"{about} (in progress, 0 of 30 min on the clock)"
+    # Staff looking at the same lab: how it is, not a student's work.
+    assert facts(identity_of(classroom_app, school.room.ids["tess"])) == ["lab: deployed"]
+    with classroom_app.state.session_factory() as db:
+        assert db.get(Topology, ana.id) is not None
+        assert _facts(db, classroom_app.state.runner, me, None) == []
 
 
 def test_the_live_lab_view_does_not_name_what_the_exercise_runs(school, classroom_app):
