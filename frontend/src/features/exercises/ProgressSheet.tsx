@@ -10,7 +10,7 @@ import { useAppStore } from '@/store';
 import { Badge, Button, Dialog, EmptyState, Select, Sheet, Spinner, toast } from '@/ui';
 import { unsavedComments } from './answers';
 import { GrowingText } from './GrowingText';
-import { shownTry, span, unread } from './model';
+import { shownTry, span, toRead, unread } from './model';
 import { resultsCsv } from './results';
 
 const REFRESH_MS = 10_000;
@@ -30,12 +30,21 @@ export function ProgressSheet({ exercises, start, student, onClose }: { exercise
   const [latest, setLatest] = useState(false);
   const [clearing, setClearing] = useState<StudentProgress | null>(null);
 
+  /** Opening someone whose only unread answers are in their latest try shows that one. */
+  const showUnread = useCallback((s: StudentProgress) => {
+    if (!toRead(s.first ?? null) && toRead(s.latest ?? null)) setLatest(true);
+  }, []);
+  const cameFor = useRef(student);
   const load = useCallback(async () => {
     try {
-      setData(await getExerciseProgress(exerciseId));
+      const found = await getExerciseProgress(exerciseId);
+      setData(found);
+      const them = found.students.find((s) => s.id === cameFor.current);
+      if (them) showUnread(them);
+      cameFor.current = undefined; // once: a refresh leaves the try they picked
       setFailed(null);
     } catch (err) { setFailed(errorMessage(err)); }
-  }, [exerciseId]);
+  }, [exerciseId, showUnread]);
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);
     const timer = setInterval(() => void load(), REFRESH_MS);
@@ -119,7 +128,7 @@ export function ProgressSheet({ exercises, start, student, onClose }: { exercise
                 latest={latest}
                 open={openId === s.id}
                 cameFor={student === s.id}
-                onToggle={() => setOpenId(openId === s.id ? null : s.id)}
+                onToggle={() => { if (openId !== s.id) showUnread(s); setOpenId(openId === s.id ? null : s.id); }}
                 onChanged={load}
                 onClear={() => setClearing(s)}
                 onLeave={onClose}

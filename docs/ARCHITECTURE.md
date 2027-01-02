@@ -97,7 +97,7 @@ npm run lint         # eslint
 npm run api:types    # regenerate src/api/schema.d.ts from backend/openapi.json
 
 # Backend (cd backend)
-python -m pytest                          # full suite, ~1s, no Docker needed
+python -m pytest                          # full suite, no Docker needed (-n auto: on every core)
 ruff check . && ruff format --check .     # both are CI gates
 python scripts/export_openapi.py          # regenerate openapi.json after API changes
 python -m uvicorn main:create_app --factory --reload --port 8000
@@ -2067,13 +2067,23 @@ recovery for free.
 |---|---|---|
 | Backend | `cd backend && python -m pytest` | Validation matrix, lab plan and link resolution, exporters, job state machine (cancel, stop, logs, recovery), migrations, catalog models, image fingerprints/statuses, builds and deploy-time builds (FakeEngine + a `path` source), git sync against a local repo, reconcile, naming, auth and WebSockets, accounts and the access matrix (`test_accounts`, `test_access`, `test_route_auth`), pcap framing and packet summaries, iperf3 parsing (real fixtures), telemetry, captures and traffic runs end to end on FakeEngine sidecars, API contract |
 | Frontend | `cd frontend && npm run test` | Store slices (topology, dock, view) and undo, themes (every theme defines every token), icon styles, canvas projection (incl. activity badges, guest placement), layout (incl. Purdue), IP/CIDR helpers, catalog tree, palette, required images, job log paging, packet buffer, Wireshark commands, chart series, flow helpers |
+| Browser | `./start.sh --demo`, then `cd frontend && npm run test:e2e` | `e2e/demo.spec.ts` (Playwright): a student follows the tutorial and hands in the exercise; an instructor reads an answer, opens a submitted lab, builds and publishes one that a new student gets; the admin adds an instructor |
+| A real lab | `AE3GIS_ADMIN_PASSWORD=… python3 backend/scripts/smoke_lab.py --url …` | Against a running AE3GIS: `two-subnet-demo` deployed on Docker, a ping across its subnets, its exercise solved and checked, destroyed, no container or network left |
 
-Backend tests use `FakeEngine` and a temporary SQLite file, so the full suite
-runs in about a second without Docker.
+Backend tests use `FakeEngine` and a temporary SQLite file and need no Docker
+(`-n auto` runs them on every core, as CI does).
 
-`.github/workflows/deploy.yml` runs on pushes and pull requests to `main`: a gitleaks
-secret scan, backend (`ruff check`, `ruff format --check`, `pytest`, OpenAPI
-freshness), and frontend (`eslint`, build, `vitest`). All three gate the deploy
+The browser tests need the demo as it starts (they publish, join and hand in), so
+run them on a fresh one: `docker compose -f docker-compose.demo.yml restart backend`.
+On another port: `E2E_URL=http://127.0.0.1:3200 npm run test:e2e`. They find things by
+what people see (labels, button names, headings); a control they can't find by its
+label is usually missing that label for screen readers too. The first time, Playwright
+needs its browser: `npx playwright install chromium`.
+
+`.github/workflows/deploy.yml` runs on pushes and pull requests to `main` and
+`next`: a gitleaks secret scan, backend (`ruff check`, `ruff format --check`,
+`pytest`, OpenAPI freshness), frontend (`eslint`, build, `vitest`), the browser
+tests, and a real lab in the production setup. All of them gate the deploy
 job, which ships over SSH on merge to `main` once it is switched on: it runs
 only while the repository variable `DEPLOY_ENABLED` is `true`, and needs the
 secrets `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` and
