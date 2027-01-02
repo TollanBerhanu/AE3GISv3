@@ -102,12 +102,14 @@ class Topology(Base):
     # when accounts are turned on). A staff member's published topologies are
     # visible to their students, who work on a copy: ``source_id`` /
     # ``source_version`` name the published topology and the version the copy
-    # was taken from. No foreign keys (migration 0007): the services keep these
-    # consistent.
+    # was taken from, ``source_fingerprint`` what that version said and built
+    # (``domain.lesson_update``; None for a copy from before 0015). No foreign keys
+    # (migration 0007): the services keep these consistent.
     owner_id = Column(String, nullable=True, index=True)
     published = Column(Boolean, default=False, server_default=false(), nullable=False)
     source_id = Column(String, nullable=True)
     source_version = Column(Integer, nullable=True)
+    source_fingerprint = Column(JSON, nullable=True)
     # A student's copy whose lesson was unpublished or deleted: hidden at once,
     # its lab destroyed and the row deleted in the background (services.lessons).
     retired_at = Column(UtcDateTime, nullable=True)

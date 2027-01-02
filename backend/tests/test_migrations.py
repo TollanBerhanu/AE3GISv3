@@ -169,6 +169,28 @@ def test_0008_adds_retired_at(tmp_path):
         assert _rows(c, "SELECT id, retired_at FROM topologies") == [("t1", None)]
 
 
+def test_0015_adds_the_fingerprint_and_can_be_taken_back(tmp_path):
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    cfg = alembic_config(url)
+    command.upgrade(cfg, "0014_live_class")
+    engine = sa.create_engine(url)
+    with engine.begin() as c:
+        c.execute(
+            sa.text(
+                "INSERT INTO topologies (id, name, data, status, version, source_id, "
+                "source_version) VALUES ('t1', 'T', '{}', 'idle', 1, 'l1', 3)"
+            )
+        )
+    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "head")  # idempotent
+    with engine.begin() as c:
+        kept = "SELECT source_id, source_version, source_fingerprint FROM topologies"
+        assert _rows(c, kept) == [("l1", 3, None)]
+    command.downgrade(cfg, "0014_live_class")
+    columns = {c["name"] for c in sa.inspect(engine).get_columns("topologies")}
+    assert "source_fingerprint" not in columns and "source_version" in columns
+
+
 def test_0009_makes_the_instructor_the_admin_with_its_class(tmp_path):
     url = f"sqlite:///{tmp_path / 'm.db'}"
     cfg = alembic_config(url)

@@ -1,7 +1,7 @@
 """exercises.ai_try: how the last AI student got on with an exercise.
 
 Revision ID: 0016_ai_student
-Revises: 0014_live_class
+Revises: 0015_source_fingerprint
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0016_ai_student"
-down_revision = "0014_live_class"
+down_revision = "0015_source_fingerprint"
 branch_labels = None
 depends_on = None
 

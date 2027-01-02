@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { undo, useAppStore } from '@/store';
 import { TooltipProvider } from '@/ui';
 
@@ -17,7 +17,7 @@ import { CheckpointsButton } from '../CheckpointsButton';
 import { startPolling, stopPolling } from '../statusPolling';
 
 const S = () => useAppStore.getState();
-const CLEAN = { id: 'c1', name: 'Clean install', created_at: '2026-12-25T10:00:00Z', nodes: 3 };
+const CLEAN = { id: 'c1', name: 'Clean install', created_at: '2026-12-25T10:00:00Z', nodes: 3, same_lab: false };
 const site = (id: string, name: string) => ({ id, name, location: '', position: { x: 0, y: 0 }, subnets: [], subnetConnections: [] });
 const job = (kind: string, status = 'queued', extra = {}) => ({ id: `j-${kind}`, kind, status, steps: [], params: { name: 'Clean install' }, ...extra }) as unknown as api.Job;
 const record = (version: number, name = 'A') => ({
@@ -80,6 +80,37 @@ describe('checkpoints', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Go back' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(api.restoreCheckpoint).not.toHaveBeenCalled();
+  });
+
+  it('with the lab off, asks only about what would be lost', async () => {
+    S().setDeployStatus('idle');
+    runtime({ status: 'deploying' });
+    vi.mocked(api.listCheckpoints).mockResolvedValue([{ ...CLEAN, same_lab: true }]);
+    await openList();
+    const goBack = async () => fireEvent.click(await screen.findByRole('button', { name: 'Go back' }));
+    const reopen = () => fireEvent.click(screen.getByRole('button', { name: 'Checkpoints' }));
+
+    // The lab saved when it was stopped goes; nothing runs that could stop.
+    act(() => S().setSavedState({ created_at: '2026-12-25T10:00:00Z', nodes: 3 }));
+    await goBack();
+    expect(screen.getByRole('dialog')).toHaveTextContent('the lab you saved when you stopped it');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('programs');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    act(() => S().setSavedState(null));
+
+    // So do devices drawn since.
+    act(() => S().updateSite('a', { name: 'B' }));
+    reopen();
+    await goBack();
+    expect(screen.getByRole('dialog')).toHaveTextContent('replaces the current devices.');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    act(() => undo());
+    expect(api.restoreCheckpoint).not.toHaveBeenCalled();
+
+    reopen();
+    await goBack();
+    await waitFor(() => expect(api.restoreCheckpoint).toHaveBeenCalledWith('t1', 'c1', { save: false }));
+    expect(screen.queryByText('Save before going back?')).toBeNull();
   });
 
   it('saves unsaved edits into the checkpoint made before going back', async () => {

@@ -1,6 +1,6 @@
 import { ChevronLeft, KeyRound, Trash2 } from 'lucide-react';
 import type { TopologySummary } from '@/api/client';
-import { Button, IconButton } from '@/ui';
+import { Badge, Button, IconButton } from '@/ui';
 import { ago } from '@/lib/time';
 import { lessonCopy, type StudentRow } from '@/features/library/model';
 import { StatusBadge } from '@/features/library/TopologyCard';
@@ -14,6 +14,19 @@ function RunningCell({ running }: { running: TopologySummary[] }) {
       <StatusBadge status={first.status} />
       <span className="min-w-0 truncate" title={first.name}>{first.name}</span>
       {rest.length ? <span className="shrink-0 text-fg-subtle">+{rest.length}</span> : null}
+    </span>
+  );
+}
+
+/** How a student's copy of the lesson is doing, and whether it is the lesson as it is now. */
+function CopyCell({ copy }: { copy: TopologySummary | undefined }) {
+  if (!copy) return <span className="text-fg-subtle">not started</span>;
+  return (
+    <span className="flex items-center gap-1.5">
+      <StatusBadge status={copy.status} />
+      {copy.update ? (
+        <Badge tone="outline" title={copy.update.kind === 'text' ? 'They haven’t taken your new text yet' : 'They haven’t taken your new version yet'}>older version</Badge>
+      ) : null}
     </span>
   );
 }
@@ -63,7 +76,7 @@ export function StudentsTable({ rows, lesson, onOpen, cls, showInstructor = fals
                 </td>
                 {showInstructor ? <td className="px-3 py-1.5 text-fg-muted">{row.instructor?.username ?? '—'}</td> : null}
                 {lesson ? (
-                  <td className="px-3 py-1.5">{copy ? <StatusBadge status={copy.status} /> : <span className="text-fg-subtle">not started</span>}</td>
+                  <td className="px-3 py-1.5"><CopyCell copy={copy} /></td>
                 ) : null}
                 <td className="tabular px-3 py-1.5 text-fg-muted">{row.topologies.length}</td>
                 <td className="max-w-56 px-3 py-1.5"><RunningCell running={row.running} /></td>
