@@ -694,6 +694,8 @@ def test_a_lab_going_down_during_a_check_meets_nothing(quick, fake_engine):
 def test_a_second_click_joins_the_check(quick, fake_engine):
     ana = quick.opened_by("ana")
     ana.do("/start")
+    # Long enough for three requests on a slow machine.
+    quick.room.app.state.settings.exercise_check_max_seconds = 3
     fake_engine.exec_results["do-it"] = (None, "")
     fake_engine.calls.clear()
     assert ana.post("/check")["busy"] and ana.post("/check")["busy"]
