@@ -66,6 +66,22 @@
   stroke-linecap: round;
 }
 
+/* Where the keyboard is: a neutral ring apart from the card, and a neutral band along a
+   link. What is selected has the accent, and a busy device its own colour, on the card. */
+.react-flow .react-flow__node.selectable:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 5px;
+  border-radius: var(--radius-lg);
+}
+.react-flow .react-flow__edge.selectable:focus-visible .react-flow__edge-path {
+  stroke: var(--fg);
+}
+.react-flow .react-flow__edge.selectable:focus-visible .react-flow__edge-interaction {
+  stroke: var(--fg);
+  stroke-opacity: 0.3;
+  stroke-width: 9px;
+}
+
 /* Handles are invisible until the node is hovered or a connection is in progress. */
 .react-flow__handle {
   width: 8px;

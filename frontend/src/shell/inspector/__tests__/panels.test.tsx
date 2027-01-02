@@ -33,6 +33,17 @@ describe('the inspector’s fields', () => {
     expect(site().subnets[0].containers[0]).toMatchObject({ name: 'hmi', ip: '10.0.5.20' });
   });
 
+  it('name the routers a link between two subnets connects', () => {
+    const siteId = S().addSite({ name: 'Plant' });
+    const [a, b] = ['A', 'B'].map((n, i) => S().addSubnet({ siteId, name: `Net ${n}`, cidr: `10.0.${i}.0/24`, autoInfra: false })!);
+    S().addContainer({ subnetId: a, type: 'router', name: 'Router A', ip: '10.0.0.1' });
+    S().addContainer({ subnetId: b, type: 'router', name: 'Router B', ip: '10.0.1.1' });
+    const id = S().addConnection({ from: a, to: b })!;
+    S().updateConnection(id, { fromContainer: undefined, toContainer: undefined }); // as in a file that leaves them out
+    show(<ConnectionPanel id={id} />);
+    expect(screen.getByText('Router A ↔ Router B')).toBeInTheDocument();
+  });
+
   it('change the link they belong to', () => {
     const subnetId = S().addSubnet({ siteId: S().addSite({ name: 'Plant' }), name: 'IT', cidr: '10.0.5.0/24', autoInfra: false })!;
     const a = S().addContainer({ subnetId, type: 'workstation', name: 'a', ip: '10.0.5.10' })!;

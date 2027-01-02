@@ -1,13 +1,11 @@
 import { useRef } from 'react';
 import { Dialog as RDialog } from 'radix-ui';
+import { useCommandState } from 'cmdk';
 import { useNavigate } from 'react-router';
 import { Activity, BookOpen, Gauge, Boxes, Building2, ClipboardCheck, Database, Download, GraduationCap, History, Layers3, LayoutTemplate, Library, ListChecks, Monitor, Network, PanelLeft, PanelRight, Play, Plus, Radio, RotateCcw, Save, ShieldCheck, Sparkles, Square, Users } from 'lucide-react';
 import { openTrafficPanel } from '@/features/traffic/actions';
 import { openMonitorPanel } from '@/features/monitor/actions';
 import { openScenarioPanel } from '@/features/scenario/actions';
-import { openTutorialsPanel } from '@/features/tutorials/actions';
-import { openExercisesPanel } from '@/features/exercises/actions';
-import { openDatasetsPanel } from '@/features/datasets/actions';
 import { useAppStore } from '@/store';
 import { useCan, useIsStudent } from '@/lib/permissions';
 import { useAppShallow } from '@/store/selectors';
@@ -16,6 +14,7 @@ import { NodeGlyph } from '@/catalog/icons';
 import { ICON_STYLES, glyphFor } from '@/catalog/icons/registry';
 import { THEMES } from '@/app/themes';
 import { ThemeSwatch } from './AppearanceMenu';
+import { goToSection } from './goToSection';
 import { MOD } from '@/lib/keyboard';
 import type { Scope } from '@/lib/topology';
 import { LAYOUT_MODES, lastLayout } from '@/canvas/layout';
@@ -33,6 +32,43 @@ export interface CommandPaletteProps {
   onSave: () => void;
   /** Saves a new topology first. */
   onDeploy: () => void;
+}
+
+interface Place {
+  id: string;
+  kind: 'site' | 'subnet' | 'device';
+  name: string;
+  /** What it is found by, beside its name. */
+  also: string;
+  icon: React.ReactNode;
+  note: React.ReactNode;
+  onSelect: () => void;
+}
+
+/** The places called exactly what was typed, or (`others`) the rest. */
+function usePlaces(places: Place[], others = false): Place[] {
+  const search = useCommandState((s) => s.search).trim().toLowerCase();
+  return places.filter((p) => (!!search && p.name.toLowerCase() === search) !== others);
+}
+
+function PlaceItem({ place: p, forceMount }: { place: Place; forceMount?: true }) {
+  return (
+    <CommandItem value={`${p.kind} ${p.name} ${p.also}`} onSelect={p.onSelect} forceMount={forceMount}>
+      {p.icon} {p.name} {p.note}
+    </CommandItem>
+  );
+}
+
+/** A name typed in full comes first. The groups stay in their order, so an action that
+ *  merely has the same letters would be above it. */
+function NamedPlaces({ places }: { places: Place[] }) {
+  const named = usePlaces(places);
+  if (!named.length) return <CommandEmpty>Nothing matches.</CommandEmpty>;
+  return <CommandGroup forceMount>{named.map((p) => <PlaceItem key={p.id} place={p} forceMount />)}</CommandGroup>;
+}
+
+function OtherPlaces({ places }: { places: Place[] }) {
+  return usePlaces(places, true).map((p) => <PlaceItem key={p.id} place={p} />);
 }
 
 /** ⌘K: jump to any entity or run an editor action. */
@@ -59,6 +95,22 @@ export function CommandPalette({ scope, onNavigate, onSave, onDeploy }: CommandP
   const run = (fn: () => void) => () => { close(); fn(); };
   const goTo = (target: Scope, selectId?: string) => run(() => { if (selectId) st().selectNodes([selectId]); onNavigate(target); });
 
+  const places: Place[] = topology.sites.flatMap((site) => [
+    { id: site.id, kind: 'site', name: site.name, also: site.location, icon: <Building2 className="!text-accent" />, note: <span className="text-2xs text-fg-subtle">site</span>, onSelect: goTo({ level: 'site', siteId: site.id }) } satisfies Place,
+    ...site.subnets.flatMap((sn) => [
+      { id: sn.id, kind: 'subnet', name: sn.name, also: `${sn.cidr} ${site.name}`, icon: <Network className="!text-info" />, note: <span className="font-mono text-2xs text-fg-subtle">{sn.cidr}</span>, onSelect: goTo({ level: 'subnet', siteId: site.id, subnetId: sn.id }) } satisfies Place,
+      ...sn.containers.map((c): Place => ({
+        id: c.id,
+        kind: 'device',
+        name: c.name,
+        also: `${c.ip} ${c.type} ${sn.name}`,
+        icon: <NodeGlyph type={c.type} size={14} color={colorFor(c.type)} />,
+        note: <span className="font-mono text-2xs text-fg-subtle">{c.ip}</span>,
+        onSelect: goTo({ level: 'subnet', siteId: site.id, subnetId: sn.id }, c.id),
+      })),
+    ]),
+  ]);
+
   return (
     <RDialog.Root open={open} onOpenChange={(o) => st().setCommandPaletteOpen(o)}>
       <RDialog.Portal>
@@ -77,7 +129,7 @@ export function CommandPalette({ scope, onNavigate, onSave, onDeploy }: CommandP
           <Command loop>
             <CommandInput placeholder="Jump to a site, subnet, device… or run an action" />
             <CommandList className="max-h-[50vh]">
-              <CommandEmpty>Nothing matches.</CommandEmpty>
+              <NamedPlaces places={places} />
 
               <CommandGroup heading="Actions">
                 {agentMode ? (
@@ -113,30 +165,16 @@ export function CommandPalette({ scope, onNavigate, onSave, onDeploy }: CommandP
                 <CommandItem onSelect={run(() => openTrafficPanel())} disabled={deployStatus !== 'deployed'} keywords={['iperf', 'traffic', 'load', 'throughput', 'performance']}><Activity /> New traffic run…</CommandItem>
                 <CommandItem onSelect={run(() => openMonitorPanel())} disabled={deployStatus !== 'deployed'} keywords={['monitor', 'cpu', 'memory', 'resources', 'benchmark', 'stats']}><Gauge /> Start monitor…</CommandItem>
                 <CommandItem onSelect={run(() => openScenarioPanel())} keywords={['scenario', 'steps', 'walkthrough', 'runbook', 'demo', 'phases', 'script']}><ListChecks /> Scenario runner…</CommandItem>
-                <CommandItem onSelect={run(() => openTutorialsPanel())} keywords={['tutorial', 'lesson', 'guide', 'notebook', 'walkthrough', 'teach', 'class']}><BookOpen /> Tutorials…</CommandItem>
-                <CommandItem onSelect={run(() => openExercisesPanel())} keywords={['exercise', 'goals', 'assess', 'practice', 'quiz', 'check', 'lesson', 'class']}><ClipboardCheck /> Exercises…</CommandItem>
-                {datasets ? <CommandItem onSelect={run(() => openDatasetsPanel())} keywords={['dataset', 'record', 'label', 'flows', 'features', 'ids', 'machine learning', 'pcap', 'nfstream']}><Database /> Datasets…</CommandItem> : null}
+                <CommandItem onSelect={run(() => goToSection('Tutorials'))} keywords={['tutorial', 'lesson', 'guide', 'notebook', 'walkthrough', 'teach', 'class']}><BookOpen /> Tutorials…</CommandItem>
+                <CommandItem onSelect={run(() => goToSection('Exercises'))} keywords={['exercise', 'goals', 'assess', 'practice', 'quiz', 'check', 'lesson', 'class']}><ClipboardCheck /> Exercises…</CommandItem>
+                {datasets ? <CommandItem onSelect={run(() => goToSection('Datasets'))} keywords={['dataset', 'record', 'label', 'flows', 'features', 'ids', 'machine learning', 'pcap', 'nfstream']}><Database /> Datasets…</CommandItem> : null}
                 <CommandItem onSelect={run(() => st().setRunsOpen(true))} disabled={!backendId} keywords={['capture', 'pcap', 'wireshark', 'traffic', 'runs', 'monitor']}><Radio /> Monitors, captures & traffic runs</CommandItem>
               </CommandGroup>
 
               <CommandSeparator />
               <CommandGroup heading="Go to">
                 <CommandItem onSelect={goTo({ level: 'root' })} keywords={['network', 'overview', 'root']}><Network /> Network overview</CommandItem>
-                {topology.sites.map((site) => (
-                  <CommandItem key={site.id} value={`site ${site.name} ${site.location}`} onSelect={goTo({ level: 'site', siteId: site.id })}>
-                    <Building2 className="!text-accent" /> {site.name} <span className="text-2xs text-fg-subtle">site</span>
-                  </CommandItem>
-                ))}
-                {topology.sites.flatMap((site) => site.subnets.map((sn) => (
-                  <CommandItem key={sn.id} value={`subnet ${sn.name} ${sn.cidr} ${site.name}`} onSelect={goTo({ level: 'subnet', siteId: site.id, subnetId: sn.id })}>
-                    <Network className="!text-info" /> {sn.name} <span className="font-mono text-2xs text-fg-subtle">{sn.cidr}</span>
-                  </CommandItem>
-                )))}
-                {topology.sites.flatMap((site) => site.subnets.flatMap((sn) => sn.containers.map((c) => (
-                  <CommandItem key={c.id} value={`device ${c.name} ${c.ip} ${c.type} ${sn.name}`} onSelect={goTo({ level: 'subnet', siteId: site.id, subnetId: sn.id }, c.id)}>
-                    <NodeGlyph type={c.type} size={14} color={colorFor(c.type)} /> {c.name} <span className="font-mono text-2xs text-fg-subtle">{c.ip}</span>
-                  </CommandItem>
-                ))))}
+                <OtherPlaces places={places} />
               </CommandGroup>
 
               <CommandSeparator />

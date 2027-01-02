@@ -149,6 +149,33 @@ test('an instructor builds a lab, and a new student joins the class and gets it'
   await expect(student.getByText('Two-Subnet Demo')).toBeVisible();
 });
 
+test('the keyboard shows where it is, and the columns keep their width', async ({ page }) => {
+  await enterAs(page, 'An instructor');
+  await page.getByText('Two-Subnet Demo').first().click();
+  const device = page.locator('.react-flow__node').first();
+  await expect(device).toBeVisible();
+
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.keyboard.type('tutorials');
+  await page.keyboard.press('Enter');
+  const tutorials = page.getByRole('region', { name: 'Tutorials' });
+  await expect(tutorials).toBeFocused();
+
+  await device.focus();
+  await expect(device).toHaveCSS('outline-style', 'solid');
+  const link = page.locator('.react-flow__edge').first();
+  await link.focus();
+  await expect(link.locator('.react-flow__edge-interaction')).toHaveCSS('stroke-opacity', '0.3');
+
+  // Less room for a while, as beside the agent panel.
+  const width = async () => Math.round((await tutorials.boundingBox())!.width);
+  const before = await width();
+  await page.setViewportSize({ width: 900, height: 900 });
+  await expect.poll(width).toBeLessThan(before);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(width).toBe(before);
+});
+
 test('the admin adds an instructor, who picks a password of their own', async ({ page, browser }) => {
   await enterAs(page, 'The admin');
   await page.goto('/?s=staff');

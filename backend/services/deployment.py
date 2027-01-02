@@ -71,10 +71,17 @@ def start_deploy(
 
 
 def start_destroy(
-    db: Session, runner: JobRunner, topo: Topology, *, save: bool = False, reset: bool = False
+    db: Session,
+    runner: JobRunner,
+    topo: Topology,
+    *,
+    save: bool = False,
+    reset: bool = False,
+    by: str | None = None,
 ) -> Job:
     """Start a destroy job; ``save`` first commits every node (see ``domain.saved_state``),
-    ``reset`` then starts a student's copy again from its lesson."""
+    ``reset`` then starts a student's copy again from its lesson. ``by``: the user who
+    asked for it, so that a student hears when it wasn't them (``class_live.now_for``)."""
     with runner.admission:
         db.refresh(topo)
         if job := jobs.active_job(db, topo.id):
@@ -100,7 +107,7 @@ def start_destroy(
             "destroy",
             subject=jobs.topology_subject(topo.id),
             topology_id=topo.id,
-            params={"save": save, "reset": reset},
+            params={"save": save, "reset": reset, "by": by},
         )
         events.record(
             db,

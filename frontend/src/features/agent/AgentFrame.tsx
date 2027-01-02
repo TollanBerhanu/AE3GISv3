@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { setLockedEditHandler, useAppStore } from '@/store';
 import { ResizableGroup, ResizableHandle, ResizablePanel, Spinner, toast } from '@/ui';
+import { focusWhenShown } from '@/lib/focus';
 import { hasMod } from '@/lib/keyboard';
 import { loadAgentStatus, loadChats } from './actions';
 import { useAgentStore } from './agentStore';
@@ -51,6 +52,15 @@ export function AgentFrame({ children }: { children: React.ReactNode }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [mode]);
+
+  // Opened (not: still open after a reload): the next key goes into the question.
+  useEffect(() => useAppStore.subscribe((now, was) => {
+    if (!now.agentOpen || was.agentOpen) return;
+    focusWhenShown(() => {
+      const panel = document.querySelector<HTMLElement>('.ae-agent-panel');
+      return panel?.querySelector<HTMLElement>('textarea[aria-label="Message the agent"]') ?? panel;
+    });
+  }), []);
 
   const show = open && !!mode;
   return (

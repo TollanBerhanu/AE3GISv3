@@ -14,9 +14,11 @@ export function progressOf(tutorial: Tutorial, runs: TutorialRuns | undefined): 
 }
 
 /** The step "Next" runs: the command after the one run most recently, or the
- *  first command when none has run. Null once the last one has run. */
+ *  first command when none has run. Null once the last one has run, and for good
+ *  once all have: running one again doesn't unfinish the tutorial. */
 export function nextCell(tutorial: Tutorial, runs: TutorialRuns | undefined): TutorialCommandCell | null {
   const cells = commandCells(tutorial);
+  if (cells.every((c) => runs?.[c.id] !== undefined)) return null;
   let latest = -1;
   let latestAt = -Infinity;
   cells.forEach((c, i) => {

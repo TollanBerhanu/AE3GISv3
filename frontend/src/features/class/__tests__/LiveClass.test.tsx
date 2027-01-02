@@ -33,7 +33,7 @@ const room = (over: Partial<Live> = {}): Live => ({ instructor_id: 'tess', now: 
 async function open(data: Live = room(), instructor: string | null = null) {
   vi.mocked(api.getLiveClass).mockResolvedValue(data);
   const onLab = vi.fn();
-  render(<TooltipProvider><LiveClass instructor={instructor} q="" onStudent={vi.fn()} onLab={onLab} /></TooltipProvider>);
+  render(<TooltipProvider><LiveClass instructor={instructor} q="" howToJoin="Share the join code" onStudent={vi.fn()} onLab={onLab} /></TooltipProvider>);
   await act(async () => {});
   return { onLab };
 }

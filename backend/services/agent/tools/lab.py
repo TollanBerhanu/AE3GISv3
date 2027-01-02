@@ -121,7 +121,9 @@ class DestroyIn(TopologyArg):
 async def destroy(ctx: ToolContext, args: DestroyIn) -> ToolResult:
     with ctx.db() as db:
         topo = own_topology(db, ctx, args.topology_id)
-        job = deployment.start_destroy(db, ctx.runner, topo, save=args.save)
+        job = deployment.start_destroy(
+            db, ctx.runner, topo, save=args.save, by=ctx.identity.user_id
+        )
         job_id, tid = job.id, topo.id
     ui = [ui_runtime_changed(tid)]
     if not args.wait:

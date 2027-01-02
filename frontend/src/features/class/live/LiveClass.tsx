@@ -13,10 +13,12 @@ type To = { id: string; username: string } | null;
 
 /** The class at work: who is here, what each is at and who needs their instructor, with a
  *  word to everybody (or one of them) and a pause. */
-export function LiveClass({ instructor, q, onStudent, onLab }: {
+export function LiveClass({ instructor, q, howToJoin, onStudent, onLab }: {
   /** An admin: another staff member's class. */
   instructor: string | null;
   q: string;
+  /** To an empty class: how students get in. */
+  howToJoin: string | undefined;
   onStudent: (id: string) => void;
   onLab: (topologyId: string) => void;
 }) {
@@ -29,7 +31,7 @@ export function LiveClass({ instructor, q, onStudent, onLab }: {
 
   if (!data) return <div className="flex justify-center py-10"><Spinner /></div>;
   if (!data.students.length) {
-    return <EmptyState icon={<Users />} title="No students yet" description="Open Class settings to let students join, then share the join code." className="rounded-xl border border-dashed border-border" />;
+    return <EmptyState icon={<Users />} title="No students yet" description={howToJoin} className="rounded-xl border border-dashed border-border" />;
   }
   const pausedMin = data.paused_at ? Math.floor((Date.parse(data.now) - Date.parse(data.paused_at)) / 60_000) : 0;
   const rows = byNeed(data.students).filter((s) => s.username.toLowerCase().includes(q.trim().toLowerCase()));

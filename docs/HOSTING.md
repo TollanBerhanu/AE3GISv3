@@ -169,5 +169,5 @@ minutes. A proxy in front (see HTTPS) avoids this.
 
 - **It does not start:** `docker compose logs backend`.
 - **A lab does not deploy:** click its status in the top bar for the steps and log.
-- **Containers were left behind:** an admin sees every lab on this Docker, and can
-  remove those AE3GIS no longer knows, in **Labs on this host**.
+- **Containers were left behind:** an admin sees every lab on this Docker in **Labs on
+  this host**, and can remove the ones marked "leftover": those no topology uses.

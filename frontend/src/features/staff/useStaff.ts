@@ -13,6 +13,7 @@ export type StaffPending =
   | { kind: 'add' }
   | { kind: 'remove'; member: StaffRef }
   | { kind: 'reset'; member: StaffRef }
+  | { kind: 'admin'; member: StaffRef }
   | { kind: 'password'; member: string; password: string; created: boolean };
 
 /** The staff accounts (admins only) and what can be done to them. Loads once
@@ -83,6 +84,7 @@ export function useStaff({ enabled, polling, onChanged }: {
     },
     setRole: (member: StaffRef, role: api.StaffRole) =>
       void run(`role:${member.id}`, async () => {
+        setPending(null);
         await api.setStaffRole(member.id, role);
         toast.success(`${member.username} is now ${role === 'admin' ? 'an admin' : 'an instructor'}`);
         await refresh();
@@ -94,11 +96,12 @@ export function useStaff({ enabled, polling, onChanged }: {
         setPending({ kind: 'password', member: member.username, password, created: false });
         await refresh();
       }, 'Could not reset the password'),
-    remove: (member: StaffRef, heir: StaffRef) =>
+    /** `heir`: who takes over their work; null when there is none. */
+    remove: (member: StaffRef, heir: StaffRef | null) =>
       run(`rm:${member.id}`, async () => {
-        await api.deleteStaff(member.id, heir.id);
+        await api.deleteStaff(member.id, heir?.id);
         setPending(null);
-        toast.success(`Removed ${member.username}`, { description: `Their topologies and students are ${heir.username}’s now.` });
+        toast.success(`Removed ${member.username}`, { description: heir ? `Their topologies and students are ${heir.username}’s now.` : undefined });
         await refresh();
         onChanged?.();
       }, 'Could not remove them'),

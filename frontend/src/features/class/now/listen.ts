@@ -1,5 +1,5 @@
 // What a student hears from their instructor: messages, a word on their work, a pause,
-// and that they asked for help. One poller for the whole app, running while a student is signed in; it also
+// that somebody stopped their lab, and that they asked for help. One poller for the whole app, running while a student is signed in; it also
 // is what tells the instructor that they are here. Its own small store: none of it is
 // saved or undoable.
 import { create } from 'zustand';
@@ -13,18 +13,25 @@ const POLL_MS = 5000;
 const HIDDEN_POLL_MS = 60_000;
 /** Per user: a computer in a lab room has many. */
 const seenKey = () => `ae3gis.class.seen.${useAppStore.getState().user?.id}`;
+const stopsSeenKey = () => `ae3gis.class.stops.${useAppStore.getState().user?.id}`;
 
 interface ClassNowStore extends api.ClassNow {
   /** The newest message this student closed: it and the ones before it are read. */
   seen: number;
+  /** The same for their labs that somebody stopped: when the newest one went down. */
+  stopsSeen: string;
 }
 
-const QUIET: api.ClassNow = { paused_at: null, help_at: null, messages: [], feedback: [] };
+const QUIET: api.ClassNow = { paused_at: null, help_at: null, messages: [], stopped: [], feedback: [] };
 
-export const useClassNow = create<ClassNowStore>()(() => ({ ...QUIET, seen: 0 }));
+export const useClassNow = create<ClassNowStore>()(() => ({ ...QUIET, seen: 0, stopsSeen: '' }));
 
-function lastSeen(): number {
-  try { return Number(localStorage.getItem(seenKey())) || 0; } catch { return 0; }
+function read(key: string): string {
+  try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
+}
+
+function remember(key: string, what: string): void {
+  try { localStorage.setItem(key, what); } catch { /* shown again next time */ }
 }
 
 function take(now: api.ClassNow): void {
@@ -43,7 +50,7 @@ async function look(): Promise<void> {
 export function followClass(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let over = false;
-  useClassNow.setState({ seen: lastSeen() });
+  useClassNow.setState({ seen: Number(read(seenKey())) || 0, stopsSeen: read(stopsSeenKey()) });
   const next = async () => {
     clearTimeout(timer);
     await look();
@@ -60,11 +67,20 @@ export function followClass(): () => void {
   };
 }
 
-/** "Got it": every message so far is read. */
+/** The messages so far are read. */
 export function messagesRead(): void {
-  const seen = Math.max(0, ...useClassNow.getState().messages.map((m) => m.id));
-  try { localStorage.setItem(seenKey(), String(seen)); } catch { /* shown again next time */ }
+  const { messages, seen: was } = useClassNow.getState();
+  const seen = Math.max(was, ...messages.map((m) => m.id));
+  remember(seenKey(), String(seen));
   useClassNow.setState({ seen });
+}
+
+/** They know that these labs were stopped. */
+export function stopsRead(): void {
+  const { stopped, stopsSeen: was } = useClassNow.getState();
+  const stopsSeen = stopped[0]?.at ?? was;
+  remember(stopsSeenKey(), stopsSeen);
+  useClassNow.setState({ stopsSeen });
 }
 
 /** What was said about these tries is read. Quiet: a failure shows it again. */

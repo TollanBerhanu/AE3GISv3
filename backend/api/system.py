@@ -78,5 +78,6 @@ async def purge_lab(
     engine: DeploymentEngine = Depends(get_engine),
     _: Identity = Depends(require_admin),
 ):
-    """Remove a lab's containers and networks whatever user prefix they carry."""
+    """Remove a lab's containers and networks whatever user prefix they carry. For
+    leftovers: 409 ``lab_in_use`` while it is a topology's running lab."""
     return await reconcile.purge(db, engine, lab_hash)
