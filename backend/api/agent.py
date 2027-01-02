@@ -260,6 +260,8 @@ def send_message(
     if chat.mode == "full" and mode != "full":
         raise Forbidden("This chat needs the full agent", code="mode_changed")
     context = body.context.model_dump(exclude_none=True) if body.context else None
+    if context and identity.is_student:
+        context.pop("exercise", None)  # what its author has open
     if context and context.get("topology_id"):
         # Only a topology the caller can see is named to the agent.
         topo = db.get(Topology, context["topology_id"])

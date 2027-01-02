@@ -120,6 +120,20 @@ def test_tools_run_and_their_results_go_back_to_the_model(agent_client):
     assert c.get(f"{V1}/chats", params={"topology_id": topo["id"]}).json()[0]["id"] == chat["id"]
 
 
+def test_the_demo_drafts_an_exercise_into_the_form(agent_client):
+    c = agent_client
+    topo = c.post("/api/v1/topologies", json={"name": "demo", "data": TWO_SUBNETS}).json()
+    chat = new_chat(c, topology_id=topo["id"])
+    send(c, chat["id"], "Draft an exercise", context={"topology_id": topo["id"]})
+    wait_idle(c)
+    results = [r for m in messages(c, chat["id"]) for r in m["content"].get("results") or []]
+    assert [(r["name"], r["is_error"]) for r in results] == [
+        ("get_topology", False),
+        ("draft_exercise", False),
+    ]
+    assert c.get(f"/api/v1/topologies/{topo['id']}/exercises").json() == []
+
+
 def test_an_edit_reaches_the_editor_as_a_ui_action(agent_client):
     c = agent_client
     topo = c.post("/api/v1/topologies", json={"name": "demo", "data": TWO_SUBNETS}).json()

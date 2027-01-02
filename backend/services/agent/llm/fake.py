@@ -68,7 +68,7 @@ class FakeProvider:
     def _demo(self, history: list[Message], tools: set[str]) -> Turn:
         """A few canned flows on the open topology, enough to drive every part of
         the sidebar: "add …" (read, then edit), "deploy", "destroy" (asks for
-        approval), anything else (read and summarise). A command to explain
+        approval), "… exercise …" (read, then a draft in the form), anything else (read and summarise). A command to explain
         (``services.agent.explain``) gets a line per word, a question about one
         (asked under a tutorial step) an answer that names it."""
         start = max((i for i, m in enumerate(history) if m.role == "user"), default=0)
@@ -115,6 +115,12 @@ class FakeProvider:
                             ops=[{"op": "add_device", "subnet": subnet.group(1), "type": kind}],
                         ),
                     )
+            device = re.search(
+                r"^\s+- (.+?) \[([A-Za-z0-9_-]+)\] workstation", result.get("text") or "", re.M
+            )
+            if "exercise" in words and done == ["get_topology"] and device:
+                if "draft_exercise" in tools:
+                    return reply("Writing a draft.", self._demo_exercise(tid, *device.groups()))
             first = (result.get("text") or "").splitlines()[:8]
             verdict = "It failed:" if result.get("is_error") else "Done. Here is what I saw:"
             return reply(f"{verdict}\n\n```\n" + "\n".join(first) + "\n```")
@@ -129,6 +135,28 @@ class FakeProvider:
         if "list_topologies" in tools:
             return reply("Let me see which topologies you have.", call("list_topologies"))
         return reply("I'm the fake agent: set AE3GIS_AGENT_PROVIDER to talk to a real model.")
+
+    @staticmethod
+    def _demo_exercise(tid: str | None, name: str, node: str) -> ToolCall:
+        return call(
+            "draft_exercise",
+            topology_id=tid,
+            exercise={
+                "title": f"Get to know {name}",
+                "instructions": "A demo draft: no model is connected.",
+                "goals": [
+                    {
+                        "id": "g1",
+                        "title": f"Leave a file named found in /tmp on {name}",
+                        "kind": "check",
+                        "check": {"type": "command", "node": node, "command": "test -e /tmp/found"},
+                        "hint": "touch makes an empty file.",
+                        "solution": [{"node": node, "command": "touch /tmp/found"}],
+                    },
+                    {"id": "g2", "title": f"What is {name} for?", "kind": "written"},
+                ],
+            },
+        )
 
     @staticmethod
     def _demo_student(history: list[Message]) -> Turn:

@@ -6,6 +6,7 @@ sends and reports diagnostics about it, but does not model its shape.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -1685,6 +1686,21 @@ class AgentStepContext(BaseModel):
     explanation: str | None = Field(default=None, max_length=20_000)
 
 
+class AgentExerciseContext(BaseModel):
+    """The exercise its author has open, and the form as it is, while it isn't saved."""
+
+    id: str | None = Field(default=None, max_length=64)
+    title: str = Field(default="", max_length=200)
+    draft: dict[str, Any] | None = None
+
+    @field_validator("draft")
+    @classmethod
+    def _not_huge(cls, v: dict[str, Any] | None):
+        if v is not None and len(json.dumps(v)) > 100_000:
+            raise ValueError("the exercise is too long to send along")
+        return v
+
+
 class AgentContext(BaseModel):
     """What the user is looking at when they send a message."""
 
@@ -1694,6 +1710,8 @@ class AgentContext(BaseModel):
     selection: list[str] = Field(default_factory=list, max_length=200)
     page: str | None = Field(default=None, max_length=40)
     step: AgentStepContext | None = None
+    # Staff only; left out for a student.
+    exercise: AgentExerciseContext | None = None
 
 
 class AgentChatIn(BaseModel):
