@@ -20,6 +20,36 @@ describe('dock slice', () => {
     expect(st().activeDockTabId).toBe('term:h2');
   });
 
+  it('shows the neighbour of a closed tab', () => {
+    for (const id of ['h1', 'h2', 'h3']) st().openTerminal({ id, name: id });
+    st().setActiveDockTab('term:h2');
+    st().closeDockTab('term:h2');
+    expect(st().activeDockTabId).toBe('term:h3');
+    st().closeDockTab('term:h3');
+    expect(st().activeDockTabId).toBe('term:h1');
+    st().closeDockTab('term:h1');
+    expect(st().activeDockTabId).toBeNull();
+  });
+
+  it('puts the keyboard in a terminal one opens, not in one a tutorial types into', () => {
+    useAppStore.setState({ terminalToFocus: null });
+    st().openTerminal({ id: 'h1', name: 'h1' }, { focus: false });
+    expect(st().terminalToFocus).toBeNull();
+    st().openTerminal({ id: 'h1', name: 'h1' });
+    expect(st().terminalToFocus).toBe('term:h1');
+  });
+
+  it('brings terminals back as the dock had them, without the keyboard', () => {
+    useAppStore.setState({ terminalToFocus: null });
+    const [h1, h2] = ['h1', 'h2'].map((id) => ({ id, name: id }));
+    st().restoreTerminals([h1, h2], { active: 'term:h1', minimized: true });
+    expect([st().activeDockTabId, st().dockMinimized, st().terminalToFocus]).toEqual(['term:h1', true, null]);
+    st().openTerminal(h2);
+    st().restoreTerminals([h1, { id: 'h3', name: 'h3' }]); // at work already: only what is missing
+    expect(st().dockTabs.map((t) => t.id)).toEqual(['term:h1', 'term:h2', 'term:h3']);
+    expect([st().activeDockTabId, st().dockMinimized]).toEqual(['term:h2', false]);
+  });
+
   it('mixes tab kinds and replaces the new-run form with its run', () => {
     st().openDockTab({ kind: 'capture', id: 'cap:j1', jobId: 'j1', title: 'r1 eth1' });
     st().openDockTab({ kind: 'traffic', id: 'traffic:new', jobId: null, title: 'New traffic run' });

@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from services.images import ImageManager
     from services.live import LiveHub
     from services.submissions import Submissions
+    from services.terminals import Terminals
 
 log = logging.getLogger(__name__)
 
@@ -227,6 +228,8 @@ class JobRunner:
         self.ai_student: AiStudent | None = None
         # Pausing a class (services.class_live), set by the app.
         self.classes: ClassLive | None = None
+        # The shells people have open (services.terminals), set by the app.
+        self.terminals: Terminals | None = None
         # The live lab view (services.pulse.PulseService), set by its ``register``.
         self.pulse: Any = None
         self._handlers: dict[str, Handler] = {}

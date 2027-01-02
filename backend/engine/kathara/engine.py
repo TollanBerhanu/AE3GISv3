@@ -25,7 +25,7 @@ import logging
 import os
 import socket
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from docker.errors import NotFound
 
@@ -65,10 +65,7 @@ from engine.docker_volumes import commit_with_volumes, remove_image, volume_path
 from engine.kathara.lab_builder import build_lab
 from engine.kathara.naming import lab_hash as hash_for_name
 from engine.kathara.naming import machine_name
-from engine.terminal import bridge_terminal
-
-if TYPE_CHECKING:
-    from fastapi import WebSocket
+from engine.terminal import DockerShell
 
 log = logging.getLogger(__name__)
 
@@ -651,10 +648,8 @@ class KatharaEngine:
 
         return await asyncio.to_thread(_start)
 
-    async def open_terminal(
-        self, websocket: WebSocket, state: EngineState, node_id: str, container: str
-    ) -> None:
-        await bridge_terminal(websocket, container)
+    async def open_shell(self, state: EngineState, node_id: str, container: str) -> DockerShell:
+        return await DockerShell.start(container)
 
     async def exec_stream(self, state: EngineState, node_id: str, argv: list[str]) -> DockerExec:
         def _start() -> DockerExec:

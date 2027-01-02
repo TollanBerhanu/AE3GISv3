@@ -128,6 +128,10 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   `link_conditions` (a running lab's links follow the saved `conditions`: the deploy's
   `links` step and a job after any save that changes them; see ARCHITECTURE §5.7c),
   `netns_driver` (the driver helper: iperf3 runs, readiness pings),
+  `terminals` (the shells people have open: kept and read when the WebSocket goes, found
+  again by the same user in the same browser, one tab at a time; background programs keep
+  their terminal when it is closed; limits as constants; ARCHITECTURE §7.3; what they
+  printed: `domain/scrollback.py`),
   `scenario` (classroom step-through: run a step or a stored phase in order via
   `engine.exec_stream`, streaming each command's output; stoppable, one per topology;
   `scenario/run` takes several inline steps under a caller's `tag`, optionally
@@ -257,8 +261,9 @@ container *summaries* (one call for any number of containers); full inspects
 only where needed, in parallel — at a few hundred nodes per-container calls
 would slow every poll and load the daemon being measured.
 
-- `engine/terminal.py` — PTY↔WebSocket bridge (`docker exec`, no sudo), behind the
-  engine's `open_terminal`.
+- `engine/terminal.py` — the engine's `open_shell`: `docker exec -it` behind a PTY (no
+  sudo, no thread). What runs in the node is a *keeper* that starts the shell and stays
+  while any program still uses the terminal, since Docker closes it with that process.
 - `engine/docker_sidecar.py` — every long-lived stream pump runs on its own
   thread (`in_own_thread`), never `asyncio.to_thread`: the default executor is
   ~12 threads shared app-wide, and 50 long reads starved the backend (verified).
@@ -366,7 +371,8 @@ member's join code, sign-up switch and `paused_at`) with its `ClassMessage`s. St
 any failure → `error` (destroy from `error` cleans up). `jobs` and `events`
 tables record every long operation. Exercises are the one thing about a topology
 that is **not** in its JSON: students can read that, and an exercise holds the
-answers (`exercises`, `exercise_tries`; a student's view (`ExerciseView`) never carries a check, an
+answers (`exercises`, `exercise_tries`; `exercises.per_student`: values each student has
+their own of, filled in by `services.exercises.theirs`; a student's view (`ExerciseView`) never carries a check, an
 accepted answer or an unopened hint).
 
 ### Frontend (`frontend/src`, feature-based)
@@ -469,8 +475,11 @@ accepted answer or an unopened hint).
   Breadcrumb. The right column stacks the Tutorials section (when open) over the
   Inspector. Terminal sessions (xterm + exec WebSocket) live in
   `features/terminal/sessions.ts`, outside React: the dock view only attaches
-  them, so minimizing the dock or leaving the editor keeps shells alive; closing
-  the tab ends one. `features/topology/AddEntityProvider` owns every "add…" dialog so
+  them. The shell is the backend's (`services/terminals`): after a page load
+  `features/terminal/restore.ts` opens those this browser still has; closing the dock
+  tab ends one (`disposeAllSessions` before `closeAllDockTabs` only lets go). Keys in a
+  terminal: `lib/keyboard.ts` (⌘K/S/B/I on a Mac, Ctrl+Shift+E leaves it for the dock's
+  tab list). `features/topology/AddEntityProvider` owns every "add…" dialog so
   toolbar, palette, menus and drops share one flow. Deployment actions are plain
   functions in `features/deployment/actions.ts`; status polling is a singleton.
   Link conditions (`lib/linkConditions.ts`: presets, labels; the inspector's
@@ -611,7 +620,9 @@ accepted answer or an unopened hint).
   `jobs/{id}/log?offset=`, `jobs/{id}/cancel`, `jobs/{id}/stop`,
   `jobs/{id}/artifacts[/{name}]`; `topologies/{id}/jobs`, `topologies/{id}/interfaces`;
   `PUT topologies/{id}/link-conditions` (saves just those, applied live; failures in
-  `/runtime`'s `link_errors`); WebSocket `topologies/ws/{id}/exec/{container}`.
+  `/runtime`'s `link_errors`); WebSocket `topologies/ws/{id}/exec/{container}?browser=`
+  (a shell found again, or a new one), `topologies/{id}/terminals?browser=` (the shells this
+  browser still has there).
 - `topologies/{id}/captures`, `captures/{id}`, `captures/{id}/pcap?follow=`
   (whole-record pcap, live for `curl … | wireshark -k -i -`), `captures/{id}/packets`;
   `topologies/{id}/traffic/runs` (flows, patterns and/or everyday), `traffic/runs/{id}[/samples|/export]`;
@@ -714,7 +725,6 @@ tutor answers 403 `tutor_paused` there while one that leaves it out is in progre
 
 ## Deferred (rebuild on the engine abstraction later)
 Firewall editor, pushing steps to every student's terminal,
-exercises: values that differ per student, authoring them through the agent,
 several classes per instructor / moving students between classes / lessons shared between staff, a full web-UI proxy (node web UIs are
 viewable via an exec relay, see ARCHITECTURE §5.9; a port-publishing proxy for
 complex apps is still deferred),

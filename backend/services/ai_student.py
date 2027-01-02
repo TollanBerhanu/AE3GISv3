@@ -236,7 +236,9 @@ class _Attempt:
         )
 
     def _rows(self, db: Session) -> tuple[Topology, Exercise]:
-        return db.get(Topology, self.topology_id), db.get(Exercise, self.copied)
+        """Its lab, and the exercise as it is for this student."""
+        topo = db.get(Topology, self.topology_id)
+        return topo, exercises.get_for(db, topo, self.copied)
 
     async def _settled(self) -> None:
         """Until what was started (a setup, a check) is done."""

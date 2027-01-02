@@ -48,7 +48,7 @@ export async function runTutorialCell(tutorialId: string, cellId: string): Promi
     return false;
   }
   const node = hit.container;
-  st.openTerminal(node);
+  st.openTerminal(node, { focus: false });
   // xterm loads with the first terminal, not with the editor.
   const { acquireSession } = await import('@/features/terminal/sessions');
   const session = acquireSession(terminalTabId(node.id), node.id);

@@ -41,8 +41,9 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 import catalog
-from api.errors import ApiError, Conflict
+from api.errors import ApiError, Conflict, Invalid
 from db.models import Exercise, ExerciseTry, Job, Topology, utcnow
+from domain import exercise_values
 from domain import exercises as domain
 from domain.agent_views import node_names
 from domain.topology import find_container
@@ -494,7 +495,7 @@ class ExerciseRuns:
         try:
             with self.runner.session_factory() as db:
                 ex = db.get(Exercise, exercise_id)
-                setup = dict(ex.setup or {}) if ex else None
+                setup = dict(exercises.theirs(ex, key[1]).setup or {}) if ex else None
             if setup is None:
                 return
             if again:
@@ -638,6 +639,7 @@ class ExerciseRuns:
         """Check every goal the server can check and that isn't met yet. While one
         runs, another click joins it."""
         who = exercises.tryer(topo)
+        ex = exercises.theirs(ex, who)
         key = (ex.id, who)
         t = exercises.running_try(db, ex, who)
         if ex.results_at_submit:
@@ -677,6 +679,7 @@ class ExerciseRuns:
         try goes on, unless they said ``anyway``. The look is always taken, so no
         call gets around it; the clock stops at the press, not when it is over."""
         who = exercises.tryer(topo)
+        ex = exercises.theirs(ex, who)
         key = (ex.id, who)
         t = exercises.latest_try(db, ex, who)
         if t is None:
@@ -754,8 +757,14 @@ class ExerciseRuns:
             self._busy.pop(key, None)
 
     # ── the instructor's ──
-    async def try_goal(self, db: Session, topo: Topology, goal: Json) -> Json:
+    async def try_goal(self, db: Session, topo: Topology, goal: Json, specs: list[Json]) -> Json:
+        """One check now, with the author's own values, which are also those they have when
+        they work on the exercise themselves."""
         self.require_lab(db, topo)
+        mine = exercises.values_of(db, topo.id, specs, exercises.tryer(topo))
+        goal = exercise_values.fill_goal(goal, mine)
+        if isinstance(goal["check"].get("port"), str):
+            raise Invalid(f"{goal['check']['port']} isn't one of the exercise's values")
         return (await self.evaluate(topo.id, [goal]))[goal["id"]].to_dict()
 
     def test(self, db: Session, topo: Topology, body: Json) -> Json:
@@ -766,6 +775,14 @@ class ExerciseRuns:
         if running is not None and running["running"]:
             return running
         self.require_lab(db, topo)
+        mine = exercises.values_of(
+            db, topo.id, body.get("per_student") or [], exercises.tryer(topo)
+        )
+        body = {
+            **body,
+            "goals": [exercise_values.fill_goal(g, mine) for g in body["goals"]],
+            "setup": exercise_values.fill(body.get("setup"), mine),
+        }
         if topo.id in self._preparing:
             raise _preparing("prepared")
         self._refuse_other_traffic(db, topo.id, body.get("setup"))

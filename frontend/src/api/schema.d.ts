@@ -2431,6 +2431,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/topologies/{topology_id}/terminals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open Terminals
+         * @description The caller's own terminals in this lab that are still there, the oldest first:
+         *     what to open again after a page reload.
+         */
+        get: operations["open_terminals_api_v1_topologies__topology_id__terminals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/topologies/{topology_id}/traffic/runs": {
         parameters: {
             query?: never;
@@ -4716,6 +4737,8 @@ export interface components {
              * @default
              */
             instructions: string;
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
             /**
              * Results At Submit
              * @default false
@@ -4785,6 +4808,8 @@ export interface components {
              * @default
              */
             instructions: string;
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
             /**
              * Results At Submit
              * @default false
@@ -4919,6 +4944,8 @@ export interface components {
              * @default
              */
             instructions: string;
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
             /**
              * Results At Submit
              * @default false
@@ -4936,6 +4963,38 @@ export interface components {
             tutor_allowed: boolean;
             /** Version */
             version?: number | null;
+        };
+        /**
+         * ExerciseValue
+         * @description Something each student has their own of: a ``number`` from ``min`` to ``max``, a
+         *     random ``code`` of ``length`` letters and digits, or ``pick``: one of ``options``.
+         *     ``{{name}}`` stands for it in the instructions, the goals and the setup's commands.
+         */
+        ExerciseValue: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "number" | "code" | "pick";
+            /**
+             * Length
+             * @default 8
+             */
+            length: number;
+            /**
+             * Max
+             * @default 100
+             */
+            max: number;
+            /**
+             * Min
+             * @default 1
+             */
+            min: number;
+            /** Name */
+            name: string;
+            /** Options */
+            options?: string[];
         };
         /**
          * ExerciseView
@@ -6062,6 +6121,16 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * OpenTerminalOut
+         * @description A terminal the caller opened from this browser and can go back to.
+         */
+        OpenTerminalOut: {
+            /** Node Id */
+            node_id: string;
+            /** Shown */
+            shown: boolean;
+        };
+        /**
          * OwnerOut
          * @description The user who owns a topology (None on a topology only with accounts off).
          */
@@ -6275,6 +6344,10 @@ export interface components {
             time_s?: number | null;
             /** Total */
             total: number;
+            /** Values */
+            values?: {
+                [key: string]: string;
+            };
         };
         /** PublishIn */
         PublishIn: {
@@ -6314,7 +6387,7 @@ export interface components {
             /** Node */
             node: string;
             /** Port */
-            port?: number | null;
+            port?: number | string | null;
             /** To */
             to: string;
             /**
@@ -7187,6 +7260,8 @@ export interface components {
         /** TryGoalIn */
         TryGoalIn: {
             goal: components["schemas"]["ExerciseGoal"];
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
         };
         /** TryView */
         TryView: {
@@ -11908,6 +11983,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScenarioRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_terminals_api_v1_topologies__topology_id__terminals_get: {
+        parameters: {
+            query: {
+                /** @description The random id this browser opened them with. */
+                browser: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenTerminalOut"][];
                 };
             };
             /** @description Validation Error */

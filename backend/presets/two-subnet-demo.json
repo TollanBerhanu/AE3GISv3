@@ -166,6 +166,7 @@
             "to": "host-b",
             "port": 8080
           },
+          "hold": true,
           "hint": "Python has a one-line web server: `python3 -m http.server 8080`. It serves the folder you start it in.",
           "explanation": "`python3 -m http.server 8080` serves the current folder to anyone who can reach the host. With `&` at the end it keeps running while you use the terminal.",
           "solution": [
@@ -185,6 +186,7 @@
             "command": "curl -s --max-time 5 http://10.0.2.5:8080/",
             "contains": "hello from B"
           },
+          "hold": true,
           "hint": "A web server shows the file `index.html` first. What is in the folder you serve? `echo \"some text\" > file.txt` makes a file with that text in the folder you are in.",
           "explanation": "Without an `index.html` the server lists the folder instead, which also gave away the notes lying in it.",
           "solution": [

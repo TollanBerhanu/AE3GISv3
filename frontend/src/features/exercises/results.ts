@@ -19,18 +19,20 @@ function when(iso: string | null | undefined): string {
 const minutes = (seconds: number) => Math.round(seconds / 6) / 10;
 const result = (g: ProgressGoal | undefined) => (!g ? '' : g.met ? 'met' : g.to_read ? 'to read' : 'not met');
 
-/** A row per student and try, a column per goal. */
+/** A row per student and try, a column per goal and per value that differs between students. */
 export function resultsCsv({ goals, students }: ExerciseProgress): string {
+  const own = [...new Set(students.flatMap((s) => s.tries.flatMap((t) => Object.keys(t.values ?? {}))))];
   const rows: (string | number)[][] = [
-    ['Student', 'Try', 'Started', 'Submitted', 'Minutes', 'Minutes over', 'Goals met', 'Goals', ...goals.map((g, i) => `${i + 1}. ${g.title}`)],
+    ['Student', 'Try', 'Started', 'Submitted', 'Minutes', 'Minutes over', 'Goals met', 'Goals', ...goals.map((g, i) => `${i + 1}. ${g.title}`), ...own],
   ];
   for (const s of students) {
-    if (!s.tries.length) rows.push([s.username, 'not started', '', '', '', '', 0, goals.length, ...goals.map(() => '')]);
+    if (!s.tries.length) rows.push([s.username, 'not started', '', '', '', '', 0, goals.length, ...goals.map(() => ''), ...own.map(() => '')]);
     for (const t of s.tries) {
       rows.push([
         s.username, t.number, when(t.started_at), t.submitted_at ? when(t.submitted_at) : 'still working',
         t.submitted_at && t.time_s != null ? minutes(t.time_s) : '', t.over_by_s ? minutes(t.over_by_s) : 0, t.met, t.total,
         ...goals.map((g) => result(t.goals.find((x) => x.id === g.id))),
+        ...own.map((name) => t.values?.[name] ?? ''),
       ]);
     }
   }

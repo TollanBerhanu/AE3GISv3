@@ -3,7 +3,7 @@
 // typed source of truth for the API; only `TopologyData` is frontend-owned.
 import type { components } from './schema';
 import type { LinkConditions, TopologyData } from '../types/topology';
-import { getToken, notifyUnauthorized } from './session';
+import { browserId, getToken, notifyUnauthorized } from './session';
 
 type S = components['schemas'];
 
@@ -27,6 +27,7 @@ export type GoalView = S['GoalView'];
 export type ExerciseDetail = S['ExerciseDetail'];
 export type ExerciseInput = S['ExerciseIn'];
 export type ExerciseGoal = S['ExerciseGoal'];
+export type ExerciseValue = S['ExerciseValue'];
 export type ExerciseSetup = S['ExerciseSetup'];
 export type ExerciseTraffic = S['ExerciseTraffic'];
 export type SetupCommand = S['SetupCommand'];
@@ -59,6 +60,7 @@ export type RegistryImage = S['RegistryImageOut'];
 export type Activity = S['ActivityOut'];
 export type Artifact = S['ArtifactOut'];
 export type DeployedInterfaces = S['DeployedInterfacesOut'];
+export type OpenTerminal = S['OpenTerminalOut'];
 export type DeployedInterface = S['InterfaceOut'];
 export type CaptureRequest = S['CaptureRequest'];
 export type Capture = S['CaptureOut'];
@@ -495,8 +497,8 @@ export function deleteExercise(id: string): Promise<void> {
   return request(`${V1}/exercises/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 /** Run one goal's check now on the author's own running lab, saved or not. */
-export function tryGoal(topologyId: string, goal: ExerciseGoal): Promise<CheckResult> {
-  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-check`, json({ goal }));
+export function tryGoal(topologyId: string, goal: ExerciseGoal, per_student: ExerciseValue[] = []): Promise<CheckResult> {
+  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-check`, json({ goal, per_student }));
 }
 /** Prove that every goal can be met (setup, then each solution and its check). */
 export function testExercise(topologyId: string, exercise: ExerciseInput): Promise<ExerciseTest> {
@@ -545,8 +547,13 @@ export function artifactUrl(jobId: string, name: string): string {
 export function getInterfaces(id: string): Promise<DeployedInterfaces> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/interfaces`);
 }
+/** A terminal on a device: the shell this browser has there already, else a new one. */
 export function execWsPath(id: string, containerId: string): string {
-  return `${V1}/topologies/ws/${encodeURIComponent(id)}/exec/${encodeURIComponent(containerId)}`;
+  return `${V1}/topologies/ws/${encodeURIComponent(id)}/exec/${encodeURIComponent(containerId)}?browser=${browserId()}`;
+}
+/** The devices this browser has a shell on, and whether a tab shows it now. */
+export function getOpenTerminals(id: string): Promise<OpenTerminal[]> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/terminals?browser=${browserId()}`);
 }
 
 // ── Images ─────────────────────────────────────────────────────────

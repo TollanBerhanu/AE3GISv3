@@ -41,9 +41,9 @@ SEEN_SWEEPS = 2
 SETTLED_S = 10.0
 MAX_PROCESSES = 12
 
-# The interactive shells a terminal tab runs (``engine/terminal.py``): idle, they
-# are not "something running in the node".
-TERMINAL_SHELLS = frozenset({"bash -il", "ash -l", "sh -l"})
+# What keeps a terminal open (``engine/terminal.py``). It and what it starts itself (the
+# interactive shell, a ``sleep``) are not "something running in the node".
+TERMINAL_KEEPER = 'sh -lc eval "$AE3GIS_TERMINAL"'
 _SHELLS = frozenset({"sh", "bash", "ash", "dash"})
 # Not what a command line is "about" when naming a shell script's process.
 _SHELL_WORDS = frozenset(
@@ -233,6 +233,7 @@ def node_processes(
     each process tree. ``parent`` is the parent of the container's first
     process: its other children were started from outside (``docker exec``)."""
     by_pid = {int(r[0]): r for r in rows}
+    keepers = {int(r[0]) for r in rows if len(r) > 4 and str(r[4]) == TERMINAL_KEEPER}
 
     def via_exec(pid: int) -> bool:
         for _ in range(64):  # up the tree, as far as the sweep saw it
@@ -251,7 +252,7 @@ def node_processes(
         started = btime + start / max(clk_tck, 1)
         if started < since:
             continue
-        if ppid == parent and cmdline in TERMINAL_SHELLS:
+        if pid in keepers or ppid in keepers:
             continue
         name, args = display(comm, cmdline)
         kept[pid] = Proc(pid, ppid, name, args, started, via_exec(pid))

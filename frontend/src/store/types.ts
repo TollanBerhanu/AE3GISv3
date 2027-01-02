@@ -284,16 +284,25 @@ export interface DockSlice {
   dockTabs: DockTab[];
   activeDockTabId: string | null;
   dockMinimized: boolean;
+  /** The terminal that takes the keyboard as soon as it is shown: one just opened. */
+  terminalToFocus: string | null;
   /** Open (or focus, updating it) a tab and show the dock. */
   openDockTab: (tab: DockTab) => void;
   /** Swap a tab for another in place (e.g. a new traffic run once it has a job). */
   replaceDockTab: (id: string, tab: DockTab) => void;
   closeDockTab: (id: string) => void;
-  /** Another topology opens: these belong to the one before. */
+  /** Another topology opens: these belong to the one before (`disposeAllSessions` first,
+   *  or the terminals' shells end). */
   closeAllDockTabs: () => void;
-  setActiveDockTab: (id: string) => void;
+  /** `focus`: and put the keyboard in it, if it is a terminal. */
+  setActiveDockTab: (id: string, opts?: { focus?: boolean }) => void;
   setDockMinimized: (minimized: boolean) => void;
-  openTerminal: (container: { id: string; name: string; ip?: string }) => void;
+  /** Open a terminal and put the keyboard in it. Not `focus` when one goes on working
+   *  somewhere else, as with a tutorial's steps. */
+  openTerminal: (container: { id: string; name: string; ip?: string }, opts?: { focus?: boolean }) => void;
+  /** Terminals that were still there when the topology opened, as the dock had them. */
+  restoreTerminals: (containers: { id: string; name: string; ip?: string }[], as?: { active?: string | null; minimized?: boolean }) => void;
+  terminalFocused: () => void;
   closeTerminal: (containerId: string) => void;
 }
 

@@ -4669,6 +4669,14 @@
             "title": "Instructions",
             "type": "string"
           },
+          "per_student": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseValue"
+            },
+            "maxItems": 20,
+            "title": "Per Student",
+            "type": "array"
+          },
           "results_at_submit": {
             "default": false,
             "title": "Results At Submit",
@@ -4845,6 +4853,14 @@
             "maxLength": 20000,
             "title": "Instructions",
             "type": "string"
+          },
+          "per_student": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseValue"
+            },
+            "maxItems": 20,
+            "title": "Per Student",
+            "type": "array"
           },
           "results_at_submit": {
             "default": false,
@@ -5156,6 +5172,14 @@
             "title": "Instructions",
             "type": "string"
           },
+          "per_student": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseValue"
+            },
+            "maxItems": 20,
+            "title": "Per Student",
+            "type": "array"
+          },
           "results_at_submit": {
             "default": false,
             "title": "Results At Submit",
@@ -5205,6 +5229,62 @@
           "goals"
         ],
         "title": "ExerciseUpdate",
+        "type": "object"
+      },
+      "ExerciseValue": {
+        "description": "Something each student has their own of: a ``number`` from ``min`` to ``max``, a\nrandom ``code`` of ``length`` letters and digits, or ``pick``: one of ``options``.\n``{{name}}`` stands for it in the instructions, the goals and the setup's commands.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "number",
+              "code",
+              "pick"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "length": {
+            "default": 8,
+            "maximum": 32.0,
+            "minimum": 4.0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "max": {
+            "default": 100,
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Max",
+            "type": "integer"
+          },
+          "min": {
+            "default": 1,
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Min",
+            "type": "integer"
+          },
+          "name": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "maxLength": 100,
+              "pattern": "^[\\w .,:@/+-]+$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "ExerciseValue",
         "type": "object"
       },
       "ExerciseView": {
@@ -8319,6 +8399,25 @@
         "title": "NodeTypeSpec",
         "type": "object"
       },
+      "OpenTerminalOut": {
+        "description": "A terminal the caller opened from this browser and can go back to.",
+        "properties": {
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "node_id",
+          "shown"
+        ],
+        "title": "OpenTerminalOut",
+        "type": "object"
+      },
       "OwnerOut": {
         "description": "The user who owns a topology (None on a topology only with accounts off).",
         "properties": {
@@ -8850,6 +8949,13 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "object"
           }
         },
         "required": [
@@ -8967,6 +9073,10 @@
                 "maximum": 65535.0,
                 "minimum": 1.0,
                 "type": "integer"
+              },
+              {
+                "pattern": "^\\{\\{[A-Za-z][A-Za-z0-9_-]{0,31}\\}\\}$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -11116,6 +11226,14 @@
         "properties": {
           "goal": {
             "$ref": "#/components/schemas/ExerciseGoal"
+          },
+          "per_student": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseValue"
+            },
+            "maxItems": 20,
+            "title": "Per Student",
+            "type": "array"
           }
         },
         "required": [
@@ -19963,6 +20081,80 @@
         "summary": "Run Step",
         "tags": [
           "scenario"
+        ]
+      }
+    },
+    "/api/v1/topologies/{topology_id}/terminals": {
+      "get": {
+        "description": "The caller's own terminals in this lab that are still there, the oldest first:\nwhat to open again after a page reload.",
+        "operationId": "open_terminals_api_v1_topologies__topology_id__terminals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "topology_id",
+            "required": true,
+            "schema": {
+              "title": "Topology Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The random id this browser opened them with.",
+            "in": "query",
+            "name": "browser",
+            "required": true,
+            "schema": {
+              "description": "The random id this browser opened them with.",
+              "title": "Browser",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OpenTerminalOut"
+                  },
+                  "title": "Response Open Terminals Api V1 Topologies  Topology Id  Terminals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Terminals",
+        "tags": [
+          "deployment"
         ]
       }
     },

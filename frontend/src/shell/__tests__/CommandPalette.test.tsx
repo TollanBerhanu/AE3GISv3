@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { applyCatalog } from '@/catalog/catalog';
 import { AddEntityContext } from '@/features/topology/AddEntityContext';
@@ -18,6 +18,7 @@ function open() {
       <AddEntityContext value={{ requestAdd: vi.fn(), requestBulkDevices: vi.fn(), requestBulkConnections: vi.fn() }}>
         <CommandPalette scope={ROOT_SCOPE} onNavigate={onNavigate} onSave={vi.fn()} onDeploy={vi.fn()} />
         <section aria-label="Tutorials">steps</section>
+        <textarea aria-label="terminal" />
       </AddEntityContext>
     </MemoryRouter>,
   );
@@ -63,5 +64,16 @@ describe('the command palette', () => {
     enter();
     expect(S().tutorialsOpen).toBe(true);
     await waitFor(() => expect(screen.getByRole('region', { name: 'Tutorials' })).toHaveFocus());
+  });
+
+  it('gives the keyboard back to where it was, a terminal for one', async () => {
+    open();
+    act(() => S().setCommandPaletteOpen(false));
+    const terminal = screen.getByLabelText('terminal');
+    act(() => terminal.focus());
+    act(() => S().setCommandPaletteOpen(true));
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveFocus());
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(terminal).toHaveFocus());
   });
 });
