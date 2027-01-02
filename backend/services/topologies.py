@@ -3,14 +3,16 @@
 Accounts: a topology's ``owner_id`` is the user who owns it (None only with
 accounts off). Staff publish their topologies to their students; a student
 works on a copy (``copy_for``), one per published topology, which remembers the
-source and the source version it was taken from so ``reset_from_source`` can
-bring it up to date. Who may call what is ``api.access``.
+source and what it was when the copy was taken (``domain.lesson_update``): new words
+can be put into it at any time (``take_text``), a changed lab means starting again
+from the source (``reset_from_source``). Who may call what is ``api.access``.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+from functools import cached_property
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -19,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from api.errors import Conflict, Invalid, NotFound
 from db.models import STAFF_ROLES, Topology, User, utcnow
-from domain import saved_state, validation
+from domain import lesson_update, saved_state, validation
 from domain.plan import LabPlan, build_lab_plan
 from domain.validation import Diagnostic
 from engine.kathara.naming import lab_name
@@ -64,28 +66,26 @@ def list_visible(db: Session, identity: Identity) -> list[Topology]:
 
 def summary_meta(db: Session, topos: list[Topology]) -> dict[str, dict[str, Any]]:
     """The account fields of each topology's summary (owner, published, source,
-    update_available) and how many tutorials and exercises it has (a copy: its
+    update) and how many tutorials and exercises it has (a copy: its
     lesson's), in a few queries for any number of topologies."""
     known = owners(db, {t.owner_id for t in topos if t.owner_id})
     source_ids = {t.source_id for t in topos if t.source_id}
-    versions: dict[str, int] = {}
-    if source_ids:
-        rows = db.execute(select(Topology.id, Topology.version).where(Topology.id.in_(source_ids)))
-        versions = dict(rows.all())
+    sources = db.scalars(select(Topology).where(Topology.id.in_(source_ids))) if source_ids else []
+    lessons = {s.id: _Lesson(s) for s in sources}
     counted = exercises.count_by_topology(db, {t.source_id or t.id for t in topos})
     # Whose work it was is for their instructor: not once the class can open it.
     private = {t.submission_of for t in topos if t.submission_of and not t.published}
     handed_in = exercises.submissions_of(db, private)
     meta: dict[str, dict[str, Any]] = {}
     for t in topos:
-        owner = owner_out(known, t.owner_id)
-        source_version = versions.get(t.source_id) if t.source_id else None
+        lesson = lessons.get(t.source_id)
+        update = lesson.update_for(t) if lesson else None
         meta[t.id] = {
-            "owner": owner,
+            "owner": owner_out(known, t.owner_id),
             "published": bool(t.published),
             "source_id": t.source_id,
-            "update_available": source_version is not None
-            and source_version > (t.source_version or 0),
+            "update_available": update is not None,
+            "update": update,
             "holds_lab": holds_lab(t),
             "tutorials": len((t.data or {}).get("tutorials") or []),
             "exercises": counted.get(t.source_id or t.id, 0),
@@ -94,10 +94,38 @@ def summary_meta(db: Session, topos: list[Topology]) -> dict[str, dict[str, Any]
     return meta
 
 
-def update_available(db: Session, topo: Topology) -> bool:
-    """A copy whose source was saved again since it was made or last reset."""
+class _Lesson:
+    """A source as its copies see it: its fingerprint is made once, and only if needed."""
+
+    def __init__(self, source: Topology) -> None:
+        self.source = source
+
+    @cached_property
+    def fingerprint(self) -> dict[str, Any]:
+        return lesson_update.fingerprint(self.source.name, self.source.data)
+
+    def update_for(self, copied: Any) -> dict[str, Any] | None:
+        """What a copy (or a row with its ``source_*``) can take from it."""
+        if self.source.version <= (copied.source_version or 0):
+            return None
+        return lesson_update.changes(copied.source_fingerprint, self.fingerprint)
+
+
+def update_of(db: Session, topo: Topology) -> dict[str, Any] | None:
+    """What a copy can take from its lesson (``domain.lesson_update.changes``)."""
     source = db.get(Topology, topo.source_id) if topo.source_id else None
-    return source is not None and source.version > (topo.source_version or 0)
+    return _Lesson(source).update_for(topo) if source is not None else None
+
+
+def copies_behind(db: Session, source: Topology) -> int:
+    """How many students have a copy with something to take from this lesson."""
+    lesson = _Lesson(source)
+    copies = db.execute(
+        select(Topology.source_version, Topology.source_fingerprint).where(
+            Topology.source_id == source.id, Topology.retired_at.is_(None)
+        )
+    )
+    return sum(1 for c in copies if lesson.update_for(c) is not None)
 
 
 def diagnostics_for(data: Any) -> list[Diagnostic]:
@@ -127,7 +155,7 @@ def create(
         version=1,
         owner_id=owner_id,
         source_id=source.id if source else None,
-        source_version=source.version if source else None,
+        **(_taken_from(source) if source else {}),
     )
     db.add(topo)
     events.record(db, type="topology.created", message=f"Created '{topo.name}'", topology_id=None)
@@ -210,6 +238,14 @@ def import_json(
 # ── copies and publishing (classroom mode) ──────────────────────────
 
 
+def _taken_from(source: Topology) -> dict[str, Any]:
+    """What a copy remembers of its source as it is now."""
+    return {
+        "source_version": source.version,
+        "source_fingerprint": lesson_update.fingerprint(source.name, source.data),
+    }
+
+
 def copy_for(
     db: Session, identity: Identity, source: Topology, *, duplicate: bool = False
 ) -> tuple[Topology, bool]:
@@ -262,6 +298,39 @@ def copy_for(
     return topo, True
 
 
+def take_text(db: Session, topo: Topology, source: Topology) -> None:
+    """Put a lesson's new words into a copy of it, leaving the design, the lab and its
+    saved state alone. Nothing new is fine: another tab was first."""
+    db.refresh(topo)
+    update = _Lesson(source).update_for(topo)
+    if update is None:
+        return
+    if update["kind"] == "lab":
+        raise Conflict(
+            "The lab of this lesson changed too, so its new text comes with the new version",
+            code="lab_changed",
+        )
+    topo.name, topo.data = lesson_update.with_text(
+        topo.name, topo.data, topo.source_fingerprint, source.name, source.data
+    )
+    _remember(topo, source)
+    topo.version += 1
+    events.record(
+        db,
+        type="topology.text_taken",
+        message=f"Took the new text of '{source.name}' v{source.version}",
+        topology_id=topo.id,
+        data={"source_id": source.id, "source_version": source.version, "parts": update["parts"]},
+    )
+    db.commit()
+    db.refresh(topo)
+
+
+def _remember(topo: Topology, source: Topology) -> None:
+    for field, value in _taken_from(source).items():
+        setattr(topo, field, value)
+
+
 def reset_from_source(db: Session, topo: Topology, source: Topology) -> list[str]:
     """Replace a copy's design with its source's current one. Its lab must be
     down; its saved state goes (returned: the snapshot images to remove)."""
@@ -269,11 +338,16 @@ def reset_from_source(db: Session, topo: Topology, source: Topology) -> list[str
         raise Conflict("A job is already running for this topology", code="job_active")
     if holds_lab(topo):
         raise Conflict("Destroy the lab before resetting it", code="bad_state", status=topo.status)
+    return start_again(db, topo, source)
+
+
+def start_again(db: Session, topo: Topology, source: Topology) -> list[str]:
+    """``reset_from_source`` for who knows that the lab is down (the job that stopped it)."""
     refs = saved_state.refs(topo.saved_state)
     topo.saved_state = None
     topo.data = copy.deepcopy(source.data or {})
     topo.name = source.name
-    topo.source_version = source.version
+    _remember(topo, source)
     topo.version += 1
     if topo.status == "error":
         topo.status = "idle"

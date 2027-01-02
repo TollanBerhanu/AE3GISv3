@@ -105,6 +105,17 @@ class LessonResults(BaseModel):
     exercises: list[ExerciseResults]
 
 
+class LessonUpdate(BaseModel):
+    """What a student's copy can take from its lesson, which changed since. ``text``: only
+    words (``parts``: which, e.g. ``tutorials``), taken with ``PUT .../lesson-text`` while
+    the lab runs. ``lab``: devices or links too, taken by starting again (``.../reset``)."""
+
+    kind: Literal["text", "lab"]
+    parts: list[str] = []
+    # The same until the lesson changes again.
+    id: str
+
+
 class TopologySummary(BaseModel):
     id: str
     name: str
@@ -114,11 +125,12 @@ class TopologySummary(BaseModel):
     updated_at: datetime
     # Accounts: the owner (None only with accounts off), whether the owner's
     # students can see it, and for a student's copy of a published topology
-    # the source and whether it changed since the copy was taken.
+    # the source and what there is to take from it.
     owner: OwnerOut | None = None
     published: bool = False
     source_id: str | None = None
     update_available: bool = False
+    update: LessonUpdate | None = None
     # Whether it holds (or may hold) containers on this host: deploying,
     # deployed, destroying, or a failed deploy that got as far as the engine.
     holds_lab: bool = False
@@ -149,6 +161,8 @@ class CheckpointOut(BaseModel):
     name: str
     created_at: datetime
     nodes: int
+    # The topology's devices and links are the checkpoint's (wherever they are drawn).
+    same_lab: bool = False
 
 
 class CheckpointIn(BaseModel):
@@ -161,6 +175,9 @@ class TopologyRecord(TopologySummary):
     diagnostics: list[Diagnostic] = Field(default_factory=list)
     # Set when the next deploy resumes nodes from a saved state.
     saved: SavedStateOut | None = None
+    # After saving a lesson: how many students have a copy of an older version, which
+    # stays as it is until they take this one.
+    copies_behind: int | None = None
 
 
 class JobStep(BaseModel):
@@ -339,8 +356,9 @@ class RuntimeOut(BaseModel):
     link_errors: dict[str, str] = {}
     # Set when the next deploy resumes nodes from a saved state.
     saved: SavedStateOut | None = None
-    # A copy whose lesson was saved again since it was made or last reset.
+    # A student's copy whose lesson changed since.
     update_available: bool = False
+    update: LessonUpdate | None = None
     # While deployed: when the running lab's deploy finished. Anything run in
     # the lab before it (a tutorial's setup) was run in an earlier lab.
     deployed_at: datetime | None = None
