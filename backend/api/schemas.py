@@ -490,6 +490,10 @@ class LabOut(BaseModel):
     topology_status: str | None = None
     # Whose topology it is (None: an orphan, or accounts off).
     owner: OwnerOut | None = None
+    deployed_at: datetime | None = None
+    owner_seen_at: datetime | None = None
+    # The exercise its student is in the middle of there.
+    exercise: str | None = None
 
 
 class StaleOut(BaseModel):
@@ -1503,6 +1507,15 @@ class LiveTutorialOut(TutorialStepIn):
     at: datetime
 
 
+class UnreadOut(BaseModel):
+    """What a student handed in last that has answers nobody has read."""
+
+    id: str
+    title: str
+    number: int
+    answers: int
+
+
 class LiveStudentOut(BaseModel):
     id: str
     username: str
@@ -1512,6 +1525,7 @@ class LiveStudentOut(BaseModel):
     help_at: datetime | None = None
     lab: LiveLabOut | None = None
     exercise: LiveExerciseOut | None = None
+    to_read: UnreadOut | None = None
     tutorial: LiveTutorialOut | None = None
     attention: AttentionOut | None = None
 
@@ -1598,8 +1612,24 @@ class FeedbackReadIn(BaseModel):
     until: AwareDatetime
 
 
+class HandOut(BaseModel):
+    id: str
+    username: str
+    at: datetime
+
+
+class VisitOut(BaseModel):
+    """Somebody else has a terminal open on a device of the student's lab."""
+
+    topology_id: str
+    node_id: str
+    # Else an admin.
+    by_instructor: bool
+
+
 class ClassNowOut(BaseModel):
-    """What a student's instructor says, asked for every few seconds."""
+    """What a student's instructor says, asked for every few seconds. For staff only
+    ``stopped`` and ``hands``."""
 
     paused_at: datetime | None = None
     # Since when they have been asking for help.
@@ -1609,6 +1639,9 @@ class ClassNowOut(BaseModel):
     stopped: list[StoppedLabOut]
     # The newest first.
     feedback: list[FeedbackOut]
+    # Students of the caller's class who ask for help, longest first.
+    hands: list[HandOut] = []
+    visits: list[VisitOut] = []
 
 
 class HelpIn(BaseModel):
@@ -1738,6 +1771,8 @@ class AgentContext(BaseModel):
     scope: dict[str, str] | None = None
     selection: list[str] = Field(default_factory=list, max_length=200)
     page: str | None = Field(default=None, max_length=40)
+    # Their clock against UTC, so that times are said as they see them.
+    utc_offset_min: int | None = Field(default=None, ge=-840, le=840)
     step: AgentStepContext | None = None
     # Staff only; left out for a student.
     exercise: AgentExerciseContext | None = None
@@ -2420,6 +2455,8 @@ class ExerciseDetail(ExerciseIn):
     version: int
     created_at: datetime
     updated_at: datetime
+    # Students who have started it and not submitted.
+    working: int = 0
 
 
 class GoalView(BaseModel):
@@ -2493,6 +2530,8 @@ class ExerciseView(BaseModel):
     accepted answers, a solution or the lab setup's commands."""
 
     id: str
+    # Goes up when its author changes it.
+    version: int
     title: str
     instructions: str
     time_limit_min: int | None = None

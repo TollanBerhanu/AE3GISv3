@@ -19,7 +19,7 @@ export const TONE: Record<Kind, 'accent' | 'danger' | 'warning' | 'neutral'> = {
   help: 'accent', lab: 'danger', check: 'danger', tries: 'warning', time: 'warning', quiet: 'neutral', away: 'neutral',
 };
 
-/** "12 of 20 here · 3 may need you · 5 handed in". */
+/** "12 of 20 here · 3 may need you · 5 handed in today": earlier work is in the results. */
 export function inShort(students: LiveStudent[]): string {
   const here = students.filter((s) => s.here).length;
   const need = students.filter((s) => s.attention && s.attention.kind !== 'away').length;
@@ -27,7 +27,7 @@ export function inShort(students: LiveStudent[]): string {
   return [
     `${here} of ${students.length} here`,
     need ? `${need} may need you` : null,
-    done ? `${done} handed in` : null,
+    done ? `${done} handed in today` : null,
   ].filter(Boolean).join(' · ');
 }
 

@@ -8,12 +8,24 @@ import {
   canTakeInterfaceLegs, gatewayOf, hasConnection, isRouterType, locate, locateConnection, nextName, siteRouter, usedIpsInSubnet,
 } from '@/lib/topology';
 import { layoutFootprint, layoutOwner, layoutScope, nextFreePosition, type Rect } from '@/canvas/layout';
+import { boundsOf, groupSize, overlaps, subnetRect } from '@/canvas/layout/placement';
 import { NODE_SIZE } from '@/canvas/constants';
 import { cloneTopology, normalizeTopology, type NormalizeReport } from '../normalize';
 import type { SliceCreator, TopologySlice, TutorialCellPatch } from '../types';
 
 const rects = (items: { position?: Position }[], size: { width: number; height: number }): Rect[] =>
   items.filter((i) => i.position).map((i) => ({ ...i.position!, ...size }));
+
+/** A free place for one more device, where the subnet, opened, doesn't grow over another one. */
+function placeInSubnet(subnet: Subnet, all: Subnet[]): Position {
+  const here = rects(subnet.containers, NODE_SIZE.device);
+  const others = all.filter((x) => x.id !== subnet.id).map((x) => subnetRect(x, true));
+  const at = subnet.position ?? { x: 0, y: 0 };
+  return nextFreePosition(here, NODE_SIZE.device, undefined, (slot) => {
+    const grown: Rect = { ...at, ...groupSize(boundsOf([...here, slot])!) };
+    return !others.some((r) => overlaps(grown, r, 0));
+  });
+}
 
 /** Find or create the gateway router of a subnet; wires the switch → router uplink when creating. */
 function ensureRouter(top: TopologyData, subnet: Subnet): string {
@@ -286,11 +298,11 @@ export const createTopologySlice: SliceCreator<TopologySlice> = (set, get) => ({
     set((s) => {
       const h = locate(s.topology as TopologyData, input.subnetId);
       if (h?.kind !== 'subnet') return;
-      const { subnet } = h;
+      const { subnet, site } = h;
       const taken = usedIpsInSubnet(s.topology as TopologyData, subnet.id);
       const ip = input.ip ?? getNextAvailableIp(subnet.cidr, taken) ?? '';
       const name = input.name?.trim() || nextName(subnet.containers.map((c) => c.name), displayNameFor(input.type));
-      const position = input.position ?? nextFreePosition(rects(subnet.containers, NODE_SIZE.device), NODE_SIZE.device);
+      const position = input.position ?? placeInSubnet(subnet, site.subnets);
       const container: Container = { id, name, type: input.type, ip, position };
       if (input.image) container.image = input.image;
       if (input.metadata && Object.keys(input.metadata).length) container.metadata = input.metadata;

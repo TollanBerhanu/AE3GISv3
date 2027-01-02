@@ -94,6 +94,9 @@ function RemoveStaffForm({ staff, member, rows, meId }: {
           )}
         </Field>
       )}
+      {row?.studentCount && heir?.studentCount ? (
+        <p className="text-fg-muted">The two classes become one: all {row.studentCount + heir.studentCount} students then see {heir.id === meId ? 'your' : `${heir.username}’s`} lessons, these included.</p>
+      ) : null}
       {row?.joinCode && heir ? <JoinCode row={row} heir={heir} you={heir.id === meId} /> : null}
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="ghost" onClick={() => staff.setPending(null)}>Cancel</Button>

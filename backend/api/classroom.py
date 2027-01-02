@@ -10,7 +10,7 @@ watches, a word to everybody, a pause. ``/class/now`` is what a student hears of
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from api.deps import get_db, get_engine, get_runner, get_settings
@@ -188,24 +188,32 @@ def helped(user_id: str, db: Session = Depends(get_db), cls: Class = Depends(liv
 
 
 @router.get("/now", response_model=ClassNowOut)
-def get_now(db: Session = Depends(get_db), identity: Identity = Depends(current_identity)):
+def get_now(
+    request: Request,
+    db: Session = Depends(get_db),
+    identity: Identity = Depends(current_identity),
+):
     """For a student: what their instructor said, to them and about what they handed
-    in, whether the class is paused, and their labs somebody else stopped (empty for
-    anyone else)."""
-    return class_live.now_for(db, identity)
+    in, whether the class is paused, their labs somebody else stopped, and who has a
+    terminal open in their lab. Staff hear of stopped labs and raised hands."""
+    return class_live.now_for(db, identity, request.app.state.terminals)
 
 
 @router.put("/now/help", response_model=ClassNowOut)
 def ask_for_help(
-    body: HelpIn, db: Session = Depends(get_db), identity: Identity = Depends(current_identity)
+    request: Request,
+    body: HelpIn,
+    db: Session = Depends(get_db),
+    identity: Identity = Depends(current_identity),
 ):
     """Ask your instructor for help, or say that you don't need it any more."""
     class_live.ask_for_help(db, identity, body.asking)
-    return class_live.now_for(db, identity)
+    return class_live.now_for(db, identity, request.app.state.terminals)
 
 
 @router.put("/now/feedback", response_model=ClassNowOut)
 def read_feedback(
+    request: Request,
     body: FeedbackReadIn,
     db: Session = Depends(get_db),
     identity: Identity = Depends(current_identity),
@@ -214,7 +222,7 @@ def read_feedback(
     if not identity.is_student or not identity.user_id:
         raise Conflict("Only a student gets feedback on their work", code="not_a_student")
     exercises.read_feedback(db, identity.user_id, body.exercise_id, body.number, until=body.until)
-    return class_live.now_for(db, identity)
+    return class_live.now_for(db, identity, request.app.state.terminals)
 
 
 @router.put("/now/tutorial", status_code=204)

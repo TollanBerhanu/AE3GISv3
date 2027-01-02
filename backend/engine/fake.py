@@ -625,7 +625,9 @@ class FakeEngine:
         sidecar.start()
         return sidecar
 
-    async def open_shell(self, state: EngineState, node_id: str, container: str) -> Shell:
+    async def open_shell(
+        self, state: EngineState, node_id: str, container: str, name: str = ""
+    ) -> Shell:
         raise LookupError("Terminals need a real lab.")
 
     async def exec_stream(self, state: EngineState, node_id: str, argv: list[str]) -> FakeExec:

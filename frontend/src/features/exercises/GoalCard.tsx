@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, CircleAlert, Lightbulb, MessageSquare, Network, ShieldCheck, X } from 'lucide-react';
 import type { GoalView } from '@/api/client';
 import { cn } from '@/lib/cn';
@@ -6,7 +6,7 @@ import { Markdown } from '@/features/tutorials/Markdown';
 import { Badge, Button, IconButton, Input, Spinner, Textarea, Tooltip } from '@/ui';
 import { useAppStore } from '@/store';
 import { answerGoal, openHint } from './actions';
-import { leaveAnswer, useWrittenAnswer, writeAnswer, type AnswerState } from './answers';
+import { leaveAnswer, unsentAnswers, useWrittenAnswer, writeAnswer, type AnswerState } from './answers';
 import type { Phase } from './model';
 
 export interface GoalCardProps {
@@ -21,8 +21,8 @@ export interface GoalCardProps {
   checking: boolean;
   /** Someone reads written answers (accounts on). */
   accounts: boolean;
-  /** Their instructor said something about it that they haven't read before. */
-  news?: boolean;
+  /** The try in which their instructor said something about it that they haven't read before. */
+  news?: number;
 }
 
 /** A goal: its number (a tick once met), what to do about it, its hint on
@@ -37,11 +37,18 @@ export function GoalCard({ exerciseId, goal, number, phase, sealed, locked, chec
     setHintShown(true);
     void openHint(exerciseId, goal.id);
   };
+  // Answered right, its box goes and would take the keyboard with it.
+  const card = useRef<HTMLLIElement>(null);
+  const wasMet = useRef(goal.met);
+  useEffect(() => {
+    if (goal.met && !wasMet.current && goal.kind !== 'check' && document.activeElement === document.body) card.current?.focus({ preventScroll: true });
+    wasMet.current = goal.met;
+  }, [goal.met, goal.kind]);
   const missed = phase === 'submitted' && !goal.met && !goal.lost && goal.outcome !== 'error' && goal.kind !== 'written';
   const waiting = phase === 'submitted' && accounts && goal.kind === 'written' && !!goal.answer && !goal.met && !goal.reviewed;
 
   return (
-    <li className={cn('rounded-md border px-2.5 py-2', goal.met ? 'border-success/40 bg-success-soft/40' : 'border-border bg-surface-2/40')} data-goal-met={goal.met || undefined} data-news={news || undefined}>
+    <li ref={card} tabIndex={-1} className={cn('rounded-md border px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-accent/40', goal.met ? 'border-success/40 bg-success-soft/40' : 'border-border bg-surface-2/40')} data-goal-met={goal.met || undefined} data-news={news}>
       <div className="flex items-start gap-2">
         <Mark goal={goal} number={number} missed={missed} checking={checking && goal.kind === 'check' && (!goal.met || goal.hold)} />
         <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[13px] leading-snug text-fg"><span className="sr-only">Goal {number}: </span>{goal.title}</p>
@@ -51,7 +58,7 @@ export function GoalCard({ exerciseId, goal, number, phase, sealed, locked, chec
           </Tooltip>
         ) : null}
         {goal.has_hint && running && !locked ? (
-          <IconButton label={showHint ? 'Hide the hint' : 'Show a hint'} size="icon-xs" className="-my-0.5 -mr-1" variant={showHint ? 'secondary' : 'ghost'} aria-expanded={!!showHint} onClick={toggleHint}><Lightbulb /></IconButton>
+          <IconButton label={showHint ? 'Hide the hint' : goal.hint ? 'Show the hint' : accounts ? 'Show a hint (it costs nothing; your instructor sees that you opened it)' : 'Show a hint (it costs nothing)'} size="icon-xs" className="-my-0.5 -mr-1" variant={showHint ? 'secondary' : 'ghost'} aria-expanded={!!showHint} onClick={toggleHint}><Lightbulb /></IconButton>
         ) : null}
       </div>
 
@@ -65,7 +72,7 @@ export function GoalCard({ exerciseId, goal, number, phase, sealed, locked, chec
           <p className="whitespace-pre-wrap break-words text-xs text-fg-muted"><span className="text-fg-subtle">Answer: </span>{goal.answer}</p>
         ) : null}
         {waiting ? <p className="text-2xs text-fg-muted">Your instructor reads this one.</p> : null}
-        <FromInstructor goal={goal} news={news} />
+        <FromInstructor goal={goal} news={!!news} />
         {goal.explanation ? <div className="border-t border-border/70 pt-2"><Markdown source={goal.explanation} className="text-xs" /></div> : null}
       </div>
     </li>
@@ -231,7 +238,9 @@ function Picks({ goal }: { goal: GoalView }) {
 
 /** An answer sent with a button: what they typed, until it is sent. */
 function useTyped(exerciseId: string, goal: GoalView) {
-  const [typed, setTyped] = useState<string | null>(null);
+  const key = `${useAppStore.getState().backendId ?? ''}/${exerciseId}/${goal.id}`;
+  const [typed, hold] = useState<string | null>(() => unsentAnswers.get(key) ?? null);
+  const setTyped = (text: string) => { hold(text); unsentAnswers.set(key, text); }; // a reload leaves it
   const [sending, setSending] = useState(false);
   const text = typed ?? goal.answer ?? '';
   // "Not quite" is about what was sent, not what is being typed.
@@ -240,7 +249,10 @@ function useTyped(exerciseId: string, goal: GoalView) {
     e.preventDefault();
     if (!text.trim() || wrong || sending) return;
     setSending(true);
-    if (await answerGoal(exerciseId, goal.id, text)) setTyped((now) => (now === text ? null : now));
+    if (await answerGoal(exerciseId, goal.id, text)) {
+      if (unsentAnswers.get(key) === text) unsentAnswers.delete(key);
+      hold((now) => (now === text ? null : now));
+    }
     setSending(false);
   };
   return { text, setText: setTyped, wrong, sending, submit: (e: React.FormEvent) => void submit(e) };

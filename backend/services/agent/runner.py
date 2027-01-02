@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from api.errors import Conflict
 from db.models import AgentChat, Job, Topology, User
+from domain import link_conditions
 from domain.agent_views import clip
 from services import accounts, exercises, jobs
 from services.accounts import OPEN_ADMIN, Identity
@@ -92,6 +93,13 @@ def _facts(
     if topo is None:
         return []
     lines = [f"lab: {'not deployed' if topo.status == 'idle' else topo.status}"]
+    # Said every time, or an answer from earlier in the chat is repeated as if it held.
+    limited = [
+        f"[{cid}] {link_conditions.describe(c)}"
+        for cid, c in link_conditions.by_connection(topo.data or {}).items()
+        if c is not None
+    ]
+    lines.append("links with conditions now: " + ("; ".join(limited[:20]) or "none"))
     if identity.is_student and topo.owner_id == identity.user_id:
         lines.append(f"tutorials here: {len((topo.data or {}).get('tutorials') or [])}")
         lines += exercises.note_lines(exercises.student_views(db, runner, topo))

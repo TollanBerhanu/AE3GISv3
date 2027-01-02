@@ -161,24 +161,31 @@ async def exec_terminal(
         await websocket.accept()
         if not topo or not identity:
             return await refuse("topology not found")
-        if not find_container(topo.data or {}, container_id):
-            return await refuse("container not found")
+        device = find_container(topo.data or {}, container_id)
+        if not device:
+            return await refuse("This device isn't in the saved topology. Save it first")
         state = EngineState.from_dict(topo.engine_state)
         if topo.status != "deployed" or not state:
             return await refuse("topology is not deployed")
+        name = str(device.get("name") or container_id)
+        if container_id not in state.nodes:
+            return await refuse(
+                f"{name} was added after this lab was deployed. "
+                "Destroy and deploy the lab to start it"
+            )
         key = terminals.Key(
             identity.user_id, terminals.browser_id(browser), topology_id, container_id
         )
         try:
             container_name = await engine.resolve_container(state, container_id)
-            await websocket.send_text(f"Connecting to {container_name}...\r\n")
-            start = partial(engine.open_shell, state, container_id, container_name)
+            await websocket.send_text(f"Connecting to {name}...\r\n")
+            start = partial(engine.open_shell, state, container_id, container_name, name)
             await websocket.app.state.terminals.serve(websocket, key, start)
         except terminals.TooManyShells as exc:
             await refuse(exc, terminals.TOO_MANY)
         except WebSocketDisconnect:
             raise
         except Exception as exc:
-            await refuse(exc)
+            await refuse(str(exc).replace(state.nodes[container_id], name))
     except (WebSocketDisconnect, RuntimeError):  # the browser left meanwhile
         pass

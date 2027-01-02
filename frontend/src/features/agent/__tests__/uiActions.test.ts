@@ -11,6 +11,7 @@ vi.mock('@/features/deployment/statusPolling', () => ({ startPolling: vi.fn(), s
 import * as api from '@/api/client';
 import { startPolling } from '@/features/deployment/statusPolling';
 import { refreshFromServer } from '@/features/deployment/actions';
+import { useAgentStore } from '../agentStore';
 import { handleUiAction, setAgentNavigator } from '../uiActions';
 
 const S = () => useAppStore.getState();
@@ -56,6 +57,15 @@ describe('handleUiAction', () => {
     handleUiAction({ type: 'open_topology', topology_id: 'topo-9', site_id: 's1' }, RUN);
     expect(go).toHaveBeenCalledWith('/t/topo-9/site/s1');
     expect(S().agentLock?.topologyId).toBe('topo-9');
+  });
+
+  it('leaves the editor open while the tutor works: it only reads', () => {
+    const chat = { id: 'chat-1', mode: 'tutor' } as api.AgentChat;
+    useAgentStore.getState().setDetail({ ...chat, messages: [], pending_approvals: [], can_send: true } as unknown as api.AgentChatDetail);
+    setAgentNavigator(vi.fn());
+    handleUiAction({ type: 'open_topology', topology_id: 'topo-9' }, RUN);
+    expect(S().agentLock).toBeNull();
+    useAgentStore.setState({ byId: {} });
   });
 
   it("never takes another run's lock", () => {

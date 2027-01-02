@@ -13,7 +13,7 @@ import { cn } from '@/lib/cn';
 import { useCan } from '@/lib/permissions';
 import { MOD } from '@/lib/keyboard';
 import {
-  Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, IconButton, Kbd, toast,
+  Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, IconButton, Kbd, toast,
 } from '@/ui';
 import { CommandCell, type NodeRef } from './CommandCell';
 import { MarkdownCell } from './MarkdownCell';
@@ -67,6 +67,13 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
     if (next) cellEl(next.id)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   }, [next?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The instructor rewrote something: from its first change on.
+  const rewritten = useAppStore((s) => s.rewrittenCells);
+  useEffect(() => {
+    const first = cells.find((c) => rewritten[c.id]);
+    if (first) cellEl(first.id)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [rewritten, tutorial.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const add = (kind: TutorialCell['kind'], index: number) => {
     // A new command targets the node of the command before it (else after it):
     // consecutive steps usually share a terminal.
@@ -84,9 +91,9 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
     (editing ? el?.querySelector('textarea') : el)?.focus();
   };
 
-  const stepNext = async () => {
+  const stepNext = async (follow: boolean) => {
     setStepping(true);
-    try { await runNextStep(tutorial.id); } finally { setStepping(false); }
+    try { await runNextStep(tutorial.id, { follow }); } finally { setStepping(false); }
   };
 
   const remove = () => {
@@ -155,7 +162,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
               </span>
             </div>
             {next ? (
-              <Button size="xs" variant="primary" disabled={!!nextBlocked || stepping} loading={stepping} title={nextBlocked ?? 'Run the next step'} onClick={() => void stepNext()}>
+              <Button size="xs" variant="primary" disabled={!!nextBlocked} loading={stepping} title={nextBlocked ?? 'Run the next step'} onClick={(e) => void stepNext(e.detail > 0)}>
                 {stepping ? null : <SkipForward />} Next step
               </Button>
             ) : (
@@ -194,6 +201,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
             {cells.map((cell, i) => (
               <Fragment key={cell.id}>
                 {editing ? <Inserter onAdd={(kind) => add(kind, i)} /> : null}
+                {!editing && rewritten[cell.id] ? <Badge tone="accent" className="-mb-2 self-start">{rewritten[cell.id] === 'new' ? 'New' : 'Changed'}</Badge> : null}
                 {cell.kind === 'markdown' ? (
                   <MarkdownCell
                     tutorialId={tutorial.id}

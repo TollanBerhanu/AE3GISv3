@@ -68,8 +68,23 @@ describe('the dock', () => {
     terminal.focus();
     fireEvent.keyDown(terminal, { key: 'E' });
     expect(tab(/Host B/)).toHaveFocus();
-    fireEvent.click(tab(/Host B/), { detail: 1 });
+    act(() => S().terminalFocused());
+    fireEvent.click(tab(/Host B/), { detail: 1 }); // and on a click, rather than away
+    expect([S().terminalToFocus, S().dockMinimized]).toEqual(['term:h2', false]);
+    act(() => S().openDockTab({ kind: 'monitor', id: 'm1', title: 'Monitor', jobId: 'j' }));
+    fireEvent.click(tab('Monitor'));
     expect(S().dockMinimized).toBe(true);
+  });
+
+  it('asks before it closes a terminal something runs in', () => {
+    act(() => S().setTerminalBusy('h1', true));
+    fireEvent.click(screen.getByRole('button', { name: 'Close the terminal on Host A' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it open' }));
+    expect(S().dockTabs).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Close the terminal on Host A' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close it' }));
+    expect(S().dockTabs.map((t) => t.id)).toEqual(['term:h2']);
+    act(() => S().setTerminalBusy('h1', false));
   });
 
   it('calls a terminal by its device, also once that has another name', async () => {

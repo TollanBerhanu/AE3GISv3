@@ -452,9 +452,12 @@ class DeploymentEngine(Protocol):
         """
         ...
 
-    async def open_shell(self, state: EngineState, node_id: str, container: str) -> Shell:
+    async def open_shell(
+        self, state: EngineState, node_id: str, container: str, name: str = ""
+    ) -> Shell:
         """Start an interactive shell in a node. ``container`` is what
-        ``resolve_container`` gave."""
+        ``resolve_container`` gave, ``name`` what the design calls the device (its
+        prompt says it)."""
         ...
 
     async def exec_output(

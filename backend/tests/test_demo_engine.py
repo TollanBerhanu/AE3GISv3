@@ -236,24 +236,24 @@ class Typing:
 def test_a_terminal_like_a_real_one(client, demo):
     with client.websocket_connect(f"/api/v1/topologies/ws/{demo}/exec/host-a") as ws:
         t = Typing(ws)
-        assert "help" in t.until("\x1b]133;D;0\x07root@host_a:/# ")
+        assert "help" in t.until("\x1b]133;D;0\x07root@host-a:/# ")
         t.type(json.dumps({"type": "resize", "cols": 120, "rows": 30}))
         t.type("echo hx\x7fi\r")
-        assert "\x1b]133;C\x07hi\r\n" in t.until("\x1b]133;D;0\x07root@host_a:/# ")
+        assert "\x1b]133;C\x07hi\r\n" in t.until("\x1b]133;D;0\x07root@host-a:/# ")
         t.type("\x1b[A\x1b[D\x1b[Do\r")  # the last line again, an o before "hi"
-        assert "ohi\r\n" in t.until("D;0\x07root@host_a:/# ").partition("133;C")[2]
+        assert "ohi\r\n" in t.until("D;0\x07root@host-a:/# ").partition("133;C")[2]
         t.type("nope\r")
         t.until("\x1b]133;D;127\x07")
         t.type('echo "two\r')
         t.until("> \x1b]133;P;k=s\x07")
         t.type('lines"\r')
-        assert "two\r\nlines\r\n" in t.until("D;0\x07root@host_a:/# ")
+        assert "two\r\nlines\r\n" in t.until("D;0\x07root@host-a:/# ")
         t.type("ping 10.0.2.5\r")
         t.until("icmp_seq=1")
         t.type("\x03")
         assert "ping statistics" in t.until("\x1b]133;D;0\x07")
         t.type("cd /s\t\r")
-        t.until("root@host_a:/srv# ")
+        t.until("root@host-a:/srv# ")
         t.type("exit\r")
         t.until("<closed>")
 

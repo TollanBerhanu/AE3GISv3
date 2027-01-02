@@ -111,8 +111,8 @@ async def check_exercise(
     topo: Topology = Depends(owned_topology),
     ex: Exercise = Depends(working_on),
 ):
-    """Check every lab goal that isn't met yet (``busy`` until done; another click
-    joins it). A goal once met stays met. One that could not be checked says so
+    """Check every lab goal that isn't met yet, and those met that have to hold until
+    Submit (``busy`` until done; another click joins it). Any other goal once met stays met. One that could not be checked says so
     (``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``
     when the exercise shows its results only then."""
     runner.exercises.check(db, topo, ex)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from pathlib import Path
 
@@ -107,6 +108,40 @@ def topology(client) -> dict:
     r = client.post("/api/v1/topologies", json={"name": "demo", "data": TWO_SUBNETS})
     assert r.status_code == 201, r.text
     return r.json()
+
+
+# ── terminals without Docker ────────────────────────────────────────
+
+
+class Prompt:
+    """A shell that does nothing."""
+
+    def __init__(self) -> None:
+        self.ended, self.said = asyncio.Event(), False
+
+    async def read(self) -> bytes:
+        if self.said:
+            await self.ended.wait()
+            return b""
+        self.said = True
+        return b"$ "
+
+    async def hang_up(self, *, if_idle: bool = False) -> bool:
+        self.ended.set()
+        return True
+
+    async def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def open_terminals(monkeypatch):
+    """Terminals that stay open until the browser leaves, without Docker."""
+
+    async def open_shell(_engine, _state, _node, _container, _name):
+        return Prompt()
+
+    monkeypatch.setattr(FakeEngine, "open_shell", open_shell)
 
 
 # ── classroom mode (accounts on) ────────────────────────────────────

@@ -105,7 +105,7 @@ export function StudentHeader({ row, cls, onBack, showInstructor = false }: {
         <h1 className="truncate text-base font-semibold">{row.username}</h1>
         <p className="text-xs text-fg-muted">
           {showInstructor && row.instructor ? `${row.instructor.username}’s class · ` : ''}
-          Seen {ago(row.lastSeen)} · {row.topologies.length} topolog{row.topologies.length === 1 ? 'y' : 'ies'}
+          {row.lastSeen ? `Seen ${ago(row.lastSeen)}` : 'Never signed in'} · {row.topologies.length} topolog{row.topologies.length === 1 ? 'y' : 'ies'}
           {row.running.length ? ` · ${row.running.length} running` : ''}
         </p>
       </div>

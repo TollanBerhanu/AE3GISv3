@@ -486,8 +486,15 @@ class ExerciseRuns:
             return False
         return self._prepared_for.get(topology_id, ex.id) != ex.id
 
-    def _begin(self, db: Session, ex: Exercise, who: str, setup_at: datetime | None) -> None:
-        exercises.begin(db, ex, who, setup_at=setup_at)
+    def _begin(
+        self,
+        db: Session,
+        ex: Exercise,
+        who: str,
+        setup_at: datetime | None,
+        values: dict[str, str] | None = None,
+    ) -> None:
+        exercises.begin(db, ex, who, setup_at=setup_at, values=values)
         self.runner.submissions.schedule_prune()  # a practice try it replaced
 
     async def _start(self, topology_id: str, exercise_id: str, key: Key, again: bool) -> None:
@@ -495,9 +502,13 @@ class ExerciseRuns:
         try:
             with self.runner.session_factory() as db:
                 ex = db.get(Exercise, exercise_id)
-                setup = dict(exercises.theirs(ex, key[1]).setup or {}) if ex else None
-            if setup is None:
-                return
+                if ex is None:
+                    return
+                last = exercises.latest_try(db, ex, key[1])
+                mine = exercises.theirs(
+                    ex, key[1], last, anew=last is None or bool(last.submitted_at)
+                )
+                setup, values = dict(mine.setup or {}), exercises.values_in(mine)
             if again:
                 setup["steps"] = domain.kept_steps(setup)
             at = utcnow()
@@ -512,7 +523,7 @@ class ExerciseRuns:
             with self.runner.session_factory() as db:
                 ex = db.get(Exercise, exercise_id)
                 if ex is not None:
-                    self._begin(db, ex, key[1], at)
+                    self._begin(db, ex, key[1], at, values)
             problem = None
         except Exception:
             log.exception("Exercise setup failed unexpectedly")
@@ -636,8 +647,8 @@ class ExerciseRuns:
         return {node: frozenset(found) for node, found in out.items()}
 
     def check(self, db: Session, topo: Topology, ex: Exercise) -> None:
-        """Check every goal the server can check and that isn't met yet. While one
-        runs, another click joins it."""
+        """Check every goal the server can check and that isn't met yet, and look again
+        at the met ones that have to hold. While one runs, another click joins it."""
         who = exercises.tryer(topo)
         ex = exercises.theirs(ex, who)
         key = (ex.id, who)
@@ -649,7 +660,8 @@ class ExerciseRuns:
         goals = [
             g
             for g in ex.goals or []
-            if g["kind"] == "check" and not domain.met(g, (t.progress or {}).get(g["id"]))
+            if g["kind"] == "check"
+            and (g.get("hold") or not domain.met(g, (t.progress or {}).get(g["id"])))
         ]
         if not goals:
             return
@@ -758,10 +770,9 @@ class ExerciseRuns:
 
     # ── the instructor's ──
     async def try_goal(self, db: Session, topo: Topology, goal: Json, specs: list[Json]) -> Json:
-        """One check now, with the author's own values, which are also those they have when
-        they work on the exercise themselves."""
+        """One check now, with the author's own values: those of their own try, too."""
         self.require_lab(db, topo)
-        mine = exercises.values_of(db, topo.id, specs, exercises.tryer(topo))
+        mine = exercises.values_in_lab(db, topo, specs)
         goal = exercise_values.fill_goal(goal, mine)
         if isinstance(goal["check"].get("port"), str):
             raise Invalid(f"{goal['check']['port']} isn't one of the exercise's values")
@@ -775,9 +786,7 @@ class ExerciseRuns:
         if running is not None and running["running"]:
             return running
         self.require_lab(db, topo)
-        mine = exercises.values_of(
-            db, topo.id, body.get("per_student") or [], exercises.tryer(topo)
-        )
+        mine = exercises.values_in_lab(db, topo, body.get("per_student") or [])
         body = {
             **body,
             "goals": [exercise_values.fill_goal(g, mine) for g in body["goals"]],

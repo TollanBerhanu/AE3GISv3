@@ -396,6 +396,12 @@ def test_a_student_hears_that_their_work_was_looked_at(school, monkeypatch):
     assert school.client.put(url, json=read, headers=ana.headers).json()["feedback"] == []
     assert ana.goals()["g4"]["comment"] == "Who can read it?"
 
+    # Practice changes nothing about what their lessons say of them.
+    ana.do("/start")
+    assert work() == {"handed_in": 1, "in_progress": 0, "met": 2, "total": 4, "feedback": 0}
+    ana.submit()
+    assert work() == {"handed_in": 1, "in_progress": 0, "met": 2, "total": 4, "feedback": 0}
+
     # Nobody reads it for somebody else, and it isn't about a lesson they can't open.
     assert school.client.put(url, json=read, headers=ben.headers).status_code == 404
     assert school.client.put(url, json=read, headers=school.tess).status_code == 409
@@ -532,6 +538,23 @@ def test_nothing_says_what_is_met_before_submit(sealed, classroom_app):
     met = {g["id"]: g["met"] for g in done["goals"]}
     assert met == {"g1": True, "g2": True, "g3": False, "g4": False, "c1": False}
     assert done["goals"][2]["outcome"] == "unmet" and done["goals"][4]["explanation"]
+
+
+def test_the_tutor_is_told_that_a_tick_is_from_when_it_was_checked(
+    classroom, fake_engine, classroom_app
+):
+    fake_engine.exec_results[CHECK] = MET
+    room = School(classroom, fake_engine, {**EXERCISE, "tutor_allowed": True})
+    ana = room.opened_by("ana")
+    me = identity_of(classroom_app, room.room.ids["ana"])
+
+    def says():
+        return call_tool(ana.client, classroom_app, "get_exercises", me, topology_id=ana.id).text
+
+    ana.do("/start")
+    assert "was true when it was checked" not in says()
+    ana.do("/check")
+    assert "[x]" in says() and "was true when it was checked" in says()
 
 
 def test_sealed_goals_are_what_the_lab_is_like_at_submit(sealed, fake_engine):
@@ -671,6 +694,8 @@ def test_a_lab_going_down_during_a_check_meets_nothing(quick, fake_engine):
 def test_a_second_click_joins_the_check(quick, fake_engine):
     ana = quick.opened_by("ana")
     ana.do("/start")
+    # Long enough for three requests on a slow machine.
+    quick.room.app.state.settings.exercise_check_max_seconds = 3
     fake_engine.exec_results["do-it"] = (None, "")
     fake_engine.calls.clear()
     assert ana.post("/check")["busy"] and ana.post("/check")["busy"]
@@ -739,6 +764,13 @@ def test_a_goal_broken_later_sends_the_student_back(held, fake_engine):
     goal = held.do("/check")["goals"][0]
     assert (goal["met"], goal["lost"], goal["met_at"]) == (True, False, first)
     assert held.do("/submit")["current_try"]["submitted_at"]
+
+
+def test_a_check_looks_again_at_what_has_to_hold(held, fake_engine):
+    fake_engine.exec_results["do-it"] = (1, "")
+    fake_engine.exec_results["once"] = (1, "")
+    goals = held.do("/check")["goals"]
+    assert [(g["met"], g["lost"]) for g in goals] == [(False, True), (True, False)]
 
 
 def test_submitting_anyway_tells_the_instructor(held, fake_engine):
@@ -1201,14 +1233,19 @@ def test_the_tutor_is_told_about_the_exercise_in_progress(school, classroom_app)
             return _facts(db, classroom_app.state.runner, who, {"topology_id": ana.id})
 
     about = f"exercise here: Close telnet [{school.ex}]"
-    assert facts() == ["lab: deployed", "tutorials here: 0", f"{about} (not started)"]
+    assert facts() == [
+        "lab: deployed",
+        "links with conditions now: none",
+        "tutorials here: 0",
+        f"{about} (not started)",
+    ]
     ana.do("/start")
     ana.do("/check")
     assert facts()[-1] == f"{about} (in progress, 0 min on the clock, 1 of 4 goals met)"
     school.edit(lambda e: e.update(results_at_submit=True, time_limit_min=30))
     assert facts()[-1] == f"{about} (in progress, 0 of 30 min on the clock)"
     # Staff looking at the same lab: how it is, not a student's work.
-    assert facts(identity_of(classroom_app, school.room.ids["tess"])) == ["lab: deployed"]
+    assert facts(identity_of(classroom_app, school.room.ids["tess"]))[0] == "lab: deployed"
     with classroom_app.state.session_factory() as db:
         assert db.get(Topology, ana.id) is not None
         assert _facts(db, classroom_app.state.runner, me, None) == []

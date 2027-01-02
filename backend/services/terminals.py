@@ -377,6 +377,16 @@ class Terminals:
             and not s.over
         }
 
+    def visitors(self, topology_id: str, owner_id: str) -> set[tuple[str, str]]:
+        """(who, node) for every terminal on screen in this lab that isn't its owner's."""
+        return {
+            (s.key.user_id, s.key.node_id)
+            for s in list(self._all)  # asked from other threads too
+            if s.key.topology_id == topology_id
+            and s.key.user_id not in (None, owner_id)
+            and s.viewer is not None
+        }
+
     def lab_gone(self, topology_id: str) -> None:
         for session in self._all:
             if session.key.topology_id == topology_id:

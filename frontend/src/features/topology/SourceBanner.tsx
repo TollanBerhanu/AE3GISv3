@@ -27,11 +27,6 @@ function UpdateBar({ topologyId, update }: { topologyId: string; update: LessonU
   const { busy, moving } = useAppShallow((s) => ({ busy: s.busy, moving: s.deployStatus === 'deploying' || s.deployStatus === 'destroying' }));
   if (closed) return null;
   const words = update.kind === 'text';
-  const show = async () => {
-    const st = useAppStore.getState();
-    // An open tutorial changes in place, and an exercise someone is at stays open.
-    if ((await showNewText()) && update.parts.includes('tutorials') && !st.exercisesOpen) st.setTutorialsOpen(true);
-  };
   return (
     <div className="flex items-center gap-2 border-b border-border bg-info-soft px-3 py-1 text-xs text-info [&>svg]:size-3.5 [&>svg]:shrink-0" role="status">
       <Info />
@@ -41,7 +36,7 @@ function UpdateBar({ topologyId, update }: { topologyId: string; update: LessonU
           : 'There is a new version of this lesson. You can finish first: your answers, results, comments and checkpoints stay.'}
       </span>
       {words
-        ? <Button size="xs" variant="secondary" disabled={busy} onClick={() => void show()}>Show the new text</Button>
+        ? <Button size="xs" variant="secondary" disabled={busy} onClick={() => void showNewText()}>Show the new text</Button>
         : <Button size="xs" variant="secondary" disabled={busy || moving} onClick={() => setAsking(true)}><Download /> Get it…</Button>}
       <IconButton label="Close" size="icon-xs" onClick={() => { closeUpdate(topologyId, update.id); setClosed(true); }}><X /></IconButton>
       <NewVersionDialog open={asking} onClose={() => setAsking(false)} />

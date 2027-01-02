@@ -31,7 +31,9 @@ import termios
 # so it reports ``D`` and ``P`` (through ``ENV``, read by interactive shells). An image
 # whose rc files replace these just reports nothing.
 _BASH_MARKERS = (
-    r"""export PROMPT_COMMAND='printf "\033]133;D;%s\007" "$?"'"""
+    r"""export PROMPT_COMMAND='printf "\033]133;D;%s\007" "$?"; """
+    # The prompt says what the design calls the device, not the container's hostname.
+    r"""[ -z "$AE3GIS_DEVICE" ] || PS1="${PS1//\\h/$AE3GIS_DEVICE}"'"""
     r""""${PROMPT_COMMAND:+;$PROMPT_COMMAND}"; """
     r"""export PS0='\e]133;C\a' PS2='> \[\e]133;P;k=s\a\]'; """
 )
@@ -118,6 +120,13 @@ exit 0
 )
 
 CHUNK = 64 * 1024
+
+
+def prompt_name(name: str) -> str:
+    """A device's name as a prompt can show it: "Host A" -> ``host-a``."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:30]
+
+
 # Typed (or pasted) and not taken yet by what runs in the terminal; more is dropped.
 MAX_TYPED = 1024 * 1024
 
@@ -134,7 +143,7 @@ class DockerShell:
         self._typed = bytearray()
 
     @classmethod
-    async def start(cls, container: str) -> DockerShell:
+    async def start(cls, container: str, name: str = "") -> DockerShell:
         fd, theirs = pty.openpty()
         try:
             os.set_blocking(fd, False)
@@ -143,6 +152,7 @@ class DockerShell:
                 *("docker", "exec", "-it"),
                 *("-e", "TERM=xterm-256color", "-e", "COLUMNS=80", "-e", "LINES=24"),
                 *("-e", f"AE3GIS_TERMINAL={_KEEPER}"),
+                *("-e", f"AE3GIS_DEVICE={prompt_name(name)}"),
                 container,
                 *KEEPER_COMMAND,
                 stdin=theirs,

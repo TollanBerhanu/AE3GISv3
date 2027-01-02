@@ -318,7 +318,36 @@ def test_a_students_message_says_how_their_lab_stands(agent_classroom):
     send(cr.client, chat["id"], "Ping fails", alice, context={"topology_id": lab})
     cr.wait()
     (said,) = [m.content for m in FakeProvider.calls[0]["history"] if m.role == "user"]
-    assert "lab: not deployed\ntutorials here: 0" in said["text"]
+    assert "lab: not deployed\nlinks with conditions now: none\ntutorials here: 0" in said["text"]
+
+
+def test_a_message_says_which_links_are_slow_now_and_what_time_it_is_for_them(agent_classroom):
+    cr = agent_classroom
+    c, tess = cr.client, cr.teacher("tess")
+    topo = cr.create(tess, "Mine")
+    data = topo["data"]
+    subnet = data["sites"][0]["subnets"][0]
+    subnet["containers"] = [
+        {"id": f"h{i}", "name": f"Host {i}", "type": "workstation", "ip": f"10.0.0.{i}"}
+        for i in (1, 2)
+    ]
+    subnet["connections"] = [
+        {"id": "slow", "from": "h1", "to": "h2", "conditions": {"delayMs": 300}}
+    ]
+    url = f"/api/v1/topologies/{topo['id']}"
+    assert c.put(url, json={"data": data}, headers=tess).status_code == 200
+    chat = new_chat(c, tess)
+    context = {"topology_id": topo["id"], "utc_offset_min": -420}
+    for conditions in ({"delayMs": 300}, None):
+        subnet["connections"][0]["conditions"] = conditions
+        assert c.put(url, json={"data": data}, headers=tess).status_code == 200
+        FakeProvider.script.append(reply("Look again."))
+        send(c, chat["id"], "Ping is slow", tess, context=context)
+        cr.wait()
+    first, second = [m.content for m in FakeProvider.calls[-1]["history"] if m.role == "user"]
+    assert "links with conditions now: [slow] 300 ms" in first["text"]
+    assert "links with conditions now: none" in second["text"]
+    assert ", UTC-07:00 (times from tools are UTC)" in second["text"]
 
 
 def test_staff_read_their_students_chats_but_cannot_drive_them(agent_classroom):

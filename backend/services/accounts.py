@@ -771,7 +771,11 @@ def delete_staff(
     heir = db.get(User, heir_id) if heir_id else None
     if heir is None or heir.role not in STAFF_ROLES or heir.id == user.id:
         raise Invalid("Hand their work to another admin or instructor", code="bad_transfer")
-    db.execute(sql_update(Topology).where(Topology.owner_id == user.id).values(owner_id=heir.id))
+    db.execute(
+        sql_update(Topology)
+        .where(Topology.owner_id == user.id)
+        .values(owner_id=heir.id, updated_at=Topology.updated_at)  # nobody edited them
+    )
     old = db.scalar(select(Class).where(Class.instructor_id == user.id))
     if old is not None:
         new = class_of(db, heir.id)

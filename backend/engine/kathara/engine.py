@@ -648,8 +648,10 @@ class KatharaEngine:
 
         return await asyncio.to_thread(_start)
 
-    async def open_shell(self, state: EngineState, node_id: str, container: str) -> DockerShell:
-        return await DockerShell.start(container)
+    async def open_shell(
+        self, state: EngineState, node_id: str, container: str, name: str = ""
+    ) -> DockerShell:
+        return await DockerShell.start(container, name)
 
     async def exec_stream(self, state: EngineState, node_id: str, argv: list[str]) -> DockerExec:
         def _start() -> DockerExec:

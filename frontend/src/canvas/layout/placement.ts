@@ -10,16 +10,16 @@ export function snapPosition(p: Position, grid = GRID): Position {
   return { x: Math.round(p.x / grid) * grid, y: Math.round(p.y / grid) * grid };
 }
 
-function overlaps(a: Rect, b: Rect, gap: number): boolean {
+export function overlaps(a: Rect, b: Rect, gap: number): boolean {
   return a.x < b.x + b.width + gap && a.x + a.width + gap > b.x && a.y < b.y + b.height + gap && a.y + a.height + gap > b.y;
 }
 
 /**
  * First free slot for a box of `size`, scanning rows from `origin` (or from the
  * top-left of the occupied region). Keeps new nodes near existing ones without
- * stacking them.
+ * stacking them. `fits` can turn a slot down; if none fits, the first free one it is.
  */
-export function nextFreePosition(occupied: Rect[], size: { width: number; height: number }, origin?: Position): Position {
+export function nextFreePosition(occupied: Rect[], size: { width: number; height: number }, origin?: Position, fits?: (slot: Rect) => boolean): Position {
   if (occupied.length === 0) return snapPosition(origin ?? { x: 0, y: 0 });
   const minX = Math.min(...occupied.map((r) => r.x));
   const minY = Math.min(...occupied.map((r) => r.y));
@@ -31,9 +31,11 @@ export function nextFreePosition(occupied: Rect[], size: { width: number; height
   for (let row = 0; row < 200; row++) {
     for (let col = 0; col < cols; col++) {
       const candidate: Rect = { x: start.x + col * stepX, y: start.y + row * stepY, ...size };
-      if (!occupied.some((r) => overlaps(candidate, r, PLACEMENT_GAP / 2))) return snapPosition(candidate);
+      if (occupied.some((r) => overlaps(candidate, r, PLACEMENT_GAP / 2))) continue;
+      if (!fits || fits(candidate)) return snapPosition(candidate);
     }
   }
+  if (fits) return nextFreePosition(occupied, size, origin);
   return snapPosition({ x: maxX + PLACEMENT_GAP, y: minY });
 }
 

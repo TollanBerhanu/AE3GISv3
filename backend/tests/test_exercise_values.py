@@ -3,6 +3,7 @@ what they read to what their lab is checked for, is about theirs (fake engine)."
 
 from __future__ import annotations
 
+import copy
 import json
 
 import pytest
@@ -197,6 +198,80 @@ def test_the_instructor_sees_whose_values_are_whose_before_and_after_submit(scho
     assert ana.view()["goals"][0]["title"].split()[-1] == theirs(school)["ana"]["port"]
 
 
+def test_who_is_working_keeps_the_values_that_are_in_their_lab(school, fake_engine):
+    ana = school.opened_by("ana")
+    was = theirs(school)["ana"]
+    ana.do("/start")
+    ana.post("/goals/g2/answer", {"answer": was["flag"]})
+    version = ana.view()["version"]
+    ben = school.opened_by("ben")  # hasn't started
+
+    def working() -> int:
+        url = f"/api/v1/exercises/{school.ex}"
+        return school.client.get(url, headers=school.tess).json()["working"]
+
+    assert working() == 1
+
+    def change(e):
+        e["per_student"][0].update(min=100, max=199)
+        e["per_student"][1].update(length=8)
+        e["per_student"].append({"name": "extra", "kind": "number", "min": 1, "max": 9})
+        e["instructions"] += " Extra: {{extra}}"
+
+    school.edit(change)
+    now = theirs(school)["ana"]
+    assert now["port"] != was["port"] and now["flag"] != was["flag"]
+    view = ana.view()
+    assert view["version"] > version
+    assert view["goals"][0]["title"] == f"Host A answers on port {was['port']}"
+    assert view["instructions"].endswith(f"Extra: {now['extra']}")  # a new one they get at once
+    assert ana.goals()["g2"]["met"]
+    row = school.progress()["ana"]["tries"][0]
+    assert row["values"] == {**was, "extra": now["extra"]} and row["met"] == 1
+    # A fresh lab is prepared for the try they are in, not for the next one.
+    ana.lab("destroy")
+    ana.deploy()
+    fake_engine.calls.clear()
+    ana.do("/start")
+    assert ("exec", f"hide {was['flag']}") in fake_engine.calls
+    fake_engine.exec_results["cat page"] = (0, was["flag"])
+    assert [g["met"] for g in ana.do("/check")["goals"]] == [True, True, True]
+    ana.submit()
+    assert working() == 0
+    assert ben.view()["instructions"].endswith(theirs(school)["ben"]["extra"])
+    # The next one is with the new values, in the lab as in the words.
+    fake_engine.calls.clear()
+    ana.do("/start")
+    assert ("exec", f"hide {now['flag']}") in fake_engine.calls
+    assert ana.view()["goals"][0]["title"] == f"Host A answers on port {now['port']}"
+
+
+def test_a_value_that_became_something_else_is_replaced(school):
+    """A code can't be a port: the goal could never be checked."""
+    ana = school.opened_by("ana")
+    was = theirs(school)["ana"]
+    ana.do("/start")
+    number = {"name": "flag", "kind": "number", "min": 8000, "max": 8999}
+
+    def change(e):
+        e["per_student"] = [PORT, number]
+        e["goals"][0]["check"]["port"] = "{{flag}}"
+
+    school.edit(change)
+    now = theirs(school)["ana"]
+    row = school.progress()["ana"]["tries"][0]
+    assert row["values"] == {"port": was["port"], "flag": now["flag"]} and now["flag"].isdigit()
+    outcome = ana.do("/check")["goals"][0]
+    assert outcome["problem"] is None
+
+
+def test_what_goes_on_fitting():
+    port = {"kind": "number", "min": 1, "max": 65535}
+    assert [values.still_fits(port, v) for v in ("80", "70000", "k7m")] == [True, False, False]
+    assert values.still_fits({"kind": "number", "min": 1, "max": 99999}, "70000")
+    assert values.still_fits({"kind": "pick", "options": ["a"]}, "b")
+
+
 def test_an_instructor_marks_a_goal_of_a_try_in_progress(school):
     """It counts for the goal as it is for that student."""
     ana = school.opened_by("ana")
@@ -237,6 +312,16 @@ def test_the_author_tries_it_with_values_of_their_own(school, fake_engine):
     assert f"publish {flag}" in ran and "{{" not in str(ran)
     test = c.get(f"{here}/exercise-test", headers=school.tess).json()
     assert f"publish {flag}" in test["goals"][2]["output"]
+
+    # In the middle of their own try, a test goes on asking what the try asks.
+    assert c.post(f"{here}/exercises/{school.ex}/start", headers=school.tess).status_code == 200
+    school.room.wait()
+    changed = copy.deepcopy(OWN)
+    changed["per_student"][1]["length"] = 10
+    fake_engine.calls.clear()
+    c.post(f"{here}/exercise-test", json=changed, headers=school.tess)
+    school.room.wait()
+    assert ("exec", f"hide {flag}") in fake_engine.calls
 
 
 def test_a_copy_of_the_topology_has_other_values(school):

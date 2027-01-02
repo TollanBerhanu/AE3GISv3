@@ -418,6 +418,19 @@
               }
             ],
             "title": "Topology Name"
+          },
+          "utc_offset_min": {
+            "anyOf": [
+              {
+                "maximum": 840.0,
+                "minimum": -840.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utc Offset Min"
           }
         },
         "title": "AgentContext",
@@ -2556,13 +2569,21 @@
         "type": "object"
       },
       "ClassNowOut": {
-        "description": "What a student's instructor says, asked for every few seconds.",
+        "description": "What a student's instructor says, asked for every few seconds. For staff only\n``stopped`` and ``hands``.",
         "properties": {
           "feedback": {
             "items": {
               "$ref": "#/components/schemas/FeedbackOut"
             },
             "title": "Feedback",
+            "type": "array"
+          },
+          "hands": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/HandOut"
+            },
+            "title": "Hands",
             "type": "array"
           },
           "help_at": {
@@ -2601,6 +2622,14 @@
               "$ref": "#/components/schemas/StoppedLabOut"
             },
             "title": "Stopped",
+            "type": "array"
+          },
+          "visits": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/VisitOut"
+            },
+            "title": "Visits",
             "type": "array"
           }
         },
@@ -4721,6 +4750,11 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "working": {
+            "default": 0,
+            "title": "Working",
+            "type": "integer"
           }
         },
         "required": [
@@ -5384,10 +5418,15 @@
           "tutor_allowed": {
             "title": "Tutor Allowed",
             "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
           "id",
+          "version",
           "title",
           "instructions",
           "tutor_allowed",
@@ -6132,6 +6171,30 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HandOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "at"
+        ],
+        "title": "HandOut",
         "type": "object"
       },
       "HealthOut": {
@@ -6945,6 +7008,29 @@
             "title": "Classification",
             "type": "string"
           },
+          "deployed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployed At"
+          },
+          "exercise": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exercise"
+          },
           "lab_hash": {
             "title": "Lab Hash",
             "type": "string"
@@ -6965,6 +7051,18 @@
                 "type": "null"
               }
             ]
+          },
+          "owner_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Seen At"
           },
           "running": {
             "title": "Running",
@@ -7673,6 +7771,16 @@
               }
             ],
             "title": "Last Seen At"
+          },
+          "to_read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnreadOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tutorial": {
             "anyOf": [
@@ -11328,6 +11436,35 @@
         "title": "TutorialStepIn",
         "type": "object"
       },
+      "UnreadOut": {
+        "description": "What a student handed in last that has answers nobody has read.",
+        "properties": {
+          "answers": {
+            "title": "Answers",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "number",
+          "answers"
+        ],
+        "title": "UnreadOut",
+        "type": "object"
+      },
       "UserOut": {
         "properties": {
           "env_managed": {
@@ -11445,12 +11582,36 @@
         ],
         "title": "ValidationResult",
         "type": "object"
+      },
+      "VisitOut": {
+        "description": "Somebody else has a terminal open on a device of the student's lab.",
+        "properties": {
+          "by_instructor": {
+            "title": "By Instructor",
+            "type": "boolean"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "topology_id": {
+            "title": "Topology Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topology_id",
+          "node_id",
+          "by_instructor"
+        ],
+        "title": "VisitOut",
+        "type": "object"
       }
     }
   },
   "info": {
     "title": "AE3GIS API",
-    "version": "3.5.0"
+    "version": "3.6.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -13658,7 +13819,7 @@
     },
     "/api/v1/class/now": {
       "get": {
-        "description": "For a student: what their instructor said, to them and about what they handed\nin, whether the class is paused, and their labs somebody else stopped (empty for\nanyone else).",
+        "description": "For a student: what their instructor said, to them and about what they handed\nin, whether the class is paused, their labs somebody else stopped, and who has a\nterminal open in their lab. Staff hear of stopped labs and raised hands.",
         "operationId": "get_now_api_v1_class_now_get",
         "parameters": [
           {
@@ -18637,7 +18798,7 @@
     },
     "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/check": {
       "post": {
-        "description": "Check every lab goal that isn't met yet (``busy`` until done; another click\njoins it). A goal once met stays met. One that could not be checked says so\n(``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``\nwhen the exercise shows its results only then.",
+        "description": "Check every lab goal that isn't met yet, and those met that have to hold until\nSubmit (``busy`` until done; another click joins it). Any other goal once met stays met. One that could not be checked says so\n(``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``\nwhen the exercise shows its results only then.",
         "operationId": "check_exercise_api_v1_topologies__topology_id__exercises__exercise_id__check_post",
         "parameters": [
           {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Square, Trash2, Wrench } from 'lucide-react';
+import { Power, RefreshCw, Trash2, Wrench } from 'lucide-react';
 import * as api from '@/api/client';
+import { ago } from '@/lib/time';
 import { StatusBadge } from '@/features/library/TopologyCard';
 import { Badge, Button, Dialog, IconButton, Spinner, toast } from '@/ui';
 
@@ -9,7 +10,7 @@ const POLL_MS = 5000;
 type Lab = api.LabsReport['labs'][number];
 
 /** What destroying a lab needs to know of its topology. */
-export type LabOf = Pick<api.TopologySummary, 'id' | 'name' | 'status' | 'owner'>;
+export type LabOf = Pick<api.TopologySummary, 'id' | 'name' | 'status' | 'owner'> & { exercise?: string | null };
 
 export interface LabsDialogProps {
   open: boolean;
@@ -102,10 +103,12 @@ export function LabsDialog({ open, onOpenChange, onDestroy, onChanged }: LabsDia
                     <tr key={lab.lab_hash} className="border-t border-border align-top">
                       <td className="py-2 pr-2">
                         {lab.topology_name ?? <span className="text-fg-subtle">None</span>}
-                        {lab.owner ? <div className="mt-0.5 text-2xs text-fg-muted">{lab.owner.username}</div> : null}
+                        {lab.owner ? <div className="mt-0.5 text-2xs text-fg-muted">{lab.owner.username} · {lab.owner_seen_at ? `seen ${ago(lab.owner_seen_at)}` : 'never signed in'}</div> : null}
+                        {lab.exercise ? <div className="mt-0.5 text-2xs text-warning">In the exercise “{lab.exercise}”</div> : null}
                       </td>
                       <td className="py-2 pr-2">
                         {lab.topology_id ? <StatusBadge status={lab.topology_status ?? 'deployed'} /> : <Badge tone="warning">leftover</Badge>}
+                        {lab.deployed_at ? <div className="mt-1 text-2xs text-fg-muted">deployed {ago(lab.deployed_at)}</div> : null}
                         <div className="mt-1 font-mono text-2xs text-fg-subtle">{lab.lab_hash}</div>
                       </td>
                       <td className="py-2 pr-2 font-mono text-2xs text-fg-muted">{lab.machines.join(', ')}</td>
@@ -115,10 +118,11 @@ export function LabsDialog({ open, onOpenChange, onDestroy, onChanged }: LabsDia
                           <Button
                             size="xs"
                             variant="ghost"
+                            aria-label={`Destroy the lab of ${lab.owner ? `${lab.owner.username}’s ` : ''}“${lab.topology_name ?? ''}”…`}
                             disabled={lab.topology_status === 'deploying' || lab.topology_status === 'destroying'}
-                            onClick={() => onDestroy({ id: lab.topology_id!, name: lab.topology_name ?? '', status: lab.topology_status ?? 'deployed', owner: lab.owner })}
+                            onClick={() => onDestroy({ id: lab.topology_id!, name: lab.topology_name ?? '', status: lab.topology_status ?? 'deployed', owner: lab.owner, exercise: lab.exercise })}
                           >
-                            <Square /> Destroy lab…
+                            <Power /> Destroy lab…
                           </Button>
                         ) : (
                           <Button size="xs" variant="danger-soft" onClick={() => setLeftover(lab)} loading={busy === lab.lab_hash} disabled={busy !== null}><Trash2 /> Remove…</Button>
@@ -129,7 +133,8 @@ export function LabsDialog({ open, onOpenChange, onDestroy, onChanged }: LabsDia
                 </tbody>
               </table>
             )}
-            {leftovers ? <p className="text-2xs text-fg-subtle">A leftover is a lab that no topology here uses. Usually its topology is gone, or AE3GIS was set up anew.</p> : null}
+            {leftovers ? <p className="text-2xs text-fg-subtle">A leftover is a lab that no topology here uses. Usually its topology is gone, or AE3GIS was set up anew.</p>
+              : report.labs.length ? <p className="text-2xs text-fg-subtle">No leftovers: every lab belongs to a topology.</p> : null}
             {report.stale.length > 0 ? (
               <div className="rounded-md bg-warning-soft p-3">
                 <div className="mb-1 font-medium text-warning">Shown as running, but their lab is gone</div>

@@ -3,6 +3,7 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ClassNow as Now, Feedback } from '@/api/client';
 import { useAppStore } from '@/store';
+import { useClassNow } from '../now/listen';
 import { TooltipProvider } from '@/ui';
 import { ClassNow } from '../now/ClassNow';
 import { InstructorButton } from '../now/InstructorButton';
@@ -17,11 +18,11 @@ vi.mock('@/api/client', async (importOriginal) => ({
 const api = await import('@/api/client');
 
 const AT = new Date().toISOString();
-const now = (over: Partial<Now> = {}): Now => ({ paused_at: null, help_at: null, messages: [], stopped: [], feedback: [], ...over });
+const now = (over: Partial<Now> = {}): Now => ({ paused_at: null, help_at: null, messages: [], stopped: [], feedback: [], hands: [], visits: [], ...over });
 const msg = (id: number, text: string, to_you = false) => ({ id, text, at: AT, to_you });
 const user = (id: string, role: 'student' | 'instructor') => ({ id, username: id, role, must_change_password: false, env_managed: false });
 
-const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
+const Where = () => { const { pathname, search } = useLocation(); return <output data-testid="where">{pathname}{search}</output>; };
 const page = async () => {
   const view = render(<MemoryRouter><TooltipProvider><input aria-label="terminal" /><InstructorButton /><ClassNow /><Where /></TooltipProvider></MemoryRouter>);
   await act(async () => {});
@@ -80,7 +81,9 @@ describe('what a student hears', () => {
     await page();
     expect(screen.getByText('Your instructor looked at your work on “Share a page”, try 2.')).toBeInTheDocument();
     expect(screen.getByText(/^5 of 6 goals met · 2 comments · /)).toBeInTheDocument();
-    // Elsewhere: to the lesson, which opens on what is new and marks it read there.
+    // Elsewhere: to the lesson, which opens on what is new and marks it read there. Also
+    // when it is the one they were in last.
+    act(() => useAppStore.setState({ backendId: 'copy', sourceId: 'lesson', exercisesOpen: false }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Show' })[0]);
     expect(screen.getByTestId('where')).toHaveTextContent('/t/lesson');
     expect(api.readFeedback).not.toHaveBeenCalled();
@@ -88,6 +91,7 @@ describe('what a student hears', () => {
     act(() => useAppStore.setState({ backendId: 'copy', sourceId: 'lesson', exercisesOpen: false }));
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Show' })[0]); });
     expect(useAppStore.getState()).toMatchObject({ exercisesOpen: true, activeExerciseId: 'e1' });
+    expect(useClassNow.getState().showing).toEqual({ exerciseId: 'e1', number: 2 });
     expect(api.readFeedback).toHaveBeenCalledExactlyOnceWith(said(2));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Got it' })); });
     expect(screen.queryByText(/looked at your work/)).toBeNull();
@@ -123,11 +127,29 @@ describe('what a student hears', () => {
     expect(api.askForHelp).toHaveBeenLastCalledWith(false);
   });
 
-  it('is nothing to staff, and stops with the sign-out', async () => {
+  it('tells staff who asks for help, wherever they are, until they say so', async () => {
     useAppStore.setState({ user: user('tess', 'instructor') });
+    const hand = (username: string, at: string) => ({ id: username, username, at });
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ hands: [hand('lena', '2027-01-02T10:00:00Z')] }));
+    await page();
+    expect(screen.getByText('lena asks for your help.')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Got it' }), { key: 'Escape' });
+    expect(screen.queryByText(/your help/)).toBeNull();
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ hands: [hand('lena', '2027-01-02T10:00:00Z'), hand('omar', '2027-01-02T10:05:00Z')] }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(screen.getByText('omar asks for your help.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/?s=students&live=1');
+    expect(screen.queryByText(/your help/)).toBeNull();
+  });
+
+  it('tells staff only that an admin stopped their lab, asks seldom, and stops with the sign-out', async () => {
+    useAppStore.setState({ user: user('tess', 'instructor') });
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ stopped: [{ id: 'j1', name: 'Mine', at: '2026-12-26T10:00:00Z', saved: false, by_instructor: false }] }));
     const staff = await page();
     await poll();
-    expect(api.getClassNow).not.toHaveBeenCalled();
+    expect(api.getClassNow).toHaveBeenCalledOnce();
+    expect(screen.getByText(/stopped your lab/)).toHaveTextContent(/^An admin stopped your lab “Mine”. It was not saved/);
     expect(screen.queryByRole('button', { name: /help/ })).toBeNull();
     staff.unmount();
     useAppStore.setState({ user: user('ana', 'student') });

@@ -340,6 +340,9 @@ export interface TutorialSlice {
   stepChats: Record<string, string>;
   /** Nodes whose terminal is running a command right now (by container id). */
   busyTerminals: Record<string, true>;
+  /** What the instructor's last change added or rewrote (by cell id), marked until the
+   *  tutorials are closed. */
+  rewrittenCells: Record<string, 'new' | 'changed'>;
   setTutorialsOpen: (open: boolean) => void;
   /** Show a tutorial's tab (opening the section), optionally in edit mode. */
   openTutorial: (tutorialId: string, options?: { edit?: boolean }) => void;
@@ -352,7 +355,7 @@ export interface TutorialSlice {
   setStepChat: (cellId: string, chatId: string) => void;
   setTerminalBusy: (containerId: string, busy: boolean) => void;
   /** The steps run before this tab was opened (`features/tutorials/useTutorialProgress`). */
-  setTutorialProgress: (progress: Record<string, Record<string, number>>) => void;
+  setTutorialProgress: (progress: Record<string, Record<string, number>>, statuses?: Record<string, Record<string, CellStatus>>) => void;
   resetTutorialProgress: (tutorialId: string) => void;
   /** Close every tab and forget progress (another topology was opened). */
   resetTutorialSession: () => void;
@@ -393,6 +396,8 @@ export interface ExerciseDraft {
   opened: ExerciseInput;
   /** The agent wrote it, and nobody saved it yet. */
   byAgent?: boolean;
+  /** Students who were in the middle of it when it was opened. */
+  working?: number;
 }
 
 /** The Exercises section. The exercises are the server's (never the saved

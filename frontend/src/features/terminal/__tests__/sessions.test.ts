@@ -195,7 +195,7 @@ describe('terminal sessions', () => {
     const first = last();
     useAppStore.setState({ deployStatus: 'destroying' });
     expect(first.readyState).toBe(WebSocket.CLOSED);
-    expect(terms[0].written.join('')).toContain('Topology is not deployed');
+    expect(terms[0].written.join('')).toContain('The lab was stopped');
     useAppStore.setState({ deployStatus: 'idle' });
     expect(FakeSocket.all).toHaveLength(1);
     useAppStore.setState({ deployStatus: 'deployed' });
@@ -210,6 +210,32 @@ describe('prompt markers', () => {
     return s;
   };
   const busy = () => !!useAppStore.getState().busyTerminals.h1;
+
+  it('types no step into an editor that has the screen', () => {
+    const s = acquireSession('term:a', 'a');
+    last().accept();
+    terms[0].marker('D;0');
+    terms[0].marker('C');
+    Object.assign(terms[0], { buffer: { active: { type: 'alternate' } } });
+    expect(s.runTracked('ls', vi.fn())).toBe('taken');
+    expect(last().typed).toEqual([]);
+    // Said to be tmux, started by hand: it has a shell inside.
+    expect(s.runTracked('ls', vi.fn(), { anyway: true })).toBe('sent');
+    expect(s.runTracked('pwd', vi.fn())).toBe('sent');
+  });
+
+  it('types on into a tmux that a step started', () => {
+    const s = acquireSession('term:a', 'a');
+    last().accept();
+    terms[0].marker('D;0');
+    expect(s.runTracked('tmux new -s class', vi.fn())).toBe('tracked');
+    Object.assign(terms[0], { buffer: { active: { type: 'alternate' } } });
+    expect(s.runTracked('ping 10.0.1.2', vi.fn())).toBe('sent');
+    Object.assign(terms[0], { buffer: { active: { type: 'normal' } } });
+    s.runCommand('vim notes');
+    Object.assign(terms[0], { buffer: { active: { type: 'alternate' } } });
+    expect(s.runTracked('ls', vi.fn())).toBe('taken');
+  });
 
   it('tracks a run from the typed command to the prompt, with its exit code', async () => {
     vi.useFakeTimers();

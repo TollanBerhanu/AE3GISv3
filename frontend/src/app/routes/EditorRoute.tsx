@@ -17,7 +17,9 @@ import { PurdueSheet } from '@/features/purdue/PurdueSheet';
 import { ImagesSheet } from '@/features/images/ImagesSheet';
 import { StartCaptureDialog } from '@/features/capture/StartCaptureDialog';
 import { RunsSheet } from '@/features/runs/RunsSheet';
+import { VisitBanner } from '@/features/class/now/VisitBanner';
 import { RequiredImagesBanner } from '@/features/images/RequiredImagesBanner';
+import { NotInLabBanner } from '@/features/deployment/NotInLabBanner';
 import { RequiredRegistriesBanner } from '@/features/images/RequiredRegistriesBanner';
 import { SourceBanner } from '@/features/topology/SourceBanner';
 import { SubmissionBanner } from '@/features/exercises/SubmissionBanner';
@@ -134,7 +136,7 @@ export function EditorRoute() {
           />
         }
         breadcrumb={<Breadcrumb scope={scope} onNavigate={onNavigate} />}
-        notice={<><AgentWorkingBanner /><SourceBanner /><SubmissionBanner /><RequiredRegistriesBanner /><RequiredImagesBanner /></>}
+        notice={<><AgentWorkingBanner /><VisitBanner /><SourceBanner /><SubmissionBanner /><RequiredRegistriesBanner /><RequiredImagesBanner /><NotInLabBanner /></>}
         sidebar={<Sidebar scope={scope} onNavigate={onNavigate} />}
         canvas={<TopologyCanvas scope={scope} onNavigate={onNavigate} onSave={() => void save()} readOnly={locked} />}
         inspector={<Inspector scope={scope} onNavigate={onNavigate} />}

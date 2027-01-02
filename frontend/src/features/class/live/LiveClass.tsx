@@ -26,7 +26,7 @@ export function LiveClass({ instructor, q, howToJoin, onStudent, onLab }: {
   const [to, setTo] = useState<To>(null);
   const box = useRef<HTMLInputElement>(null);
   // A student's work on the exercise they are at.
-  const [work, setWork] = useState<{ student: string; exercise: LiveExercise } | null>(null);
+  const [work, setWork] = useState<{ student: string; exercise: Pick<LiveExercise, 'id' | 'title' | 'number'> } | null>(null);
   const { data } = live;
 
   if (!data) return <div className="flex justify-center py-10"><Spinner /></div>;
@@ -82,7 +82,16 @@ export function LiveClass({ instructor, q, howToJoin, onStudent, onLab }: {
                 <td className="px-3 py-1.5">
                   {s.attention ? <Badge tone={TONE[s.attention.kind]} className="max-w-64">{s.attention.kind === 'help' ? <Hand className="size-3 shrink-0" aria-hidden /> : null}<span className="truncate" title={s.attention.text}>{s.attention.text}</span></Badge> : null}
                 </td>
-                <td className="px-3 py-1.5"><Doing student={s} now={data.now} onOpen={(exercise) => setWork({ student: s.id, exercise })} /></td>
+                <td className="px-3 py-1.5">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Doing student={s} now={data.now} onOpen={(exercise) => setWork({ student: s.id, exercise })} />
+                    {s.to_read ? (
+                      <button type="button" className="shrink-0 rounded hover:brightness-110" title={`Read what they handed in: “${s.to_read.title}”`} onClick={() => setWork({ student: s.id, exercise: s.to_read! })}>
+                        <Badge tone="accent">{s.to_read.answers} to read</Badge>
+                      </button>
+                    ) : null}
+                  </span>
+                </td>
                 <td className="px-3 py-1.5">
                   {s.lab ? <span className="flex min-w-0 items-center gap-2"><StatusBadge status={data.paused_at && s.lab.status === 'deployed' ? 'paused' : s.lab.status} /><span className="max-w-40 truncate" title={s.lab.name}>{s.lab.name}</span></span> : <span className="text-fg-subtle">—</span>}
                 </td>
@@ -112,7 +121,6 @@ function Doing({ student, now, onOpen }: { student: LiveStudent; now: string; on
     return <span className="flex min-w-0 items-center gap-2"><span className="max-w-52 truncate" title={title}>{title}</span><span className="tabular shrink-0 text-fg-muted">tutorial, step {run} of {total}</span></span>;
   }
   const e = at.exercise;
-  const unread = e.goals.filter((g) => g.to_read).length;
   return (
     <button type="button" className="flex min-w-0 items-center gap-2 text-left hover:text-accent" onClick={() => onOpen(e)} title="See their answers">
       <span className="max-w-52 truncate">{e.title}</span>
@@ -122,7 +130,6 @@ function Doing({ student, now, onOpen }: { student: LiveStudent; now: string; on
         ))}
       </span>
       <span className="tabular shrink-0 text-fg-muted">{e.met} of {e.total} · {e.submitted_at ? 'handed in' : onTheClock(e)}</span>
-      {unread ? <Badge tone="accent">{unread} to read</Badge> : null}
     </button>
   );
 }
@@ -179,6 +186,7 @@ function StopLabs({ live }: { live: LiveClassState }) {
   const [open, setOpen] = useState(false);
   const [save, setSave] = useState(true);
   const n = live.running;
+  const working = live.data?.students.filter((s) => s.here && s.exercise && !s.exercise.submitted_at).length ?? 0;
   return (
     <>
       <Button size="sm" variant="ghost" disabled={!n} loading={live.busy === 'stop'} onClick={() => setOpen(true)}><Square /> Stop labs…</Button>
@@ -201,6 +209,11 @@ function StopLabs({ live }: { live: LiveClassState }) {
             <span className="text-xs text-fg-muted">{save ? 'Files, services and firewall rules are there when they deploy again. Takes longer.' : 'Everything they did inside their labs is lost. Answers and submitted labs are kept.'}</span>
           </span>
         </label>
+        {working ? (
+          <p className="mt-3 text-xs text-fg-muted">
+            {working === 1 ? '1 student is' : `${working} students are`} in the middle of an exercise. Nobody is warned: write to the class first if they should finish something. Their clocks go on, unless you pause the class.
+          </p>
+        ) : null}
       </Dialog>
     </>
   );

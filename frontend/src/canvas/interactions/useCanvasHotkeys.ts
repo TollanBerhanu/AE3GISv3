@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useReactFlow } from '@xyflow/react';
-import { hasMod, isEditableTarget, passesTerminal } from '@/lib/keyboard';
+import { hasMod, isEditableTarget, OWN_KEYS, passesTerminal } from '@/lib/keyboard';
 import { FIT } from '../constants';
 
 export interface CanvasHotkeyHandlers {
@@ -24,6 +24,11 @@ export interface CanvasHotkeyHandlers {
 export function useCanvasHotkeys(h: CanvasHotkeyHandlers) {
   const { fitView, zoomIn, zoomOut } = useReactFlow();
   useEffect(() => {
+    // Where they clicked last. A browser leaves the focus on the page itself when what had
+    // it goes away, and what is typed next is still meant for the panel it was in, while
+    // that is there.
+    let panel: Element | null = null;
+    const onPress = (e: PointerEvent) => { panel = (e.target as Element | null)?.closest?.(`[${OWN_KEYS}]`) ?? null; };
     const onKey = (e: KeyboardEvent) => {
       if (isEditableTarget(e) && !passesTerminal(e)) return;
       const mod = hasMod(e);
@@ -40,7 +45,7 @@ export function useCanvasHotkeys(h: CanvasHotkeyHandlers) {
       if (mod && (key === '=' || key === '+')) { e.preventDefault(); void zoomIn(); return; }
       if (mod && key === '-') { e.preventDefault(); void zoomOut(); return; }
       if (mod && key === '0') { e.preventDefault(); void fitView({ ...FIT, duration: 200 }); return; }
-      if (mod || e.altKey) return;
+      if (mod || e.altKey || (panel?.isConnected && e.target === document.body)) return;
 
       switch (key) {
         case 'delete':
@@ -59,6 +64,10 @@ export function useCanvasHotkeys(h: CanvasHotkeyHandlers) {
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPress, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPress, true);
+    };
   }, [h, fitView, zoomIn, zoomOut]);
 }

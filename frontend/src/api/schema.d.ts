@@ -639,8 +639,8 @@ export interface paths {
         /**
          * Get Now
          * @description For a student: what their instructor said, to them and about what they handed
-         *     in, whether the class is paused, and their labs somebody else stopped (empty for
-         *     anyone else).
+         *     in, whether the class is paused, their labs somebody else stopped, and who has a
+         *     terminal open in their lab. Staff hear of stopped labs and raised hands.
          */
         get: operations["get_now_api_v1_class_now_get"];
         put?: never;
@@ -2004,8 +2004,8 @@ export interface paths {
         put?: never;
         /**
          * Check Exercise
-         * @description Check every lab goal that isn't met yet (``busy`` until done; another click
-         *     joins it). A goal once met stays met. One that could not be checked says so
+         * @description Check every lab goal that isn't met yet, and those met that have to hold until
+         *     Submit (``busy`` until done; another click joins it). Any other goal once met stays met. One that could not be checked says so
          *     (``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``
          *     when the exercise shows its results only then.
          */
@@ -2810,6 +2810,8 @@ export interface components {
             topology_id?: string | null;
             /** Topology Name */
             topology_name?: string | null;
+            /** Utc Offset Min */
+            utc_offset_min?: number | null;
         };
         /** AgentDecisionIn */
         AgentDecisionIn: {
@@ -3759,11 +3761,17 @@ export interface components {
         };
         /**
          * ClassNowOut
-         * @description What a student's instructor says, asked for every few seconds.
+         * @description What a student's instructor says, asked for every few seconds. For staff only
+         *     ``stopped`` and ``hands``.
          */
         ClassNowOut: {
             /** Feedback */
             feedback: components["schemas"]["FeedbackOut"][];
+            /**
+             * Hands
+             * @default []
+             */
+            hands: components["schemas"]["HandOut"][];
             /** Help At */
             help_at?: string | null;
             /** Messages */
@@ -3772,6 +3780,11 @@ export interface components {
             paused_at?: string | null;
             /** Stopped */
             stopped: components["schemas"]["StoppedLabOut"][];
+            /**
+             * Visits
+             * @default []
+             */
+            visits: components["schemas"]["VisitOut"][];
         };
         /** ClassPauseIn */
         ClassPauseIn: {
@@ -4763,6 +4776,11 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+            /**
+             * Working
+             * @default 0
+             */
+            working: number;
         };
         /** ExerciseGoal */
         ExerciseGoal: {
@@ -5039,6 +5057,8 @@ export interface components {
             title: string;
             /** Tutor Allowed */
             tutor_allowed: boolean;
+            /** Version */
+            version: number;
         };
         /**
          * FeedbackOut
@@ -5340,6 +5360,18 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HandOut */
+        HandOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Id */
+            id: string;
+            /** Username */
+            username: string;
+        };
         /** HealthOut */
         HealthOut: {
             /** Auth Required */
@@ -5611,11 +5643,17 @@ export interface components {
              * @enum {string}
              */
             classification: "tracked" | "orphan";
+            /** Deployed At */
+            deployed_at?: string | null;
+            /** Exercise */
+            exercise?: string | null;
             /** Lab Hash */
             lab_hash: string;
             /** Machines */
             machines: string[];
             owner?: components["schemas"]["OwnerOut"] | null;
+            /** Owner Seen At */
+            owner_seen_at?: string | null;
             /** Running */
             running: number;
             /** Topology Id */
@@ -5864,6 +5902,7 @@ export interface components {
             lab?: components["schemas"]["LiveLabOut"] | null;
             /** Last Seen At */
             last_seen_at?: string | null;
+            to_read?: components["schemas"]["UnreadOut"] | null;
             tutorial?: components["schemas"]["LiveTutorialOut"] | null;
             /** Username */
             username: string;
@@ -7301,6 +7340,20 @@ export interface components {
             /** Total */
             total: number;
         };
+        /**
+         * UnreadOut
+         * @description What a student handed in last that has answers nobody has read.
+         */
+        UnreadOut: {
+            /** Answers */
+            answers: number;
+            /** Id */
+            id: string;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+        };
         /** UserOut */
         UserOut: {
             /**
@@ -7348,6 +7401,18 @@ export interface components {
             /** Diagnostics */
             diagnostics: components["schemas"]["Diagnostic"][];
             summary: components["schemas"]["DiagnosticsSummary"];
+        };
+        /**
+         * VisitOut
+         * @description Somebody else has a terminal open on a device of the student's lab.
+         */
+        VisitOut: {
+            /** By Instructor */
+            by_instructor: boolean;
+            /** Node Id */
+            node_id: string;
+            /** Topology Id */
+            topology_id: string;
         };
     };
     responses: never;

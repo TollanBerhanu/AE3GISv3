@@ -89,6 +89,15 @@ def test_a_draft_goes_into_the_form_and_nowhere_else(school):
     assert detail["title"] == EXERCISE["title"] and detail["version"] == 1
 
 
+def test_a_draft_of_what_is_there_already_is_refused(school):
+    again = {**plain(), "title": EXERCISE["title"].upper()}
+    r = use(school, "draft_exercise", topology_id=school.lesson, exercise=again)
+    assert r.is_error and not r.ui and f"[{school.ex}]" in r.text
+    assert "on something its exercises don't cover yet" in r.text
+    r = use(school, "draft_exercise", exercise_id=school.ex, exercise=again)
+    assert not r.is_error
+
+
 def test_a_draft_that_could_not_work_is_refused(school):
     wrong = copy.deepcopy(plain())
     wrong["goals"][0]["check"]["node"] = "Host A"

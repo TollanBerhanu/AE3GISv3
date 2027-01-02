@@ -69,7 +69,7 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
     : errorCount ? `Fix ${errorCount} issue${errorCount === 1 ? '' : 's'} before deploying`
       : !backendId ? 'Saves the topology, then deploys it'
         : savedState ? `Resume the lab state saved ${savedAt(savedState.created_at)} (${savedState.nodes} node${savedState.nodes === 1 ? '' : 's'})`
-          : deployStatus === 'error' ? 'Retry deployment' : 'Deploy with Kathara';
+          : deployStatus === 'error' ? 'Retry deployment' : 'Starts every device of this network';
   const transitioning = deployStatus === 'deploying' || deployStatus === 'destroying';
   const runningStep = activeJob?.steps.find((st) => st.status === 'running');
   const stepLabel = runningStep ? `${status.label.replace('…', '')} · ${runningStep.message ?? runningStep.name}` : status.label;

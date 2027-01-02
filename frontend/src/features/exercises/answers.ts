@@ -96,14 +96,36 @@ export async function saveAnswers(topologyId: string, exerciseId: string): Promi
   return !mine().some((k) => all()[k].state === 'waiting');
 }
 
+/** Texts by key, kept in this browser tab, so that a reload leaves them too. */
+function textsOf(name: string) {
+  const all = (): Record<string, string> => {
+    try { return JSON.parse(sessionStorage.getItem(name) ?? '{}') as Record<string, string>; } catch { return {}; }
+  };
+  const keep = (texts: Record<string, string>) => {
+    try { sessionStorage.setItem(name, JSON.stringify(texts)); } catch { /* storage unavailable: a reload loses them */ }
+  };
+  return {
+    get: (key: string): string | undefined => all()[key],
+    has: (key: string): boolean => key in all(),
+    set: (key: string, text: string) => keep({ ...all(), [key]: text }),
+    delete: (key: string) => keep(Object.fromEntries(Object.entries(all()).filter(([k]) => k !== key))),
+    /** Those whose key begins with it (nothing: all). */
+    clear: (prefix = '') => keep(Object.fromEntries(Object.entries(all()).filter(([k]) => !k.startsWith(prefix)))),
+  };
+}
+
 /** Comments an instructor has written but not saved yet, by try and goal: looking at
  *  another try or student leaves them where they are. */
-export const unsavedComments = new Map<string, string>();
+export const unsavedComments = textsOf('ae3gis.comments');
+
+/** Answers that go out with a button, and haven't. */
+export const unsentAnswers = textsOf('ae3gis.answers');
 
 /** A new try starts empty, and signing out leaves nothing behind (no exercise named: all of them). */
 export function forgetAnswers(topologyId?: string, exerciseId?: string): void {
   const prefix = topologyId && exerciseId ? keyOf(topologyId, exerciseId) : '';
   if (!prefix) unsavedComments.clear();
+  unsentAnswers.clear(prefix);
   for (const key of Object.keys(all())) if (key.startsWith(prefix)) drop(key);
 }
 

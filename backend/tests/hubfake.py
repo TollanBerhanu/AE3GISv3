@@ -74,11 +74,13 @@ class FakeHub:
 
     def _hub(self, request: httpx.Request, parts: list[str]) -> httpx.Response:
         # v2/namespaces/<ns>/repositories[/<repo>/tags[/<tag>]]
+        if len(parts) == 3 and parts[1] in ("users", "orgs"):
+            return httpx.Response(200 if parts[2] in self.namespaces else 404, json={})
         if len(parts) < 4 or parts[:2] != ["v2", "namespaces"] or parts[3] != "repositories":
             return httpx.Response(404)
         ns = self.namespaces.get(parts[2])
         if ns is None:
-            return httpx.Response(404, json={"message": "not found"})
+            return httpx.Response(200, json={"count": 0, "next": None, "results": []})
         if len(parts) == 4:
             repos = sorted(ns.values(), key=lambda r: r.name)
             size = self.page_size or 100

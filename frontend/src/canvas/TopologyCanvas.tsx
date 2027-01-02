@@ -507,7 +507,7 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
             className={tool === 'pan' ? 'cursor-grab' : undefined}
           >
             <Background variant={BackgroundVariant.Dots} gap={GRID * 2} size={1.2} />
-            <Controls position="bottom-left" showInteractive={false} className="!m-3" />
+            <Controls position="bottom-left" showInteractive={false} fitViewOptions={FIT} className="!m-3" />
             {showMinimap && tall ? (
               <MiniMap
                 position="bottom-right"

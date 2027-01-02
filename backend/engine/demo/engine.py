@@ -177,8 +177,10 @@ class DemoEngine(FakeEngine):
     async def resolve_container(self, state: EngineState, node_id: str) -> str:
         return self._device(state, node_id)[1].plan.machine_name
 
-    async def open_shell(self, state: EngineState, node_id: str, container: str) -> Terminal:
-        return Terminal(self._device(state, node_id)[1])
+    async def open_shell(
+        self, state: EngineState, node_id: str, container: str, name: str = ""
+    ) -> Terminal:
+        return Terminal(self._device(state, node_id)[1], name)
 
     async def exec_stream(self, state: EngineState, node_id: str, argv: list[str]) -> FakeExec:
         lab, node = self._device(state, node_id)

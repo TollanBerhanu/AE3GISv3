@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from db.models import Class, ExerciseTry, User
+from db.models import Class, ClassMessage, ExerciseTry, User
 from domain import class_live as domain
 from domain import exercises as exercise_domain
 from engine.base import EngineState
@@ -183,8 +183,13 @@ def test_messages_and_hands(school):
 
 def test_who_joins_later_doesnt_get_old_news(school, classroom_app):
     call(school, "POST", "/live/messages", {"text": "Welcome"}, status=201)
+    with classroom_app.state.session_factory() as db:
+        db.query(ClassMessage).one().created_at -= timedelta(hours=3)  # the class before
+        db.commit()
+    call(school, "POST", "/live/messages", {"text": "Open the lesson first"}, status=201)
     late = school.opened_by("late", deploy=False)
-    assert call(school, "GET", "/now", who=late.headers)["messages"] == []
+    said = call(school, "GET", "/now", who=late.headers)["messages"]
+    assert [m["text"] for m in said] == ["Open the lesson first"]
 
 
 # ── the pause ───────────────────────────────────────────────────────
@@ -306,10 +311,38 @@ def test_a_student_hears_who_stopped_their_lab_and_if_it_was_saved(school):
     deploy()
     stop(ana.headers)
     assert hears() == []
-    # Nobody else's labs, and nothing for staff.
+    # Nobody else's labs.
     bob = school.room.student("bob", teacher="tess")
     assert call(school, "GET", "/now", who=bob)["stopped"] == []
     assert call(school, "GET", "/now")["stopped"] == []
+
+
+def test_an_instructor_hears_that_an_admin_stopped_their_lab(school):
+    c, room = school.client, school.room
+    tess = room.teacher("tess")
+    url = f"/api/v1/topologies/{room.create(tess, 'Mine')['id']}"
+    for who, heard in ((tess, []), (room.admin, [("Mine", True, False)])):
+        assert c.post(f"{url}/deploy", headers=tess).status_code == 202
+        room.wait()
+        assert c.post(f"{url}/destroy", params={"save": True}, headers=who).status_code == 202
+        room.wait()
+        now = call(school, "GET", "/now")
+        assert [(s["name"], s["saved"], s["by_instructor"]) for s in now["stopped"]] == heard
+        assert now["messages"] == [] and now["paused_at"] is None
+
+
+def test_the_labs_of_this_host_say_who_is_in_the_middle_of_something(school):
+    ana = school.opened_by("ana")
+
+    def lab():
+        labs = school.client.get("/api/v1/system/labs", headers=school.room.admin).json()["labs"]
+        return next(x for x in labs if x["topology_id"] == ana.id)
+
+    assert lab()["deployed_at"] and lab()["exercise"] is None
+    ana.do("/start")
+    assert lab()["exercise"] == "Plain"
+    ana.submit()
+    assert lab()["exercise"] is None
 
 
 def test_a_lab_that_cant_be_frozen_is_named(school, fake_engine, monkeypatch):
@@ -361,4 +394,61 @@ def test_there_is_no_class_with_accounts_off(client):
         "messages": [],
         "stopped": [],
         "feedback": [],
+        "hands": [],
+        "visits": [],
     }
+
+
+def test_an_answer_waits_to_be_read_wherever_its_student_went(classroom, fake_engine):
+    ex = plain()
+    ex["goals"].append({"id": "why", "title": "Why?", "kind": "written"})
+    school = School(classroom, fake_engine, ex)
+    ana = school.opened_by("ana")
+
+    def row() -> dict:
+        r = school.client.get("/api/v1/class/live", headers=school.tess)
+        return next(s for s in r.json()["students"] if s["username"] == "ana")
+
+    ana.do("/start")
+    ana.post("/goals/why/answer", {"answer": "It is in clear text"})
+    assert row()["to_read"] is None
+    ana.submit()
+    waiting = {"id": school.ex, "title": "Plain", "number": 1, "answers": 1}
+    assert row()["to_read"] == waiting
+    ana.do("/start")  # again, for practice
+    assert (row()["exercise"]["number"], row()["to_read"]) == (2, waiting)
+
+
+def test_staff_hear_who_asks_for_help(classroom):
+    client, tess = classroom.client, classroom.teacher("tess")
+
+    def now(who: dict) -> dict:
+        return client.get("/api/v1/class/now", headers=who).json()
+
+    lena = classroom.student("lena", teacher="tess")
+    assert now(tess)["hands"] == []
+    client.put("/api/v1/class/now/help", json={"asking": True}, headers=lena)
+    assert [h["username"] for h in now(tess)["hands"]] == ["lena"]
+    assert now(lena)["hands"] == [] and now(classroom.teacher("tom"))["hands"] == []
+
+
+def test_a_student_sees_that_somebody_is_in_their_lab(classroom, open_terminals):
+    client, lena = classroom.client, classroom.student("lena", teacher="tess")
+    tess, tid = classroom.teacher("tess"), classroom.create(lena)["id"]
+    client.post(f"/api/v1/topologies/{tid}/deploy", headers=lena)
+    classroom.wait()
+
+    def visits() -> list[dict]:
+        return client.get("/api/v1/class/now", headers=lena).json()["visits"]
+
+    def terminal(who: dict):
+        token = who["Authorization"].split()[1]
+        return client.websocket_connect(f"/api/v1/topologies/ws/{tid}/exec/hA?token={token}")
+
+    with terminal(lena) as ws:
+        ws.receive_text(), ws.receive_text()
+        assert visits() == []
+        with terminal(tess) as theirs:
+            theirs.receive_text(), theirs.receive_text()
+            assert visits() == [{"topology_id": tid, "node_id": "hA", "by_instructor": True}]
+    assert visits() == []

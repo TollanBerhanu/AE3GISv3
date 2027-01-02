@@ -9,6 +9,9 @@ export function isEditableTarget(e: KeyboardEvent): boolean {
   return false;
 }
 
+/** On a panel whose plain keys (Delete, letters) are never for the canvas. */
+export const OWN_KEYS = 'data-own-keys';
+
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** Platform-aware modifier label for tooltips. */

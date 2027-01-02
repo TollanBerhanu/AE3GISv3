@@ -5,11 +5,13 @@ import { cn } from '@/lib/cn';
 export interface CommitTextareaProps extends Omit<React.ComponentProps<'textarea'>, 'value' | 'onChange'> {
   value: string;
   onCommit: (value: string) => void;
+  /** Esc leaves the box with what was typed: for longer texts, where losing it hurts. */
+  keepOnEscape?: boolean;
 }
 
 /** Multi-line twin of the inspector's CommitInput: writes to the store on blur
- *  (one undo step per edit), Esc reverts. Grows with its content. */
-export function CommitTextarea({ value, onCommit, className, onBlur, onKeyDown, ...props }: CommitTextareaProps) {
+ *  (one undo step per edit), Esc reverts (or only leaves: `keepOnEscape`). Grows with its content. */
+export function CommitTextarea({ value, onCommit, keepOnEscape, className, onBlur, onKeyDown, ...props }: CommitTextareaProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(value);
   const [prev, setPrev] = useState(value);
@@ -42,6 +44,7 @@ export function CommitTextarea({ value, onCommit, className, onBlur, onKeyDown, 
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
+          if (keepOnEscape) { ref.current?.blur(); return; }
           setDraft(value);
           // Let the revert render before blur commits it.
           requestAnimationFrame(() => ref.current?.blur());

@@ -54,3 +54,21 @@ it("tells a student's instructor how far they are", () => {
   run('c2');
   expect(followTutorial).not.toHaveBeenCalled();
 });
+
+it('remembers over a reload how steps ended and which tutorial was open', () => {
+  sessionStorage.clear();
+  act(() => useAppStore.getState().resetTutorialSession());
+  const before = tab(UP);
+  const s = useAppStore.getState;
+  act(() => s().openTutorial('t1'));
+  run('c1');
+  act(() => s().setCellStatus('t1', 'c1', { state: 'done', exit: 0 }));
+  run('c2');
+  act(() => s().setCellStatus('t1', 'c2', { state: 'running' }));
+  before.unmount();
+  act(() => { useAppStore.setState({ backendId: null, tutorialsOpen: false }); s().resetTutorialSession(); });
+  tab(UP);
+  expect([s().activeTutorialId, s().openTutorialIds, s().tutorialsOpen]).toEqual(['t1', ['t1'], true]);
+  expect(s().cellStatus).toEqual({ t1: { c1: { state: 'done', exit: 0 } } }); // nobody hears the end of c2
+  expect(ran()).toEqual(['c1', 'c2']);
+});

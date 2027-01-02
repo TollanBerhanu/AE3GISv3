@@ -119,7 +119,7 @@ export function StaffHeader({ row, staff, meId, onBack, onStudents }: {
       <div className="min-w-0">
         <h1 className="flex flex-wrap items-center gap-1.5 text-base font-semibold"><span className="truncate">{row.username}</span> <Tags row={row} /></h1>
         <p className="text-xs text-fg-muted">
-          Seen {ago(row.lastSeen)} · {row.topologies.length} topolog{row.topologies.length === 1 ? 'y' : 'ies'}
+          {row.lastSeen ? `Seen ${ago(row.lastSeen)}` : 'Never signed in'} · {row.topologies.length} topolog{row.topologies.length === 1 ? 'y' : 'ies'}
           {row.running.length ? ` · ${row.running.length} running` : ''}
         </p>
       </div>

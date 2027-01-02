@@ -42,6 +42,7 @@ export function DatasetsSection({ onSave }: { onSave: () => void }) {
   return (
     <section
       aria-label="Datasets"
+      data-own-keys
       className="flex h-full min-h-0 min-w-0 flex-col bg-surface"
       onKeyDown={(e) => { if (!hasMod(e) && !e.altKey) e.stopPropagation(); }}
     >

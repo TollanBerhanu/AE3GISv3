@@ -100,7 +100,7 @@ test('the keyboard gets into a terminal and out again', async ({ page }) => {
 test('an instructor reads an answer and opens the lab that was handed in', async ({ page }) => {
   await enterAs(page, 'An instructor');
   await page.goto('/?s=lessons');
-  await page.getByRole('button', { name: /to read/ }).click();
+  await page.getByRole('main').getByRole('button', { name: /to read/ }).click();
   await page.getByText('sam', { exact: true }).click();
   await page.getByPlaceholder('A comment for the student (optional)').fill('And what does the gateway do with it?');
   await page.getByRole('button', { name: 'Met', exact: true }).click();

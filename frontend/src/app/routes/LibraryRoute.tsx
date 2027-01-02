@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   Activity, Boxes, ClipboardCheck, Copy, EyeOff, FilePlus2, FolderOpen, GraduationCap, LayoutTemplate, List,
@@ -8,6 +8,7 @@ import * as api from '@/api/client';
 import { createNewTopology, forgetTopology } from '@/features/deployment/actions';
 import { ProgressSheet } from '@/features/exercises/ProgressSheet';
 import { LiveClass } from '@/features/class/live/LiveClass';
+import { useClassNow } from '@/features/class/now/listen';
 import { InstructorButton } from '@/features/class/now/InstructorButton';
 import {
   Button, Dialog, DropdownMenuItem, DropdownMenuSeparator, EmptyState, IconButton, Select, Spinner, Switch, Tooltip, toast, Tabs, TabsList, TabsTrigger,
@@ -35,7 +36,7 @@ import { Flag, WorkFlag, type TopologyItem } from '@/features/library/TopologyCa
 import { TopologyCollection } from '@/features/library/TopologyCollection';
 import {
   buildLibrary, canDestroy, holdsLab, isStaffMode, lessonCopy, presetMatches, sectionCounts, sectionsFor, staffMatches, studentMatches,
-  studentsOf, viewTopologies, type LibraryMode, type SectionId,
+  classToWatch, studentsOf, viewTopologies, type LibraryMode, type SectionId,
 } from '@/features/library/model';
 import { SECTION_ICON, sectionDescription, sectionLabel } from '@/features/library/sections';
 import { useLibraryParams } from '@/features/library/useLibraryParams';
@@ -70,6 +71,7 @@ export function LibraryRoute() {
   const user = useAppStore((s) => s.user);
   const accounts = useAppStore((s) => !!s.authRequired);
   const canPublish = useCan('publish') && accounts;
+  const asking = useClassNow((s) => s.hands?.length ?? 0);
   const canManageClass = useCan('manageClass') && accounts;
   const canManageUsers = useCan('manageUsers') && accounts;
   const canManageImages = useCan('manageImages');
@@ -121,6 +123,8 @@ export function LibraryRoute() {
 
   // The class on screen: an admin may look at somebody else's.
   const classOf = mode === 'admin' && loc.instructor && loc.instructor !== user?.id ? loc.instructor : null;
+  // Live is about one class and picks one by itself: that is no filter on everyone.
+  const picked = useRef(false);
   const cls = useClass({
     enabled: canManageClass,
     instructor: classOf,
@@ -471,7 +475,7 @@ export function LibraryRoute() {
           <StudentHeader row={row} cls={cls} showInstructor={allClasses} onBack={() => loc.go('students', { instructor: loc.instructor, live: loc.live })} />
           {toolbar()}
           {collection(row.topologies, studentItem, {
-            empty: <EmptyState icon={<FolderOpen />} title="No topologies yet" description={`${row.username} has not started a lesson or made a topology.`} className={EMPTY} />,
+            empty: <EmptyState icon={<FolderOpen />} title="No topologies yet" description={`The lessons ${row.username} opens and the topologies they make show up here.`} className={EMPTY} />,
           })}
         </>
       );
@@ -493,7 +497,12 @@ export function LibraryRoute() {
           aside={loc.live ? undefined : `${inScope.length} student${inScope.length === 1 ? '' : 's'} · ${runningStudents} running · ${maxLabs > 0 ? `max ${maxLabs} lab${maxLabs === 1 ? '' : 's'} each` : 'no lab limit'}`}
           actions={oneClass ? <ClassBar cls={cls} /> : undefined}
         />
-        <Tabs value={loc.live ? 'live' : 'list'} onValueChange={(v) => loc.go('students', { instructor: loc.instructor, live: v === 'live' })}>
+        <Tabs value={loc.live ? 'live' : 'list'} onValueChange={(v) => {
+          const live = v === 'live';
+          const instructor = live ? loc.instructor ?? classToWatch(lib.staff, user?.id) : picked.current ? null : loc.instructor;
+          picked.current = live && !loc.instructor;
+          loc.go('students', { instructor, live });
+        }}>
           <TabsList aria-label="Students">
             <TabsTrigger value="list"><List /> Everyone</TabsTrigger>
             <TabsTrigger value="live"><Radio /> Live</TabsTrigger>
@@ -505,7 +514,7 @@ export function LibraryRoute() {
               size="sm"
               aria-label="Class"
               value={loc.instructor ?? (loc.live ? user?.id ?? 'all' : 'all')}
-              onValueChange={(v) => loc.setInstructor(v === 'all' ? null : v)}
+              onValueChange={(v) => { picked.current = false; loc.setInstructor(v === 'all' ? null : v); }}
               options={[
                 // A pause or a message is for one class.
                 ...(loc.live ? [] : [{ value: 'all', label: 'Every class' }]),
@@ -718,6 +727,8 @@ export function LibraryRoute() {
             students={allClasses && loc.instructor ? studentsOf(lib.students, loc.instructor) : lib.students}
             staff={lib.staff}
             q={loc.q}
+            asking={asking}
+            toRead={lib.lessons.reduce((n, t) => n + (t.results?.to_read ?? 0), 0)}
             onGo={loc.go}
           />
         </aside>
@@ -819,9 +830,10 @@ export function LibraryRoute() {
           </>
         }
       >
+        {destroyTarget?.exercise ? <p className="mb-2 text-xs text-warning">They are in the middle of the exercise “{destroyTarget.exercise}”, and its clock goes on.</p> : null}
         <p className="text-xs text-fg-muted">
           {destroyTarget?.status === 'deployed'
-            ? 'Save & destroy keeps the lab’s state, so the next deploy resumes it.'
+            ? 'Save & destroy keeps the lab’s state, so the next deploy resumes it. Destroy doesn’t: what was done inside its devices since it was deployed is lost. The drawing stays either way.'
             : 'It did not come up as it should, so there is nothing to save. This cleans up what is left of it.'}
         </p>
       </Dialog>

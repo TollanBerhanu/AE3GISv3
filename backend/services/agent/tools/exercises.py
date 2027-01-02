@@ -12,6 +12,7 @@ import json
 from typing import Any
 
 from pydantic import Field
+from sqlalchemy import select
 
 from api.errors import Conflict, Invalid, NotFound
 from api.schemas import ExerciseIn
@@ -97,6 +98,20 @@ async def read_exercise(ctx: ToolContext, args: ReadIn) -> ToolResult:
     return ToolResult(text)
 
 
+def _check_new(db, topo: Topology, title: str) -> None:
+    """A draft of what is there already helps nobody."""
+    there = list(db.scalars(select(Exercise).where(Exercise.topology_id == topo.id)))
+    same = next((ex for ex in there if ex.title.strip().lower() == title.strip().lower()), None)
+    if same is not None:
+        raise Invalid(
+            f"This topology already has the exercise “{same.title}” [{same.id}]. Draft another "
+            "one, on something its exercises don't cover yet ("
+            + "; ".join(f"“{ex.title}”" for ex in there)
+            + "), or change that one by giving its exercise_id.",
+            code="exercise_exists",
+        )
+
+
 class DraftIn(TopologyArg):
     exercise: ExerciseIn = Field(
         description="The whole exercise. Devices by id. Give each goal a short id of its own "
@@ -125,10 +140,18 @@ async def draft_exercise(ctx: ToolContext, args: DraftIn) -> ToolResult:
         else:
             topo = exercises.check_authored(db, own_topology(db, ctx, args.topology_id))
             version = 0
+            _check_new(db, topo, body["title"])
         _check_devices(body, topo.data or {})
         tid, deployed = topo.id, topo.status == "deployed"
+        published = topo.published
     unproven = [g["title"] for g in body["goals"] if g["kind"] == "check" and not g["solution"]]
     notes = ["The draft is in the user's form. It is not saved: they read it and press Save."]
+    notes.append(
+        "The topology is published: students see the exercise as soon as it is saved."
+        if published
+        else "Saving doesn't publish it: students see it once the user publishes the topology, "
+        "with the switch in the library."
+    )
     if unproven:
         notes.append("Without a solution, so nothing proves it: " + "; ".join(unproven))
     if not deployed:

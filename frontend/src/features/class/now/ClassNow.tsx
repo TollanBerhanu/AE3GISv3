@@ -1,30 +1,35 @@
 import { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { Dialog as RDialog } from 'radix-ui';
-import { CircleStop, ClipboardCheck, Megaphone, Pause } from 'lucide-react';
+import { CircleStop, ClipboardCheck, Hand, Megaphone, Pause } from 'lucide-react';
 import type { ClassNow as Now, Feedback } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { useIsStudent } from '@/lib/permissions';
 import { ago } from '@/lib/time';
 import { Button } from '@/ui';
 import { LAYER } from '@/ui/layers';
+import { useReturnFocus } from '@/ui/returnFocus';
 import { signOut } from '@/features/auth/actions';
 import { loadExercises, openExercisesPanel } from '@/features/exercises/actions';
 import { useAppStore } from '@/store';
-import { feedbackRead, followClass, messagesRead, stopsRead, useClassNow } from './listen';
+import { feedbackRead, followClass, handsRead, messagesRead, stopsRead, useClassNow } from './listen';
 
 const WHY_MS = 5 * 60_000;
+const STAFF_POLL_MS = 15_000;
 
-/** What a student hears from their instructor on whatever page they are. */
+/** What a student hears from their instructor on whatever page they are; staff that one of
+ *  theirs asks for help, and that an admin stopped their lab. */
 export function ClassNow() {
   const student = useIsStudent();
-  useEffect(() => (student ? followClass() : undefined), [student]);
-  if (!student) return null;
+  const staff = useAppStore((s) => s.authRequired === true && !!s.user && s.user.role !== 'student');
+  useEffect(() => (student ? followClass() : staff ? followClass(STAFF_POLL_MS) : undefined), [student, staff]);
+  if (!student && !staff) return null;
   return (
     <>
       <div role="status" className={cn('pointer-events-none fixed inset-x-0 top-14 flex flex-col items-center gap-2 px-4', LAYER.palette)}>
         <NewMessages />
         <StoppedLabs />
+        <RaisedHands />
         <NewFeedback />
       </div>
       <PausedScreen />
@@ -35,7 +40,10 @@ export function ClassNow() {
 /** Over the page until they close it. */
 function News({ icon, onRead, children }: { icon: React.ReactNode; onRead: () => void; children: React.ReactNode }) {
   return (
-    <div className="pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-xl border border-accent/40 bg-elevated p-3 shadow-lg animate-pop [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-accent">
+    <div
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onRead(); } }}
+      className="pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-xl border border-accent/40 bg-elevated p-3 shadow-lg animate-pop [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-accent"
+    >
       {icon}
       <div className="flex min-w-0 flex-1 flex-col gap-2">{children}</div>
       <Button size="xs" variant="secondary" onClick={onRead}>Got it</Button>
@@ -86,21 +94,45 @@ function StoppedLabs() {
   );
 }
 
+/** To their instructor, wherever they are but on the page that says it anyway. */
+function RaisedHands() {
+  const hands = useClassNow((s) => s.hands ?? NOBODY);
+  const seen = useClassNow((s) => s.handsSeen);
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const live = pathname === '/' && new URLSearchParams(search).get('live') === '1';
+  const fresh = hands.filter((h) => h.at > seen);
+  if (!fresh.length || live) return null;
+  return (
+    <News icon={<Hand aria-hidden />} onRead={handsRead}>
+      <p className="break-words text-[13px] text-fg">{fresh.map((h) => h.username).join(', ')} ask{fresh.length === 1 ? 's' : ''} for your help.</p>
+      <p className="flex items-center gap-2 text-2xs text-fg-muted">
+        {ago(fresh[0].at)}
+        <Button size="xs" variant="ghost" className="text-accent" onClick={() => { handsRead(); void navigate('/?s=students&live=1'); }}>Show</Button>
+      </p>
+    </News>
+  );
+}
+const NOBODY: NonNullable<Now['hands']> = [];
+
 const SHOWN = 3;
 
 /** Their instructor went through something they handed in. */
 function NewFeedback() {
   const feedback = useClassNow((s) => s.feedback);
   const navigate = useNavigate();
+  const inEditor = useLocation().pathname.startsWith('/t/');
   if (!feedback.length) return null;
   const show = async (f: Feedback) => {
     const { backendId, sourceId } = useAppStore.getState();
-    if (!backendId || sourceId !== f.topology_id) { // their copy of it opens on what is new
+    // Leaving the editor doesn't forget what was open in it.
+    if (!inEditor || !backendId || sourceId !== f.topology_id) { // their copy of it opens on what is new
       void navigate(`/t/${encodeURIComponent(f.topology_id)}`);
       return;
     }
     await loadExercises(backendId); // with what was said
     openExercisesPanel(f.exercise_id);
+    useClassNow.setState({ showing: { exerciseId: f.exercise_id, number: f.number } });
     void feedbackRead([f]);
   };
   return (
@@ -124,6 +156,7 @@ function PausedScreen() {
   const pausedAt = useClassNow((s) => s.paused_at ?? null);
   const latest = useClassNow((s) => s.messages[0]);
   const screen = useRef<HTMLDivElement>(null);
+  const focus = useReturnFocus();
   const stay = (e: Event) => e.preventDefault();
   // What they were told when it began, not something from hours ago.
   const why = pausedAt && latest && Date.parse(latest.at) > Date.parse(pausedAt) - WHY_MS ? latest : null;
@@ -135,7 +168,8 @@ function PausedScreen() {
           ref={screen}
           tabIndex={-1}
           // Not on "Sign out": they may be typing in a terminal, and the next key is Enter.
-          onOpenAutoFocus={(e) => { e.preventDefault(); screen.current?.focus(); }}
+          onOpenAutoFocus={(e) => { focus.remember(); e.preventDefault(); screen.current?.focus(); }}
+          onCloseAutoFocus={focus.giveBack}
           onEscapeKeyDown={stay}
           onInteractOutside={stay}
           className={cn('fixed inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center outline-none', LAYER.pause)}

@@ -1,11 +1,11 @@
-import { Suspense, lazy, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Activity as ActivityIcon, ChevronDown, ChevronUp, Database, Gauge, Globe, ListChecks, Radio, SquareTerminal, X } from 'lucide-react';
 import { useAppStore, type DockTab } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { cn } from '@/lib/cn';
 import { LEAVE_TERMINAL } from '@/lib/keyboard';
 import { locate } from '@/lib/topology';
-import { IconButton, Spinner } from '@/ui';
+import { Button, Dialog, IconButton, Spinner } from '@/ui';
 
 // Heavy bodies load on first use: xterm (~400 kB), the capture table, charts.
 const TerminalSession = lazy(() => import('@/features/terminal/TerminalSession').then((m) => ({ default: m.TerminalSession })));
@@ -64,10 +64,18 @@ export function Dock() {
   }));
   const titles = useTitles(tabs);
   const strip = useRef<HTMLDivElement>(null);
+  const [ending, setEnding] = useState<DockTab | null>(null);
   const { closeDockTab, setActiveDockTab, setDockMinimized } = useAppStore.getState();
+  // With many open, the one shown may be scrolled away.
+  useEffect(() => { if (activeId) document.getElementById(tabElementId(activeId))?.parentElement?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [activeId]);
   if (tabs.length === 0) return null;
 
   const focusTab = (id: string | null) => { if (id) document.getElementById(tabElementId(id))?.focus(); };
+  const askToClose = (t: DockTab) => {
+    // The shell goes with its tab, and what it is running with the shell.
+    if (t.kind === 'terminal' && useAppStore.getState().busyTerminals[t.containerId]) setEnding(t);
+    else close(t.id);
+  };
   const close = (id: string) => {
     const keyboardHere = strip.current?.contains(document.activeElement);
     closeDockTab(id);
@@ -79,24 +87,24 @@ export function Dock() {
       const next = tabs[(to + tabs.length) % tabs.length].id;
       setActiveDockTab(next);
       focusTab(next);
-    } else if (e.key === 'Delete' || e.key === 'Backspace') close(tabs[i].id);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') askToClose(tabs[i]);
     else return;
     // The canvas has keys of its own, Delete among them.
     e.preventDefault();
     e.stopPropagation();
   };
-  const onTabClick = (e: React.MouseEvent, t: DockTab) => {
+  const onTabClick = (t: DockTab) => {
     const shown = t.id === activeId && !minimized;
-    // Enter on a terminal's tab goes into the terminal; a second click puts the dock away.
-    if (shown && !(e.detail === 0 && t.kind === 'terminal')) setDockMinimized(true);
+    // A terminal's tab leads into the terminal, always; a second click puts the others away.
+    if (shown && t.kind !== 'terminal') setDockMinimized(true);
     else setActiveDockTab(t.id, { focus: t.kind === 'terminal' });
   };
   const inTerminal = !minimized && tabs.find((t) => t.id === activeId)?.kind === 'terminal';
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-surface">
+    <div className="flex h-full min-h-0 flex-col bg-surface" data-own-keys>
       <div className="ae-panel-header @container flex h-8 shrink-0 items-stretch border-y border-border bg-surface-2/60">
-        <div ref={strip} role="tablist" aria-label="Dock" className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
+        <div ref={strip} role="tablist" aria-label="Dock" className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {tabs.map((t, i) => {
             const active = t.id === activeId && !minimized;
             const Icon = ICONS[t.kind];
@@ -107,7 +115,7 @@ export function Dock() {
                 key={t.id}
                 role="presentation"
                 className={cn(
-                  'group flex items-center border-r border-border text-xs',
+                  'group flex min-w-32 items-center border-r border-border text-xs',
                   active ? 'bg-surface text-fg shadow-[inset_0_2px_0_var(--accent)]' : 'text-fg-muted hover:bg-hover hover:text-fg',
                 )}
               >
@@ -118,13 +126,13 @@ export function Dock() {
                   aria-selected={active}
                   aria-controls={minimized ? undefined : panelId(t.id)}
                   tabIndex={t.id === activeId ? 0 : -1}
-                  onClick={(e) => onTabClick(e, t)}
+                  onClick={() => onTabClick(t)}
                   onKeyDown={(e) => onTabKey(e, i)}
-                  className="flex h-full cursor-default items-center gap-2 pl-3 pr-1.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                  className="flex h-full min-w-0 cursor-default items-center gap-2 pl-3 pr-1.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                 >
                   <Icon className="size-3.5 shrink-0 opacity-70" aria-hidden />
                   <span className="max-w-56 truncate font-medium">{title}</span>
-                  {ip ? <span className="font-mono text-2xs text-fg-subtle">{ip}</span> : null}
+                  {ip ? <span className="min-w-0 truncate font-mono text-2xs text-fg-subtle">{ip}</span> : null}
                   {running ? <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-success" aria-label="running" /> : null}
                 </button>
                 <IconButton
@@ -134,7 +142,7 @@ export function Dock() {
                   // Delete does it from the keyboard.
                   tabIndex={-1}
                   className="mr-1.5 opacity-50 group-hover:opacity-100"
-                  onClick={() => close(t.id)}
+                  onClick={() => askToClose(t)}
                 >
                   <X />
                 </IconButton>
@@ -170,6 +178,20 @@ export function Dock() {
           </Suspense>
         </div>
       ) : null}
+      <Dialog
+        open={!!ending}
+        onOpenChange={(open) => { if (!open) setEnding(null); }}
+        title={`Close the terminal on ${ending ? titles.get(ending.id)?.title : ''}?`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setEnding(null)}>Keep it open</Button>
+            <Button variant="danger" onClick={() => { const t = ending!; setEnding(null); close(t.id); }}>Close it</Button>
+          </>
+        }
+      >
+        <p className="text-xs text-fg-muted">Something is running in it, and stops when you close it. To only put the terminals away, minimize the dock.</p>
+      </Dialog>
     </div>
   );
 }

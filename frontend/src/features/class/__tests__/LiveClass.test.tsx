@@ -50,7 +50,7 @@ beforeEach(() => {
 describe('who comes first', () => {
   it('puts a raised hand over somebody stuck, and who is away last', () => {
     expect(byNeed([CAT, student('dan'), ANA, BEN]).map((s) => s.username)).toEqual(['ben', 'ana', 'dan', 'cat']);
-    expect(inShort([CAT, ANA, BEN, student('dan', { exercise: exercise({ submitted_at: NOW }) })])).toBe('3 of 4 here · 2 may need you · 1 handed in');
+    expect(inShort([CAT, ANA, BEN, student('dan', { exercise: exercise({ submitted_at: NOW }) })])).toBe('3 of 4 here · 2 may need you · 1 handed in today');
   });
 
   it('says what a student did last', () => {

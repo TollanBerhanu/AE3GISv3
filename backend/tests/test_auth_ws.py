@@ -65,6 +65,21 @@ def test_exec_ws_rejects_a_bad_token(secured):
         assert exc.value.code == 4003
 
 
+def test_exec_ws_says_that_a_device_came_after_the_deploy(client, topology, wait_jobs):
+    """Drawn since, it looks like the others, and isn't there."""
+    tid = topology["id"]
+    client.post(f"/api/v1/topologies/{tid}/deploy")
+    wait_jobs()
+    record = client.get(f"/api/v1/topologies/{tid}").json()
+    new = {"id": "node_62df", "name": "Spare PC", "type": "workstation", "ip": "10.0.1.77"}
+    record["data"]["sites"][0]["subnets"][0]["containers"].append(new)
+    body = {"data": record["data"], "version": record["version"]}
+    assert client.put(f"/api/v1/topologies/{tid}", json=body).status_code == 200
+    with client.websocket_connect(_exec_path(tid, "node_62df")) as ws:
+        said = ws.receive_text()
+        assert said.startswith("Error: Spare PC was added after this lab was deployed.")
+
+
 def test_exec_ws_explains_why_it_cannot_attach(secured):
     r = secured.post(
         "/api/v1/topologies", json={"name": "x", "data": TWO_SUBNETS}, headers=_bearer()
@@ -72,7 +87,7 @@ def test_exec_ws_explains_why_it_cannot_attach(secured):
     tid = r.json()["id"]
     cases = [
         ("missing", "hA", "topology not found"),
-        (tid, "nope", "container not found"),
+        (tid, "nope", "isn't in the saved topology"),
         (tid, "hA", "not deployed"),
     ]
     for topology_id, container_id, message in cases:

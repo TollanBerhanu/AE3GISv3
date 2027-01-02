@@ -1,5 +1,5 @@
 // Pure helpers over a tutorial and its per-session progress.
-import type { TopologyData, Tutorial, TutorialCommandCell } from '@/types/topology';
+import type { TopologyData, Tutorial, TutorialCell, TutorialCommandCell } from '@/types/topology';
 
 export type TutorialRuns = Record<string, number>;
 
@@ -11,6 +11,15 @@ export function commandCells(tutorial: Tutorial): TutorialCommandCell[] {
 export function progressOf(tutorial: Tutorial, runs: TutorialRuns | undefined): { run: number; total: number } {
   const cells = commandCells(tutorial);
   return { run: runs ? cells.filter((c) => runs[c.id] !== undefined).length : 0, total: cells.length };
+}
+
+/** The notes and commands a new version of these tutorials added or rewrote, by cell. */
+export function rewritten(before: Tutorial[] = [], after: Tutorial[] = []): Record<string, 'new' | 'changed'> {
+  const text = (c: TutorialCell) => (c.kind === 'markdown' ? c.source : [c.containerId, c.command, c.explanation ?? ''].join('\n'));
+  const was = new Map(before.flatMap((t) => t.cells ?? []).map((c) => [c.id, text(c)]));
+  return Object.fromEntries(after.flatMap((t) => t.cells ?? [])
+    .filter((c) => was.get(c.id) !== text(c))
+    .map((c) => [c.id, was.has(c.id) ? 'changed' : 'new']));
 }
 
 /** The step "Next" runs: the command after the one run most recently, or the

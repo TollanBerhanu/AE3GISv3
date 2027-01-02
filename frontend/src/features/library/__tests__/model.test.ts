@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PresetSummary, StaffMember, Student, TopologySummary } from '@/api/client';
 import {
-  buildLibrary, defaultSection, holdsLab, lessonCopy, matches, sectionCounts, sectionsFor, sortTopologies, studentsOf, viewTopologies,
+  buildLibrary, classToWatch, defaultSection, holdsLab, lessonCopy, matches, sectionCounts, sectionsFor, sortTopologies, studentsOf, viewTopologies,
 } from '../model';
 
 let clock = 0;
@@ -74,6 +74,8 @@ describe('library sections', () => {
       ['root', 'admin', 1, 0], ['tess', 'instructor', 3, 1], ['uma', 'instructor', 1, 1],
     ]);
     expect(lib.staff[1].studentCount).toBe(2);
+    // Nobody of their own: the largest class.
+    expect([classToWatch(lib.staff, 'root'), classToWatch(lib.staff, 'tess'), classToWatch([], 'root')]).toEqual(['tess', null, null]);
     expect(studentsOf(lib.students, 'uma').map((r) => r.username)).toEqual(['dana']);
     expect(studentsOf(lib.students, 'tess').map((r) => r.username)).toEqual(['alice']);
   });
