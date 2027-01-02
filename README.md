@@ -85,7 +85,9 @@ and everyone is an admin, which suits a lab on your own machine. Tear down with
 
 ### Accounts (classes, several instructors)
 
-To run classes from your machine, set the first admin's password:
+For a class, run AE3GIS as a server with `./start.sh --prod`:
+[Hosting AE3GIS for a class](docs/HOSTING.md) covers settings, HTTPS, backups and
+updates. Either way, set the first admin's password:
 
 ```bash
 AE3GIS_ADMIN_PASSWORD='choose-one' ./start.sh

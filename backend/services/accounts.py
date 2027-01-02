@@ -53,6 +53,8 @@ LAB_STATUSES = ("deploying", "deployed", "destroying")
 _SEEN_EVERY = timedelta(seconds=60)
 # The LoginLimiter key for wrong join codes (per client).
 _JOIN_CODE_KEY = "#join-code"
+# Wrong codes are counted for an address, which a whole classroom can share.
+_JOIN_CODE_FAILURES = 100
 
 
 @dataclass(frozen=True)
@@ -267,10 +269,10 @@ class LoginLimiter:
             self._failures.pop(key, None)
         return times
 
-    def check(self, username: str, client: str) -> None:
+    def check(self, username: str, client: str, *, max_failures: int | None = None) -> None:
         with self._lock:
             times = self._recent((username, client))
-            if len(times) >= self.max_failures:
+            if len(times) >= (max_failures or self.max_failures):
                 retry = int(times[0] + self.window_s - self._clock()) + 1
                 raise TooManyRequests(
                     "Too many failed sign-ins; try again in a few minutes",
@@ -331,7 +333,7 @@ def signup(
         raise Conflict("Accounts are off on this instance; no sign-up needed", code="accounts_off")
     if not any_signup_open(db):
         raise Forbidden("Sign-up is closed; ask your instructor to open it", code="signup_closed")
-    limiter.check(_JOIN_CODE_KEY, client)
+    limiter.check(_JOIN_CODE_KEY, client, max_failures=_JOIN_CODE_FAILURES)
     cls = class_by_code(db, join_code)
     if cls is None:
         limiter.failed(_JOIN_CODE_KEY, client)

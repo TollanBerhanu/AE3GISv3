@@ -9,9 +9,13 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
+from api.accounts import client_address
+from config import Settings
 from db.models import User, UserSession, utcnow
 from domain import passwords
+from engine.fake import FakeEngine
 from main import create_app
 from services.accounts import LoginLimiter
 from tests.conftest import (
@@ -386,7 +390,8 @@ def test_each_class_has_its_own_join_code(classroom):
 def test_wrong_join_codes_are_refused_for_a_while(classroom):
     c = classroom.client
     code = classroom.open_signup()
-    for _ in range(10):
+    # Far more than a class behind one address mistypes.
+    for _ in range(100):
         assert _signup(c, "eve", "zzzz-zzzz").json()["code"] == "bad_join_code"
     r = _signup(c, "eve", code)
     assert r.status_code == 429 and r.json()["code"] == "too_many_attempts"
@@ -413,6 +418,43 @@ def test_repeated_failed_sign_ins_are_refused_for_a_while(classroom):
         assert _login(c, "admin", "guess").status_code == 401
     r = _login(c, "admin", ADMIN_PASSWORD)
     assert r.status_code == 429 and r.json()["code"] == "too_many_attempts"
+
+
+@pytest.mark.parametrize(
+    ("hops", "header", "expected"),
+    [
+        (0, "9.9.9.9", "testclient"),  # nobody is believed
+        (1, "10.0.0.7", "10.0.0.7"),
+        (1, "1.1.1.1, 10.0.0.7", "10.0.0.7"),  # the first is the caller's claim
+        (2, "1.1.1.1, 10.0.0.7, 172.18.0.1", "10.0.0.7"),
+        (2, "10.0.0.7", "testclient"),  # did not come through both
+        (1, "", "testclient"),
+    ],
+)
+def test_who_is_calling_behind_proxies(hops, header, expected):
+    scope = {
+        "type": "http",
+        "client": ("testclient", 1),
+        "headers": [(b"x-forwarded-for", header.encode())],
+    }
+    settings = Settings(_env_file=None, proxy_hops=hops)
+    assert client_address(Request(scope), settings) == expected
+
+
+def test_wrong_guesses_elsewhere_do_not_lock_someone_out(tmp_path):
+    settings = make_settings(tmp_path, admin_password=ADMIN_PASSWORD, proxy_hops=1)
+    with TestClient(create_app(settings, FakeEngine())) as c:
+
+        def sign_in(password, address):
+            return c.post(
+                "/api/v1/auth/login",
+                json={"username": "admin", "password": password},
+                headers={"X-Forwarded-For": address},
+            ).status_code
+
+        assert {sign_in("guess", "10.0.0.7") for _ in range(10)} == {401}
+        assert sign_in(ADMIN_PASSWORD, "10.0.0.7") == 429
+        assert sign_in(ADMIN_PASSWORD, "10.0.0.8") == 200
 
 
 def test_students_change_their_password_and_other_sign_ins_end(classroom):

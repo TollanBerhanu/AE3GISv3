@@ -17,6 +17,7 @@ Developer onboarding and the full architecture rationale live in
 
 ```bash
 ./start.sh                                   # docker compose up (frontend :3000, backend :8000)
+./start.sh --prod                            # a server: built images, background, only :3000 reachable (docs/HOSTING.md)
 AE3GIS_ADMIN_PASSWORD=pw ./start.sh          # accounts on: admins, instructors, students (see Auth)
 AE3GIS_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=… ./start.sh   # the agent sidebar (see The agent)
 cd frontend && npm run dev                   # :5173
@@ -160,6 +161,9 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   first), `environment` (run
   metadata), `reconcile` (labs on the engine vs DB: tracked / orphan / stale;
   purge by lab hash), `events` (append-only log per topology),
+  `backups` (gzipped copies of the database in `data/backups/`: before a migration
+  (`main.create_app`) and daily, newest `AE3GIS_BACKUP_KEEP` of each kind;
+  `scripts/backup.py` lists, makes and restores them; Docker images are not in them),
   `agent/` (see The agent below), `api_tokens` (staff tokens for external agents:
   a `sessions` row with `purpose` `api`).
 - `db/` — SQLAlchemy models (`Topology`, `Job`, `Event`, `Registry`, `User`,
@@ -642,6 +646,9 @@ student); students sign up into the class whose code they type (bad codes go
 through the `LoginLimiter`). A temporary password (`must_change_password`: new
 account, any reset) must be replaced before anything else: `current_identity`
 returns 403 `password_change_required` outside `/auth/*`, WebSockets close 4003.
+Failed sign-ins are counted per username and address, behind nginx the one it saw
+(`AE3GIS_PROXY_HOPS`, set by the production compose only: elsewhere the backend's port
+is open and nobody's header is believed).
 scrypt passwords (`domain/passwords.py`, stdlib), opaque session tokens stored
 as sha256 (`sessions`). A request authenticates with `Authorization: Bearer`,
 `?token=` on GET and WebSockets only, or the web-UI cookie on the relay only
