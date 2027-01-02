@@ -883,6 +883,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exercises/{exercise_id}/ai-try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Try
+         * @description The AI student at work on it, else the last one's report (null: none yet).
+         */
+        get: operations["get_ai_try_api_v1_exercises__exercise_id__ai_try_get"];
+        put?: never;
+        /**
+         * Start Ai Try
+         * @description Let an AI with a student's view of the saved exercise try it, in a lab of its own
+         *     that is deployed for this and removed afterwards. Read it back with GET until
+         *     ``running`` is false. While one is at it, this returns that one. 409 ``agent_off``
+         *     without a model, ``ai_student_busy`` when enough are at work on this host.
+         */
+        post: operations["start_ai_try_api_v1_exercises__exercise_id__ai_try_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/ai-try/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Ai Try
+         * @description Stop it where it is; what it did so far stays readable, and its lab goes.
+         */
+        post: operations["stop_ai_try_api_v1_exercises__exercise_id__ai_try_stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exercises/{exercise_id}/progress": {
         parameters: {
             query?: never;
@@ -2826,6 +2873,133 @@ export interface components {
             explanation?: string | null;
             /** Topology Id */
             topology_id?: string | null;
+        };
+        /** AiTryGoal */
+        AiTryGoal: {
+            /** Answer */
+            answer?: string | null;
+            /**
+             * Hint
+             * @default false
+             */
+            hint: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "choice" | "written";
+            /** Met */
+            met: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Title */
+            title: string;
+            /**
+             * Tries
+             * @default 0
+             */
+            tries: number;
+            /** Verdict */
+            verdict?: ("clear" | "unclear" | "stuck") | null;
+        };
+        /**
+         * AiTryOut
+         * @description An AI student's go at an exercise (``services.ai_student``).
+         */
+        AiTryOut: {
+            /** Ended */
+            ended?: ("finished" | "limit" | "silent" | "stopped" | "problem") | null;
+            /** Exercise Version */
+            exercise_version: number;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Goals
+             * @default []
+             */
+            goals: components["schemas"]["AiTryGoal"][];
+            /**
+             * Met
+             * @default 0
+             */
+            met: number;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Outdated
+             * @default false
+             */
+            outdated: boolean;
+            /**
+             * Overall
+             * @default
+             */
+            overall: string;
+            /** Problem */
+            problem?: string | null;
+            /** Running */
+            running: boolean;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "deploy" | "setup" | "work" | "submit" | "done";
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Steps
+             * @default []
+             */
+            steps: components["schemas"]["AiTryStep"][];
+            /** Time S */
+            time_s?: number | null;
+            /** Total */
+            total: number;
+            /**
+             * Usage
+             * @default {}
+             */
+            usage: {
+                [key: string]: number;
+            };
+        };
+        /** AiTryStep */
+        AiTryStep: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "say" | "command" | "read" | "check" | "answer" | "hint";
+            /** Ok */
+            ok?: boolean | null;
+            /**
+             * Output
+             * @default
+             */
+            output: string;
+            /** Text */
+            text: string;
+            /**
+             * Where
+             * @default
+             */
+            where: string;
         };
         /** ApiTokenCreated */
         ApiTokenCreated: {
@@ -8758,6 +8932,105 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_try_api_v1_exercises__exercise_id__ai_try_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTryOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_ai_try_api_v1_exercises__exercise_id__ai_try_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_ai_try_api_v1_exercises__exercise_id__ai_try_stop_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTryOut"] | null;
+                };
             };
             /** @description Validation Error */
             422: {

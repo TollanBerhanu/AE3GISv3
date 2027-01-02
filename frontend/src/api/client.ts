@@ -34,6 +34,8 @@ export type NodeCommand = S['NodeCommand'];
 export type GoalCheck = S['ReachCheck'] | S['CommandCheck'];
 export type CheckResult = S['CheckResultOut'];
 export type ExerciseTest = S['ExerciseTestOut'];
+/** An AI student's go at an exercise, and its report. */
+export type AiTry = S['AiTryOut'];
 export type ExerciseProgress = S['ExerciseProgressOut'];
 export type StudentProgress = S['StudentProgress'];
 export type ProgressTry = S['ProgressTry'];
@@ -501,6 +503,18 @@ export function testExercise(topologyId: string, exercise: ExerciseInput): Promi
 }
 export function getExerciseTest(topologyId: string): Promise<ExerciseTest | null> {
   return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-test`);
+}
+const aiTryOf = (id: string) => `${V1}/exercises/${encodeURIComponent(id)}/ai-try`;
+/** The AI student at work on an exercise, else the last one's report (null: none yet). */
+export function getAiTry(id: string): Promise<AiTry | null> {
+  return request(aiTryOf(id));
+}
+/** Let one try it, in a lab of its own; the one at work if there is one. */
+export function startAiTry(id: string): Promise<AiTry> {
+  return request(aiTryOf(id), { method: 'POST' });
+}
+export function stopAiTry(id: string): Promise<AiTry | null> {
+  return request(`${aiTryOf(id)}/stop`, { method: 'POST' });
 }
 /** Every student of the class with their tries, the first one first. */
 export function getExerciseProgress(id: string): Promise<ExerciseProgress> {

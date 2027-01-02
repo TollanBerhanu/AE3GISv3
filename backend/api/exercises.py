@@ -17,6 +17,7 @@ from api.access import can_own, owned_topology
 from api.deps import get_db, get_runner, get_settings
 from api.errors import NotFound
 from api.schemas import (
+    AiTryOut,
     CheckResultOut,
     ExerciseAnswerIn,
     ExerciseDetail,
@@ -267,9 +268,41 @@ async def delete_exercise(
     ex: Exercise = Depends(_own_exercise),
 ):
     """Delete it with every student's tries and the labs they submitted."""
+    runner.ai_student.stop(ex)
     exercises.delete(db, ex)
     runner.submissions.schedule_prune()
     return Response(status_code=204)
+
+
+# ── an AI student tries it ──────────────────────────────────────────
+
+
+@router.post("/exercises/{exercise_id}/ai-try", response_model=AiTryOut, status_code=202)
+async def start_ai_try(
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    identity: Identity = Depends(require_staff),
+    ex: Exercise = Depends(_own_exercise),
+):
+    """Let an AI with a student's view of the saved exercise try it, in a lab of its own
+    that is deployed for this and removed afterwards. Read it back with GET until
+    ``running`` is false. While one is at it, this returns that one. 409 ``agent_off``
+    without a model, ``ai_student_busy`` when enough are at work on this host."""
+    return runner.ai_student.start(db, identity, db.get(Topology, ex.topology_id), ex)
+
+
+@router.get("/exercises/{exercise_id}/ai-try", response_model=AiTryOut | None)
+def get_ai_try(runner: JobRunner = Depends(get_runner), ex: Exercise = Depends(_own_exercise)):
+    """The AI student at work on it, else the last one's report (null: none yet)."""
+    return runner.ai_student.state(ex)
+
+
+@router.post("/exercises/{exercise_id}/ai-try/stop", response_model=AiTryOut | None)
+async def stop_ai_try(
+    runner: JobRunner = Depends(get_runner), ex: Exercise = Depends(_own_exercise)
+):
+    """Stop it where it is; what it did so far stays readable, and its lab goes."""
+    return runner.ai_student.stop(ex)
 
 
 # ── how the class is doing ──────────────────────────────────────────

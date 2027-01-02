@@ -140,7 +140,10 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   §5.7d: `exercises` = writing them, tries, what a student may see, the class's
   progress; `exercise_runs` = checks, the lab setup, "Try it now" and "Test this
   exercise", in memory and **never jobs**, because students read jobs, logs and
-  events), `submissions` (the lab kept at Submit, per try, as files in `data/submissions/`
+  events), `ai_student` (an AI with a student's view and its own short tool list tries an
+  exercise in a scratch copy of the lab, retired from the start so nobody sees it and
+  `services.lessons` removes it; its report is `Exercise.ai_try`; in memory, never a job),
+  `submissions` (the lab kept at Submit, per try, as files in `data/submissions/`
   with images of its own; `prune` after anything that deletes tries; opening one makes the
   instructor their own topology of it, ARCHITECTURE §5.7d),
   `class_live` (ARCHITECTURE §5.7e: the class at work for its instructor, one reason per
@@ -522,7 +525,7 @@ accepted answer or an unopened hint).
   never kept in the browser). Exercises: `features/exercises` (ARCHITECTURE
   §6.9; `useExercises` keeps them current, `model.ts` is the pure part):
   Start, goals, Check my work, Submit, a clock; `useLessonStart` opens what a
-  lesson has when it opens; the author's form and the class's progress. Benchmarks
+  lesson has when it opens; the author's form, the class's progress and the AI student's report (`aiTry.ts`). Benchmarks
   have no UI on main: run and read them headless (`./bench.sh`).
   Datasets: `features/datasets` (ARCHITECTURE §6.8; staff): recipes in
   `topology.datasets`, stored as the API's `DatasetRecipe` (undoable,
@@ -620,7 +623,8 @@ accepted answer or an unopened hint).
   its student sees it; `busy` while something runs: poll), `…/{eid}/start|check|submit` (submit looks at the lab once more; `anyway`),
   `…/{eid}/goals/{gid}/answer|hint`; `exercises/{eid}` (GET/PUT/DELETE, the author's),
   `…/progress` (the class), `…/progress/{user}[/goals/{gid}]` (clear; met + comment),
-  `…/progress/{user}/tries/{n}/lab` (the submitted lab as a topology of the caller's own);
+  `…/progress/{user}/tries/{n}/lab` (the submitted lab as a topology of the caller's own),
+  `…/ai-try` (POST: an AI student tries it; GET: its state or last report; `/stop`);
   `topologies/{id}/exercise-check` (one goal now), `…/exercise-test` (solutions, then checks);
   `topologies/{id}/webui/{node}/{path}` (GET/POST: relay a node's own web UI, §ARCHITECTURE 5.9);
   WebSockets `topologies/ws/{id}/captures/{job}`, `…/traffic/{job}`,
