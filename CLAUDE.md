@@ -568,7 +568,7 @@ accepted answer or an unopened hint).
   open), `features/staff` (admin: the Staff section, add with a temporary
   password, role, reset, remove handing the work on; a page per staff member),
   `features/class/live` (the Students section's Live tab: the class at work, messages,
-  pause, stop labs), `features/class/now` (a student's side on every page: messages, the
+  pause, stop labs), `features/class/now` (a student's side on every page: messages, feedback on their work, the
   pause, "Ask for help"; ARCHITECTURE §6.10), `features/topology/SourceBanner`
   (a copy's "reset to latest", whose topology staff are viewing).
   The canvas badges captured links / busy nodes from the `activity` slice via
@@ -585,7 +585,7 @@ accepted answer or an unopened hint).
   `webui-cookie`; `class` (staff: the caller's class) — sign-up + join code,
   `students` (an admin: every student), `students/{id}/reset-password`,
   `DELETE students/{id}`; `class/live[?instructor=]` (GET, `/pause`, `/stop-labs`, `/messages`,
-  `/help/{user}`), `class/now` (a student: GET, `/help`, `/tutorial`); `users` (admin) — staff list, create (temporary
+  `/help/{user}`), `class/now` (a student: GET, `/help`, `/tutorial`, `/feedback`); `users` (admin) — staff list, create (temporary
   password), `PATCH {id}` role, `{id}/reset-password`, `DELETE {id}?transfer_to=`.
 - `topologies` — CRUD (+`version`), `import-json`, `validate` (body or stored),
   `plan`, `export?format=labspec|kathara|containerlab`, `runtime`, `events`,
