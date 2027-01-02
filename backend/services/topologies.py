@@ -65,7 +65,7 @@ def list_visible(db: Session, identity: Identity) -> list[Topology]:
 def summary_meta(db: Session, topos: list[Topology]) -> dict[str, dict[str, Any]]:
     """The account fields of each topology's summary (owner, published, source,
     update_available) and how many tutorials and exercises it has (a copy: its
-    lesson's), in three queries for any number of topologies."""
+    lesson's), in a few queries for any number of topologies."""
     known = owners(db, {t.owner_id for t in topos if t.owner_id})
     source_ids = {t.source_id for t in topos if t.source_id}
     versions: dict[str, int] = {}
@@ -73,6 +73,9 @@ def summary_meta(db: Session, topos: list[Topology]) -> dict[str, dict[str, Any]
         rows = db.execute(select(Topology.id, Topology.version).where(Topology.id.in_(source_ids)))
         versions = dict(rows.all())
     counted = exercises.count_by_topology(db, {t.source_id or t.id for t in topos})
+    # Whose work it was is for their instructor: not once the class can open it.
+    private = {t.submission_of for t in topos if t.submission_of and not t.published}
+    handed_in = exercises.submissions_of(db, private)
     meta: dict[str, dict[str, Any]] = {}
     for t in topos:
         owner = owner_out(known, t.owner_id)
@@ -86,6 +89,7 @@ def summary_meta(db: Session, topos: list[Topology]) -> dict[str, dict[str, Any]
             "holds_lab": holds_lab(t),
             "tutorials": len((t.data or {}).get("tutorials") or []),
             "exercises": counted.get(t.source_id or t.id, 0),
+            "submission": None if t.published else handed_in.get(t.submission_of),
         }
     return meta
 

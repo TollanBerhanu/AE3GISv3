@@ -956,6 +956,43 @@ def test_testing_again_tests_the_traffic_as_it_is_now(classroom, fake_engine):
         assert live_traffic(school.client, school.tess, school.lesson) == [service]
 
 
+def test_a_lesson_says_who_handed_in_and_what_is_left_to_read(school):
+    def results(who=None) -> dict | None:
+        r = school.client.get("/api/v1/topologies", headers=who or school.tess)
+        found = {t["id"]: t["results"] for t in r.json()}[school.lesson]
+        if found and who is None:
+            each = found.pop("exercises")
+            assert [e["title"] for e in each] == ["Close telnet", "Plain"]
+            assert found["to_read"] == sum(e["to_read"] for e in each)
+            assert each[1]["submitted"] == each[1]["to_read"] == 0
+        return found
+
+    school.create(plain())
+    assert results() is None
+    ana, ben = school.opened_by("ana"), school.opened_by("ben")
+    ana.do("/start")
+    ben.do("/start")
+    assert results() == {"submitted": 0, "to_read": 0}
+    ana.post("/goals/g4/answer", {"answer": "Anyone can read it"})
+    ana.submit()
+    assert results() == {"submitted": 1, "to_read": 1}
+    ana.do("/start")  # starting over is the same student
+    ana.post("/goals/g4/answer", {"answer": "No encryption"})
+    ana.submit()
+    assert results() == {"submitted": 1, "to_read": 2}
+    for number in (1, 2):
+        school.client.put(
+            f"/api/v1/exercises/{school.ex}/progress/{school.room.ids['ana']}/goals/g4",
+            json={"number": number, "met": number == 2},
+            headers=school.tess,
+        )
+    assert results() == {"submitted": 1, "to_read": 0}
+    # The class's business, not a student's; nor is a student's copy a lesson.
+    assert results(ana.headers) is None
+    mine = school.client.get("/api/v1/topologies", headers=school.tess).json()
+    assert all(t["results"] is None for t in mine if t["source_id"])
+
+
 # ── secrecy ─────────────────────────────────────────────────────────────
 
 

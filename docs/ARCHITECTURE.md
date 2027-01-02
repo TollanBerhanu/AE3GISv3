@@ -1087,7 +1087,13 @@ records, `services/exercise_runs.py` what runs in a lab.
     (`engine.tag_images`), and an image goes with its last tag, so neither
     deleting that topology nor clearing the try takes anything from the other. The
     next click opens the same one, starting from what was submitted unless it is up or
-    has a save of its own.
+    has a save of its own. `Topology.submission_of` names the try, and records and
+    summaries say whose lab it is (`submission`): a column rather than something in
+    `data`, which a published topology's students read and a duplicate carries along.
+    Once it is published nobody is told.
+- **What is left to grade** shows on the lesson: the topology list gives staff, for
+  each topology whose exercises somebody started, how many students handed in and how
+  many written answers nobody has read (`results`, `exercises.results_by_topology`).
 - **Editing** an exercise students are working on applies at once. `goal_key`
   fingerprints what decides a goal (its check, accepted answers or right choices): change that
   and it is checked anew, reword it and it stays met. A submitted try keeps the
@@ -1765,7 +1771,12 @@ and on the way out of the page. `answers.ts` keeps them outside React until the 
 has them, tries again while it is away, and lets a box show the server's answer unless
 it holds something newer, so two tabs agree.
 `ProgressSheet` is the class, where a student's
-row opens to their answers and **Open lab**, the lab as they submitted it. Exercises
+row opens to their answers and **Open lab**, the lab as they submitted it. The whole
+table shows the first try (what they could do by themselves) or the latest, and says
+which; **Download** writes both to a CSV (`results.ts`). Comments not saved yet are kept
+outside React until they are. It opens from the exercise, from the lesson's card in the
+library ("4 submitted · 2 to read") and from an opened lab, whose `SubmissionBanner`
+says whose it is and that their programs aren't running. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what
 every exercise needs; a goal's hint, explanation and solution are in its ⋯ menu until
 they exist, and the time limit, tutor, when results show and lab preparation under

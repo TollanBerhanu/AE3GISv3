@@ -567,6 +567,84 @@ def count_by_topology(db: Session, topology_ids: set[str]) -> dict[str, int]:
     return dict(rows.all())
 
 
+def results_by_topology(db: Session, topology_ids: set[str]) -> dict[str, Json]:
+    """For the instructor, per lesson and for each of its exercises: how many students
+    handed it in, and how many written answers nobody has read. Lessons whose exercises
+    nobody has started are left out."""
+    found = db.scalars(
+        select(Exercise)
+        .where(Exercise.topology_id.in_(topology_ids))
+        .order_by(Exercise.created_at, Exercise.id)
+    ).all()
+    of_students = (
+        ExerciseTry.exercise_id.in_([ex.id for ex in found]),
+        ExerciseTry.user_id.in_(select(User.id).where(User.role == "student")),
+    )
+    started: set[str] = set()
+    handed_in: dict[str, set[str]] = defaultdict(set)
+    for ex_id, user_id, at in db.execute(
+        select(ExerciseTry.exercise_id, ExerciseTry.user_id, ExerciseTry.submitted_at).where(
+            *of_students
+        )
+    ):
+        started.add(ex_id)
+        if at is not None:
+            handed_in[ex_id].add(user_id)
+    # Only these have anything to read; what a try holds is large enough to skip the rest.
+    by_id = {ex.id: ex for ex in found if any(g["kind"] == "written" for g in ex.goals or [])}
+    unread: dict[str, int] = defaultdict(int)
+    for t in db.scalars(
+        select(ExerciseTry).where(*of_students, ExerciseTry.exercise_id.in_(list(by_id)))
+    ):
+        unread[t.exercise_id] += sum(
+            domain.to_read(g, (t.progress or {}).get(g["id"]))
+            for g in _goals_of(by_id[t.exercise_id], t)
+        )
+    lessons: dict[str, list[Exercise]] = defaultdict(list)
+    for ex in found:
+        lessons[ex.topology_id].append(ex)
+    return {
+        tid: {
+            "submitted": len(set().union(*(handed_in[ex.id] for ex in exs))),
+            "to_read": sum(unread[ex.id] for ex in exs),
+            "exercises": [
+                {
+                    "id": ex.id,
+                    "title": ex.title,
+                    "submitted": len(handed_in[ex.id]),
+                    "to_read": unread[ex.id],
+                }
+                for ex in exs
+            ],
+        }
+        for tid, exs in lessons.items()
+        if any(ex.id in started for ex in exs)
+    }
+
+
+def submissions_of(db: Session, try_ids: set[str]) -> dict[str, Json]:
+    """Whose submitted lab each of these tries is, and for which exercise."""
+    if not try_ids:
+        return {}
+    rows = db.execute(
+        select(ExerciseTry, Exercise, User.username)
+        .join(Exercise, Exercise.id == ExerciseTry.exercise_id)
+        .join(User, User.id == ExerciseTry.user_id)
+        .where(ExerciseTry.id.in_(try_ids))
+    )
+    return {
+        t.id: {
+            "topology_id": ex.topology_id,
+            "exercise_id": ex.id,
+            "title": ex.title,
+            "user_id": t.user_id,
+            "username": name,
+            "number": t.number,
+        }
+        for t, ex, name in rows
+    }
+
+
 def student_views(
     db: Session, runner: JobRunner, topo: Topology, exercise_ids: list[str] | None = None
 ) -> list[Json]:
@@ -706,10 +784,7 @@ def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
                 "answer": p.get("answer"),
                 "answered_at": p.get("answered_at"),
                 "comment": p.get("comment") or None,
-                "to_read": g["kind"] == "written"
-                and bool(p.get("answer"))
-                and not p.get("met_at")
-                and (p.get("reviewed_at") or "") < (p.get("answered_at") or ""),
+                "to_read": domain.to_read(g, p),
             }
         )
     took = domain.goal_times(t.started_at, done)

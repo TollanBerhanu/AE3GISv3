@@ -4296,6 +4296,35 @@
         "title": "ExerciseProgressOut",
         "type": "object"
       },
+      "ExerciseResults": {
+        "description": "How many students handed an exercise in, and how many written answers their\ninstructor hasn't read.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "to_read": {
+            "title": "To Read",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "submitted",
+          "to_read"
+        ],
+        "title": "ExerciseResults",
+        "type": "object"
+      },
       "ExerciseSetup": {
         "description": "What happens in the lab when a student starts, unseen by them.",
         "properties": {
@@ -6165,6 +6194,33 @@
           "stale"
         ],
         "title": "LabsReport",
+        "type": "object"
+      },
+      "LessonResults": {
+        "description": "The same over all exercises of a lesson (``submitted``: students, each once).",
+        "properties": {
+          "exercises": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseResults"
+            },
+            "title": "Exercises",
+            "type": "array"
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "integer"
+          },
+          "to_read": {
+            "title": "To Read",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "submitted",
+          "to_read",
+          "exercises"
+        ],
+        "title": "LessonResults",
         "type": "object"
       },
       "LinkConditionsIn": {
@@ -8910,6 +8966,45 @@
         "title": "StudentsOut",
         "type": "object"
       },
+      "SubmissionOf": {
+        "description": "Whose submitted lab a topology is, opened by their instructor from the results\nof an exercise (``topology_id``: the lesson it is on).",
+        "properties": {
+          "exercise_id": {
+            "title": "Exercise Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "topology_id": {
+            "title": "Topology Id",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topology_id",
+          "exercise_id",
+          "title",
+          "user_id",
+          "username",
+          "number"
+        ],
+        "title": "SubmissionOf",
+        "type": "object"
+      },
       "SubmittedLab": {
         "description": "The copy of a student's lab kept at Submit (``none``: there was no lab).",
         "properties": {
@@ -9050,6 +9145,16 @@
             "title": "Published",
             "type": "boolean"
           },
+          "results": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LessonResults"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "saved": {
             "anyOf": [
               {
@@ -9074,6 +9179,16 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubmissionOf"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tutorials": {
             "default": 0,
@@ -9147,6 +9262,16 @@
             "title": "Published",
             "type": "boolean"
           },
+          "results": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LessonResults"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_id": {
             "anyOf": [
               {
@@ -9161,6 +9286,16 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubmissionOf"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tutorials": {
             "default": 0,

@@ -111,6 +111,10 @@ class Topology(Base):
     # A student's copy whose lesson was unpublished or deleted: hidden at once,
     # its lab destroyed and the row deleted in the background (services.lessons).
     retired_at = Column(UtcDateTime, nullable=True)
+    # The try whose submitted lab this is, opened by the student's instructor
+    # (services.submissions). Never in ``data``, which a published topology's
+    # students read and a duplicate carries along.
+    submission_of = Column(String, nullable=True)
     created_at = Column(UtcDateTime, default=utcnow)
     updated_at = Column(UtcDateTime, default=utcnow, onupdate=utcnow)
 

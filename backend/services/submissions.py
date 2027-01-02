@@ -261,6 +261,7 @@ class Submissions:
                     data={"name": name, **record["design"]},  # the editor shows the data's
                     owner_id=identity.owner_id,
                 )
+            topo.submission_of = t.id
             saved, tags = saved_state.moved(record["saved"], saved_state.repository(topo.id))
             try:
                 await self.runner.engine.tag_images({s: d for s, d in tags.items() if present[s]})

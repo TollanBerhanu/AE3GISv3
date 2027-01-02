@@ -101,6 +101,34 @@ def test_the_instructor_opens_what_was_handed_in(school, fake_engine):
     call(school, "GET", f"/topologies/{opened['id']}", 404, ana.headers)
 
 
+def test_an_opened_lab_says_whose_it_is(school):
+    ana = school.opened_by("ana")
+    hand_in(ana)
+    opened = open_lab(school)
+    of = {
+        "topology_id": school.lesson,
+        "exercise_id": school.ex,
+        "title": "Plain",
+        "user_id": school.room.ids["ana"],
+        "username": "ana",
+        "number": 1,
+    }
+    url = f"/topologies/{opened['id']}"
+    assert opened["submission"] == of == call(school, "GET", url, 200)["submission"]
+    listed = {t["id"]: t for t in call(school, "GET", "/topologies", 200)}
+    assert listed[opened["id"]]["submission"] == of
+    assert listed[school.lesson]["submission"] is None
+    assert call(school, "POST", f"{url}/copy", 201)["submission"] is None
+    # Shown to the class, it no longer tells whose work it was.
+    call(school, "PUT", f"{url}/published", 200, json={"published": True})
+    seen = {t["id"]: t for t in call(school, "GET", "/topologies", 200, ana.headers)}
+    assert seen[opened["id"]]["submission"] is None
+    call(school, "PUT", f"{url}/published", 200, json={"published": False})
+    # And nothing of it is left once the try is gone.
+    call(school, "DELETE", f"/exercises/{school.ex}/progress/{of['user_id']}", 204)
+    assert call(school, "GET", url, 200)["submission"] is None
+
+
 def test_what_the_instructor_does_there_leaves_the_copy(school):
     hand_in(school.opened_by("ana"))
     kept = copies(school)
