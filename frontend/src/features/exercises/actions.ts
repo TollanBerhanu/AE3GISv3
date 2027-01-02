@@ -5,7 +5,8 @@ import * as api from '@/api/client';
 import { startPolling } from '@/features/deployment/statusPolling';
 import { useAppStore } from '@/store';
 import { toast } from '@/ui';
-import { cleaned, draftDirty, fromFile, inputOf, newExercise, runningExercise, toFile } from './model';
+import { forgetAnswers, saveAnswers } from './answers';
+import { cleaned, draftDirty, fromFile, inputOf, newExercise, phaseOf, runningExercise, toFile } from './model';
 
 const BUSY_MS = 700;
 
@@ -18,10 +19,23 @@ export function openExercisesPanel(): void {
   st.setExercisesOpen(true);
 }
 
+// Counts what calls brought back, so a list read before one of them never
+// undoes it on screen (an answer just saved, a goal just met).
+let changes = 0;
+function show(topologyId: string, view: api.ExerciseView): void {
+  changes += 1;
+  useAppStore.getState().putExercise(topologyId, view);
+}
+
 /** Load the open topology's exercises (again). Quiet: a failure keeps what is shown. */
 export async function loadExercises(topologyId: string): Promise<void> {
   try {
-    const found = await api.listExercises(topologyId);
+    let before = changes;
+    let found = await api.listExercises(topologyId);
+    for (let i = 0; i < 2 && before !== changes; i += 1) {
+      before = changes;
+      found = await api.listExercises(topologyId);
+    }
     if (useAppStore.getState().backendId !== topologyId) return;
     useAppStore.getState().setExercises(topologyId, found);
     for (const e of found) if (e.busy) void untilDone(topologyId, e.id);
@@ -43,11 +57,11 @@ function untilDone(topologyId: string, id: string): Promise<void> {
       // The server restarting under us: give it a while, then show what we have.
       if (!view && ++failures > 20) {
         const last = useAppStore.getState().exercises.find((e) => e.id === id);
-        if (last) useAppStore.getState().putExercise(topologyId, { ...last, busy: null, problem: 'The server stopped answering. Try again' });
+        if (last) show(topologyId, { ...last, busy: null, problem: 'The server stopped answering. Try again' });
         return;
       }
       if (!view) continue;
-      useAppStore.getState().putExercise(topologyId, view);
+      show(topologyId, view);
       if (!view.busy) return;
     }
   })().finally(() => waiting.delete(id));
@@ -63,7 +77,7 @@ async function act(id: string, call: Call, failed: string): Promise<boolean> {
   if (!topologyId) return false;
   try {
     const view = await call(topologyId, id);
-    useAppStore.getState().putExercise(topologyId, view);
+    show(topologyId, view);
     if (view.busy) await untilDone(topologyId, id);
     return true;
   } catch (err) {
@@ -75,6 +89,10 @@ async function act(id: string, call: Call, failed: string): Promise<boolean> {
 }
 
 export async function startExercise(id: string): Promise<boolean> {
+  const before = useAppStore.getState();
+  const known = before.exercises.find((e) => e.id === id);
+  // Preparing the lab again goes on with the same try; anything else is a new one.
+  if (before.backendId && known && phaseOf(known) !== 'running') forgetAnswers(before.backendId, id);
   if (!(await act(id, api.startExercise, "Couldn't start the exercise"))) return false;
   // Preparing the lab ends what another exercise had running in it: that one says so now.
   const { backendId, exercises } = useAppStore.getState();
@@ -85,6 +103,11 @@ export const checkWork = (id: string) => act(id, api.checkExercise, "Couldn't ch
 /** Ends the try, unless the last look at the lab finds something to tell first
  *  (`anyway` skips that question). Whether it is submitted; null when the call failed. */
 export async function submitExercise(id: string, anyway: boolean): Promise<boolean | null> {
+  const topologyId = useAppStore.getState().backendId;
+  if (topologyId && !(await saveAnswers(topologyId, id))) {
+    toast.error("Couldn't submit", { description: "An answer isn't saved yet, because the server can't be reached. Try again in a moment." });
+    return null;
+  }
   if (!(await act(id, (t, e) => api.submitExercise(t, e, anyway), "Couldn't submit"))) return null;
   const st = useAppStore.getState();
   const submitted = !!st.exercises.find((e) => e.id === id)?.current_try?.submitted_at;
@@ -95,6 +118,20 @@ export async function submitExercise(id: string, anyway: boolean): Promise<boole
 export const openHint = (id: string, goalId: string) => act(id, (t, e) => api.openGoalHint(t, e, goalId), "Couldn't open the hint");
 export const answerGoal = (id: string, goalId: string, answer: string) =>
   act(id, (t, e) => api.answerGoal(t, e, goalId, answer), "Couldn't send your answer");
+
+/** One that saves by itself (`answers.ts` decides when, and tries again). Only
+ *  the server saying no is worth a message: the box may be about to close. */
+export async function sendAnswer(topologyId: string, id: string, goalId: string, answer: string, leaving: boolean): Promise<void> {
+  try {
+    show(topologyId, await api.answerGoal(topologyId, id, goalId, answer, leaving));
+  } catch (err) {
+    if (err instanceof api.ApiError && err.status >= 400 && err.status < 500) {
+      toast.error("Couldn't save your answer", { id: `answer:${goalId}`, description: api.errorMessage(err) });
+      void loadExercises(topologyId);
+    }
+    throw err;
+  }
+}
 
 // ── writing them ──
 

@@ -1736,8 +1736,11 @@ shows the lab live, exactly as with a tutorial. `ExerciseWork` is what a student
 sees and `ExerciseEditor` the form (its draft stays in the store until saved,
 and leaving the editor asks first). A goal shows its number until there is
 something to say about it, and a line on where it is met: radio buttons and boxes
-are only ever a question's choices. While results wait for Submit, answers save by
-themselves and the count is of questions answered (`model.isSealed`, `countOf`).
+are only ever a question's choices. Written answers, and every answer while results
+wait for Submit (`model.isSealed`), save by themselves: on a pause, on leaving the box
+and on the way out of the page. `answers.ts` keeps them outside React until the server
+has them, tries again while it is away, and lets a box show the server's answer unless
+it holds something newer, so two tabs agree.
 `ProgressSheet` is the class, where a student's
 row opens to their answers and **Open lab**, the lab as they submitted it. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what

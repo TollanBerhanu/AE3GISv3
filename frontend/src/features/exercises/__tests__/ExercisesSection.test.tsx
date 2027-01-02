@@ -9,6 +9,7 @@ import { useAppStore } from '@/store';
 import { CATALOG } from '@/test/catalogFixture';
 import { TooltipProvider } from '@/ui';
 import { openExercisesPanel } from '../actions';
+import { forgetAnswers } from '../answers';
 import { ExercisesSection } from '../ExercisesSection';
 import { withWay } from '../model';
 
@@ -46,6 +47,7 @@ beforeEach(() => {
   applyCatalog(CATALOG);
   S().newTopology('Test');
   S().resetExerciseSession();
+  forgetAnswers();
   useAppStore.setState({ catalog: CATALOG, catalogStatus: 'ready', backendId: 't1', deployStatus: 'deployed', authRequired: false, user: null, owner: null, sourceId: null });
 });
 afterEach(() => { setPulseSocket(null); vi.restoreAllMocks(); });
@@ -172,7 +174,7 @@ describe('a student', () => {
     // Answers save by themselves, and stay open to change.
     const send = vi.spyOn(api, 'answerGoal').mockResolvedValue(sealed([{ ...pick, answer: 'Telnet' }, port, lab]));
     fireEvent.click(screen.getByRole('radio', { name: 'Telnet' }));
-    expect(send).toHaveBeenLastCalledWith('t1', 'e1', 'g1', 'Telnet');
+    expect(send).toHaveBeenLastCalledWith('t1', 'e1', 'g1', 'Telnet', false);
     expect(await screen.findByText('Saved')).toBeInTheDocument();
     expect(screen.getByText('1 of 2 questions answered')).toBeInTheDocument();
     expect(screen.queryByText(/Not quite|Not right|goals met/)).not.toBeInTheDocument();
@@ -180,7 +182,7 @@ describe('a student', () => {
     const box = screen.getByRole('textbox', { name: 'Answer: Which port?' });
     fireEvent.change(box, { target: { value: '22' } });
     fireEvent.blur(box);
-    expect(send).toHaveBeenLastCalledWith('t1', 'e1', 'g2', '22');
+    expect(send).toHaveBeenLastCalledWith('t1', 'e1', 'g2', '22', false);
 
     const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(sealed(
       [{ ...pick, answer: 'Telnet', outcome: 'unmet' }, { ...port, answer: '22', met: true }, { ...lab, met: true }],
@@ -191,7 +193,7 @@ describe('a student', () => {
     expect(dialog).toHaveTextContent('shows your results');
     expect(dialog).toHaveTextContent('1 question isn’t answered.');
     fireEvent.click(within(dialog).getByRole('button', { name: /Submit/ }));
-    expect(submit).toHaveBeenCalled();
+    await waitFor(() => expect(submit).toHaveBeenCalled());
     expect(await screen.findByText(/2 of 3 goals met/)).toBeInTheDocument();
     expect(screen.getByText('Not right')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Choices' })).getByText('Telnet')).toHaveTextContent('(your answer)');
@@ -221,7 +223,7 @@ describe('a student', () => {
     fireEvent.change(box, { target: { value: 'Because' } });
     expect(screen.getByText('Not saved yet')).toBeInTheDocument();
     fireEvent.blur(box);
-    expect(send).toHaveBeenCalledWith('t1', 'e1', 'g1', 'Because');
+    expect(send).toHaveBeenCalledWith('t1', 'e1', 'g1', 'Because', false);
     expect(await screen.findByText('Saved')).toBeInTheDocument();
     fireEvent.blur(box);
     expect(send).toHaveBeenCalledTimes(1);
@@ -241,7 +243,7 @@ describe('a student', () => {
     const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(view({ current_try: { ...TRY, submitted_at: NOW }, goals: [goal({ met: true, explanation: 'Why' })] }));
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Submit' }));
-    expect(submit).toHaveBeenCalledWith('t1', 'e1', false);
+    await waitFor(() => expect(submit).toHaveBeenCalledWith('t1', 'e1', false));
     expect(await screen.findByText(/submitted/)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Why')).toBeInTheDocument();
@@ -278,7 +280,7 @@ describe('a student', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Your lab isn’t deployed, so a goal can’t be checked again. Your instructor will see that/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Submit anyway' }));
-    expect(submit).toHaveBeenCalledWith('t1', 'e1', true);
+    await waitFor(() => expect(submit).toHaveBeenCalledWith('t1', 'e1', true));
   });
 
   it('knows whether the instructor gets a copy of the lab', async () => {

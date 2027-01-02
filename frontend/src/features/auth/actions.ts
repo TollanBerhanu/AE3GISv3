@@ -7,6 +7,7 @@ import { useAppStore } from '@/store';
 import { toast } from '@/ui';
 import { disposeAllSessions } from '@/features/terminal/sessions';
 import { stopPolling } from '@/features/deployment/statusPolling';
+import { forgetAnswers } from '@/features/exercises/answers';
 
 let restoring: Promise<void> | null = null;
 
@@ -67,6 +68,7 @@ export async function signUp(username: string, password: string, joinCode: strin
 function teardown(): void {
   disposeAllSessions();
   stopPolling();
+  forgetAnswers();
   const s = useAppStore.getState();
   s.clearBackend();
   s.closeAllDockTabs();

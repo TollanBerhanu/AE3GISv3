@@ -1,9 +1,11 @@
 // Keeps the open topology's exercises current: loaded with it, again when its lab
 // is deployed (a setup may be due), and now and then while the panel is open, so
-// a student sees their instructor's comments and edits.
+// a student sees their instructor's comments and edits. Coming back to the window
+// looks again: they may have gone on in another one.
 import { useEffect } from 'react';
 import { useAppShallow } from '@/store/selectors';
 import { loadExercises } from './actions';
+import { useAnswersOnTheWayOut } from './answers';
 
 const REFRESH_MS = 20_000;
 
@@ -16,11 +18,16 @@ export function useExercises(): void {
   }));
   useEffect(() => {
     if (!backendId) return;
-    void loadExercises(backendId);
-    if (!open) return;
-    const timer = setInterval(() => void loadExercises(backendId), REFRESH_MS);
-    return () => clearInterval(timer);
+    const load = () => void loadExercises(backendId);
+    load();
+    window.addEventListener('focus', load);
+    const timer = open ? setInterval(load, REFRESH_MS) : undefined;
+    return () => {
+      window.removeEventListener('focus', load);
+      clearInterval(timer);
+    };
   }, [backendId, deployedAt, deployed, open]);
+  useAnswersOnTheWayOut();
 }
 
 /** Whether the caller works on the open topology's exercises (its owner), only

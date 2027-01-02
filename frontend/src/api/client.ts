@@ -410,9 +410,10 @@ export function startExercise(topologyId: string, id: string): Promise<ExerciseV
 export function checkExercise(topologyId: string, id: string): Promise<ExerciseView> {
   return request(`${exerciseAt(topologyId, id)}/check`, { method: 'POST' });
 }
-/** `keepalive`: sent even as the page goes away. */
+/** `keepalive`: sent even as the page goes away. A server that hangs counts as
+ *  unreachable: whoever waits for this to be saved gets to try again. */
 export function answerGoal(topologyId: string, id: string, goalId: string, answer: string, keepalive = false): Promise<ExerciseView> {
-  return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/answer`, { ...json({ answer }), keepalive });
+  return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/answer`, { ...json({ answer }), keepalive, signal: AbortSignal.timeout(15_000) });
 }
 export function openGoalHint(topologyId: string, id: string, goalId: string): Promise<ExerciseView> {
   return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/hint`, { method: 'POST' });
