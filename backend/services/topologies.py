@@ -36,10 +36,6 @@ def get_or_404(db: Session, topology_id: str) -> Topology:
     return topo
 
 
-def list_all(db: Session) -> list[Topology]:
-    return list(db.scalars(select(Topology).order_by(Topology.updated_at.desc())))
-
-
 def list_visible(db: Session, identity: Identity) -> list[Topology]:
     """Everything for an admin; an instructor's own and their students'; a
     student's own plus what their instructor published. Retired lesson copies

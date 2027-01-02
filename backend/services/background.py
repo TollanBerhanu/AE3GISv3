@@ -45,9 +45,6 @@ log = logging.getLogger(__name__)
 KIND = "background"
 MARKER = marked.MARKER
 OUTPUT_TAIL = 4000  # bytes of each item's latest output kept
-# Kills every process in the node whose environment carries the marker, of any
-# run (this shell's own does not); see services/marked.
-KILL_MARKED = marked.kill_script()
 
 # Running runs' item views, by job id (reads while the run is live start here).
 _ACTIVE: dict[str, list[dict[str, Any]]] = {}

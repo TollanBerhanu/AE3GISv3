@@ -12,7 +12,6 @@ from engine.base import DeploymentEngine
 from services.artifacts import ArtifactStore
 from services.images import ImageManager
 from services.jobs import JobRunner
-from services.live import LiveHub
 from services.registries import RegistryManager
 
 
@@ -46,7 +45,3 @@ def get_registries(request: Request) -> RegistryManager:
 
 def get_artifacts(request: Request) -> ArtifactStore:
     return request.app.state.artifacts
-
-
-def get_live(request: Request) -> LiveHub:
-    return request.app.state.live

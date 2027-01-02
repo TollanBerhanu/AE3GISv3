@@ -63,7 +63,6 @@ HOST_NAME, NODES_NAME, IFACES_NAME, MARKERS_NAME = (
     "ifaces.csv",
     "markers.csv",
 )
-CSV_NAMES = (HOST_NAME, NODES_NAME, IFACES_NAME, MARKERS_NAME)
 REFRESH_S = 10.0  # re-read container labels at least this often
 UNKNOWN_REFRESH_S = 2.0  # …and sooner when an unknown container shows up
 FIRST_SWEEP_TIMEOUT_S = 30.0
