@@ -74,7 +74,13 @@ def test_restoring_replaces_the_database_and_keeps_what_was_there(tmp_path):
     assert _names(db_path) == ["new", "old"]
 
 
-@pytest.mark.parametrize("content", [b"not gzip", gzip.compress(b"not a database" * 500)])
+# Named: a gzip file holds the time it was made, and a test's name has to be the same
+# in every process that runs the tests.
+@pytest.mark.parametrize(
+    "content",
+    [b"not gzip", gzip.compress(b"not a database" * 500)],
+    ids=["not gzip", "not a database"],
+)
 def test_a_damaged_copy_changes_nothing(tmp_path, content):
     db_path, where = tmp_path / "a.db", tmp_path / "backups"
     _write(db_path, "mine")
