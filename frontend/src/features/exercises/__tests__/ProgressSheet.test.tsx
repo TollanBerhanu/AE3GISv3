@@ -142,6 +142,20 @@ it('a spreadsheet gets every kept try, a column per goal, and nothing it would r
   expect(resultsCsv(data)).toContain("\r\n'=cmd,not started");
 });
 
+it('shows what is a student’s own, in their work and in the file', async () => {
+  const data = progress();
+  data.students[0].tries[2].values = { port: '8123', flag: 'k7mzq2xw' };
+  const lines = resultsCsv(data).split('\r\n');
+  expect(lines[0]).toMatch(/,2\. Why\?,port,flag$/);
+  expect([lines[2], lines[3]].map((l) => l.split(',').slice(-2))).toEqual([['', ''], ['8123', 'k7mzq2xw']]);
+  vi.mocked(api.getExerciseProgress).mockResolvedValue(data);
+  sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'dana’s work' }));
+  fireEvent.click(tried('dana'));
+  fireEvent.click(await screen.findByRole('option', { name: /Try 3/ }));
+  expect(screen.getByLabelText('What is dana’s own')).toHaveTextContent('port8123flagk7mzq2xw');
+});
+
 describe('an opened lab', () => {
   const of = { topology_id: 'l1', exercise_id: 'e1', title: 'Share a page', user_id: 'u1', username: 'dana', number: 3 };
 

@@ -371,7 +371,8 @@ member's join code, sign-up switch and `paused_at`) with its `ClassMessage`s. St
 any failure → `error` (destroy from `error` cleans up). `jobs` and `events`
 tables record every long operation. Exercises are the one thing about a topology
 that is **not** in its JSON: students can read that, and an exercise holds the
-answers (`exercises`, `exercise_tries`; a student's view (`ExerciseView`) never carries a check, an
+answers (`exercises`, `exercise_tries`; `exercises.per_student`: values each student has
+their own of, filled in by `services.exercises.theirs`; a student's view (`ExerciseView`) never carries a check, an
 accepted answer or an unopened hint).
 
 ### Frontend (`frontend/src`, feature-based)
@@ -724,7 +725,6 @@ tutor answers 403 `tutor_paused` there while one that leaves it out is in progre
 
 ## Deferred (rebuild on the engine abstraction later)
 Firewall editor, pushing steps to every student's terminal,
-exercises: values that differ per student, authoring them through the agent,
 several classes per instructor / moving students between classes / lessons shared between staff, a full web-UI proxy (node web UIs are
 viewable via an exec relay, see ARCHITECTURE §5.9; a port-publishing proxy for
 complex apps is still deferred),

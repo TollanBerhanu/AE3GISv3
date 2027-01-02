@@ -27,6 +27,7 @@ export type GoalView = S['GoalView'];
 export type ExerciseDetail = S['ExerciseDetail'];
 export type ExerciseInput = S['ExerciseIn'];
 export type ExerciseGoal = S['ExerciseGoal'];
+export type ExerciseValue = S['ExerciseValue'];
 export type ExerciseSetup = S['ExerciseSetup'];
 export type ExerciseTraffic = S['ExerciseTraffic'];
 export type SetupCommand = S['SetupCommand'];
@@ -496,8 +497,8 @@ export function deleteExercise(id: string): Promise<void> {
   return request(`${V1}/exercises/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 /** Run one goal's check now on the author's own running lab, saved or not. */
-export function tryGoal(topologyId: string, goal: ExerciseGoal): Promise<CheckResult> {
-  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-check`, json({ goal }));
+export function tryGoal(topologyId: string, goal: ExerciseGoal, per_student: ExerciseValue[] = []): Promise<CheckResult> {
+  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-check`, json({ goal, per_student }));
 }
 /** Prove that every goal can be met (setup, then each solution and its check). */
 export function testExercise(topologyId: string, exercise: ExerciseInput): Promise<ExerciseTest> {

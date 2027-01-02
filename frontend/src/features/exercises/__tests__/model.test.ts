@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExerciseInput, ExerciseView, GoalView, StudentProgress } from '@/api/client';
-import { atSubmit, checkProblem, cleaned, clock, countOf, draftDirty, fromFile, goalProblem, newExercise, newGoal, optionsSet, pausesTutor, problemsOf, span, toFile, tryClock, unread, wayOf, withWay } from '../model';
+import { atSubmit, checkProblem, cleaned, clock, countOf, draftDirty, fromFile, goalProblem, namelessIn, newExercise, newGoal, newValue, nextName, optionsSet, pausesTutor, problemsOf, span, toFile, tryClock, unread, valuesProblem, wayOf, withWay } from '../model';
 
 const NODES = new Map([['ws', {}], ['plc', {}]]);
 const T0 = Date.parse('2026-12-26T10:00:00Z');
@@ -40,6 +40,51 @@ describe('the tutor', () => {
     expect(pausesTutor([view({ current_try: now })])?.id).toBe('e1');
     expect(pausesTutor([view({ current_try: now, tutor_allowed: true })])).toBeNull();
     expect(pausesTutor([view({ current_try: { ...now, submitted_at: '2026-12-26T10:01:00Z' } })])).toBeNull();
+  });
+});
+
+describe('what differs per student', () => {
+  const port = newValue('port');
+  const ex = (over: Partial<ExerciseInput> = {}): ExerciseInput => ({ ...newExercise(), title: 'E', per_student: [port], ...over });
+  const reach = (to: number | string | null) => [{ ...newGoal(), title: 'G', check: { type: 'reach' as const, node: 'ws', to: 'plc', port: to, blocked: false } }];
+
+  it('finds names nobody gave a value, wherever they are written', () => {
+    expect(namelessIn(ex({
+      instructions: 'Serve it on {{port}}, {{ not this }} or {{2nd}}.',
+      goals: [{ ...newGoal(), title: '{{host}}', hint: '{{port}}', solution: [{ node: 'ws', command: 'echo {{flag}}' }] }],
+      setup: { steps: [{ node: 'ws', command: 'echo {{word}} > /flag', keep: false }], traffic: [] },
+    }))).toEqual(['host', 'flag', 'word']);
+  });
+
+  it('says what keeps them from being saved, as the server would', () => {
+    expect(valuesProblem(ex())).toBeNull();
+    expect(valuesProblem(ex({ per_student: [] , instructions: '{{x}}' }))).toBeNull(); // ordinary text
+    expect(valuesProblem(ex({ per_student: [newValue('2nd')] }))).toMatch(/^A name is/);
+    expect(valuesProblem(ex({ per_student: [port, port] }))).toBe('Two have the same name');
+    expect(valuesProblem(ex({ per_student: [{ ...port, max: port.min }] }))).toMatch(/has to be above/);
+    expect(valuesProblem(ex({ title: 'Port {{port}}' }))).toMatch(/title is the same for everyone/);
+    expect(valuesProblem(ex({ instructions: '{{flag}}' }))).toBe('{{flag}} has no value');
+    const pick = (options: string[]) => valuesProblem(ex({ per_student: [{ ...port, kind: 'pick', options }] }));
+    expect(pick(['a', ' a ', ''])).toMatch(/at least two/);
+    expect(pick(['a', 'b; reboot'])).toMatch(/“b; reboot”/);
+    expect(pick(['10.0.0.1/24', 'zoë'])).toBeNull();
+  });
+
+  it('can be the port of a check, if it is a number that is one', () => {
+    expect(checkProblem(reach('{{port}}')[0].check, NODES)).toBeNull();
+    expect(checkProblem(reach('{{port')[0].check, NODES)).toMatch(/A port is a number/);
+    expect(valuesProblem(ex({ goals: reach('{{port}}') }))).toBeNull();
+    expect(valuesProblem(ex({ goals: reach('{{port}}'), per_student: [{ ...port, max: 70000 }] }))).toMatch(/is a port/);
+    expect(valuesProblem(ex({ goals: reach('{{port}}'), per_student: [{ ...port, kind: 'code' }] }))).toMatch(/is a port/);
+    expect(valuesProblem(ex({ goals: reach('{{port}}'), per_student: [] }))).toBe('{{port}} has no value');
+  });
+
+  it('is sent without the empty lines of a list, and survives a file', () => {
+    const list = ex({ per_student: [port, { ...newValue('user'), kind: 'pick', options: [' ana ', '', 'bo'] }] });
+    expect(cleaned(list).per_student).toEqual([port, { ...newValue('user'), kind: 'pick', options: ['ana', 'bo'] }]);
+    expect(fromFile(toFile('T', [cleaned(list)]))[0].per_student).toEqual(cleaned(list).per_student);
+    expect(optionsSet(list)).toMatch(/2 values per student/);
+    expect([nextName([]), nextName([port]), nextName([port, newValue('value3')])]).toEqual(['port', 'value2', 'value4']);
   });
 });
 

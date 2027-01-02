@@ -4669,6 +4669,14 @@
             "title": "Instructions",
             "type": "string"
           },
+          "per_student": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseValue"
+            },
+            "maxItems": 20,
+            "title": "Per Student",
+            "type": "array"
+          },
           "results_at_submit": {
             "default": false,
             "title": "Results At Submit",
@@ -4845,6 +4853,14 @@
             "maxLength": 20000,
             "title": "Instructions",
             "type": "string"
+          },
+          "per_student": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseValue"
+            },
+            "maxItems": 20,
+            "title": "Per Student",
+            "type": "array"
           },
           "results_at_submit": {
             "default": false,
@@ -5156,6 +5172,14 @@
             "title": "Instructions",
             "type": "string"
           },
+          "per_student": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseValue"
+            },
+            "maxItems": 20,
+            "title": "Per Student",
+            "type": "array"
+          },
           "results_at_submit": {
             "default": false,
             "title": "Results At Submit",
@@ -5205,6 +5229,62 @@
           "goals"
         ],
         "title": "ExerciseUpdate",
+        "type": "object"
+      },
+      "ExerciseValue": {
+        "description": "Something each student has their own of: a ``number`` from ``min`` to ``max``, a\nrandom ``code`` of ``length`` letters and digits, or ``pick``: one of ``options``.\n``{{name}}`` stands for it in the instructions, the goals and the setup's commands.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "number",
+              "code",
+              "pick"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "length": {
+            "default": 8,
+            "maximum": 32.0,
+            "minimum": 4.0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "max": {
+            "default": 100,
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Max",
+            "type": "integer"
+          },
+          "min": {
+            "default": 1,
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Min",
+            "type": "integer"
+          },
+          "name": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "maxLength": 100,
+              "pattern": "^[\\w .,:@/+-]+$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "ExerciseValue",
         "type": "object"
       },
       "ExerciseView": {
@@ -8869,6 +8949,13 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "object"
           }
         },
         "required": [
@@ -8986,6 +9073,10 @@
                 "maximum": 65535.0,
                 "minimum": 1.0,
                 "type": "integer"
+              },
+              {
+                "pattern": "^\\{\\{[A-Za-z][A-Za-z0-9_-]{0,31}\\}\\}$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -11135,6 +11226,14 @@
         "properties": {
           "goal": {
             "$ref": "#/components/schemas/ExerciseGoal"
+          },
+          "per_student": {
+            "items": {
+              "$ref": "#/components/schemas/ExerciseValue"
+            },
+            "maxItems": 20,
+            "title": "Per Student",
+            "type": "array"
           }
         },
         "required": [

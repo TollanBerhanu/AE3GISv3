@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ArrowRight, ChevronDown, ChevronUp, Ellipsis, FlaskConical, Lightbulb, ListChecks, Plus, ShieldCheck, Text, Trash2, X } from 'lucide-react';
-import type { CheckResult, ExerciseGoal, ExerciseTest, GoalCheck } from '@/api/client';
+import type { CheckResult, ExerciseGoal, ExerciseTest, ExerciseValue, GoalCheck } from '@/api/client';
 import { errorMessage, tryGoal } from '@/api/client';
 import { cn } from '@/lib/cn';
 import {
@@ -44,6 +44,8 @@ export interface GoalEditorProps {
   last: boolean;
   nodes: SelectOption[];
   nodeIds: { has(id: string): boolean };
+  /** The exercise's values that differ per student: what `{{name}}` stands for in a check. */
+  perStudent: ExerciseValue[];
   topologyId: string;
   deployed: boolean;
   problem: string | null;
@@ -59,7 +61,7 @@ type Extra = 'hint' | 'explanation' | 'solution';
 
 /** One goal: what to reach and how it is found out. The rest (a hint, an
  *  explanation, a solution) is in its menu, and shows once it is there. */
-export function GoalEditor({ goal, number, first, last, nodes, nodeIds, topologyId, deployed, problem, test, onTry, onChange, onMove, onDelete }: GoalEditorProps) {
+export function GoalEditor({ goal, number, first, last, nodes, nodeIds, perStudent, topologyId, deployed, problem, test, onTry, onChange, onMove, onDelete }: GoalEditorProps) {
   const set = (patch: Partial<ExerciseGoal>) => onChange({ ...goal, ...patch });
   const way = wayOf(goal);
   const check = goal.kind === 'check' ? goal.check ?? newCheck() : null;
@@ -71,7 +73,7 @@ export function GoalEditor({ goal, number, first, last, nodes, nodeIds, topology
 
   // A result belongs to the check it was made with: editing it takes it away.
   const [tried, setTried] = useState<{ of: string; result: CheckResult | null } | null>(null);
-  const of = JSON.stringify(goal.check);
+  const of = JSON.stringify([goal.check, perStudent]);
   const shown = check && !test && tried?.of === of ? tried : null;
   const blocked = !deployed ? 'Deploy the lab first' : check ? checkProblem(check, nodeIds) : null;
   const tryIt = async () => {
@@ -79,7 +81,7 @@ export function GoalEditor({ goal, number, first, last, nodes, nodeIds, topology
     setTried({ of, result: null });
     try {
       // Only the check matters here: an unnamed goal can be tried too.
-      const result = await tryGoal(topologyId, { ...goal, title: goal.title.trim() || 'Untitled', solution: [] });
+      const result = await tryGoal(topologyId, { ...goal, title: goal.title.trim() || 'Untitled', solution: [] }, perStudent);
       setTried({ of, result });
     } catch (err) {
       setTried({ of, result: { status: 'error', detail: errorMessage(err), output: '', reason: '' } });
@@ -228,15 +230,15 @@ function CheckFields({ check, onChange, name, nodes }: { check: GoalCheck; onCha
         <ArrowRight className="size-3.5 shrink-0 text-fg-subtle" aria-hidden />
         <DeviceSelect className="min-w-0 flex-1" value={check.to} onChange={(to) => onChange({ ...check, to })} nodes={nodes} label={`${name}: to`} placeholder="To" />
         <Input
-          className="h-6 w-14 shrink-0 px-1.5 text-xs"
-          inputMode="numeric"
+          className="h-6 w-16 shrink-0 px-1.5 text-xs"
           value={check.port ?? ''}
           onChange={(e) => {
-            const digits = e.target.value.replace(/\D/g, '');
-            onChange({ ...check, port: digits ? Math.min(Number(digits), 65535) || null : null });
+            const text = e.target.value.trim();
+            const digits = text.replace(/\D/g, '');
+            onChange({ ...check, port: text.startsWith('{') ? text : digits ? Math.min(Number(digits), 65535) || null : null });
           }}
           placeholder="Port"
-          title="A TCP port. Empty: ping"
+          title="A TCP port, or the {{name}} of a number that differs per student. Empty: ping"
           aria-label={`${name}: TCP port, empty to ping`}
         />
       </div>
