@@ -15,12 +15,15 @@ export function RequiredRegistriesBanner() {
   const [adding, setAdding] = useState(false);
   const manage = useCan('manageRegistries');
 
+  const running = useAppStore((s) => s.deployStatus === 'deployed');
+
   const missing = useMemo(
-    () => requiredRegistries(topology, (report?.registries ?? []).map((r) => r.namespace)),
+    // Nothing is missing until the server has said what there is.
+    () => (report ? requiredRegistries(topology, (report.registries ?? []).map((r) => r.namespace)) : []),
     [topology, report],
   );
   const signature = missing.map((m) => m.namespace).join(',');
-  if (!missing.length || dismissed === signature) return null;
+  if (running || !missing.length || dismissed === signature) return null;
 
   const addAll = async () => {
     setAdding(true);
