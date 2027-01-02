@@ -5,6 +5,7 @@ import { rankFor } from '@/catalog/catalog';
 import { findSite, findSubnet, gatewayOf, type Scope } from '@/lib/topology';
 import { LAYOUT_SPACING, NODE_SIZE, type NodeKind } from '../constants';
 import { computeLayout, type LayoutEdge, type LayoutMode, type LayoutNode } from './algorithms';
+import { boundsOf, groupSize, type Rect } from './placement';
 import { layoutPurdue } from './purdue';
 
 export interface ScopeChild {
@@ -73,6 +74,8 @@ export interface LayoutScopeOptions {
   sizes?: ReadonlyMap<string, { width: number; height: number }>;
   /** Ids drawn expanded (Purdue sizes expanded subnets from their re-laid-out devices). */
   expanded?: Readonly<Record<string, true>>;
+  /** Also arrange what is drawn inside the expanded children, innermost first. */
+  inside?: boolean;
 }
 
 /** Compute positions for every child of a scope with the given algorithm.
@@ -80,9 +83,21 @@ export interface LayoutScopeOptions {
  *  scope (sites have no level) it falls back to Tree. */
 export function layoutScope(topology: TopologyData, scope: Scope, mode: LayoutMode, options: LayoutScopeOptions = {}): Map<string, Position> {
   const children = scopeChildren(topology, scope);
-  const nodes: LayoutNode[] = children.map((c) => ({ id: c.id, ...(options.sizes?.get(c.id) ?? NODE_SIZE[c.kind]) }));
   const edges = scopeLayoutEdges(topology, scope);
   if (mode === 'purdue' && scope.level !== 'root') return layoutPurdue(topology, scope, { expanded: options.expanded, edges });
+  const inner = new Map<string, Position>();
+  const sizes = new Map(options.sizes);
+  for (const child of options.inside ? children : []) {
+    if (!options.expanded?.[child.id] || child.kind === 'device') continue;
+    const childScope: Scope = scope.level === 'root'
+      ? { level: 'site', siteId: child.id }
+      : { level: 'subnet', siteId: (scope as { siteId: string }).siteId, subnetId: child.id };
+    const placed = layoutScope(topology, childScope, mode, { expanded: options.expanded, inside: true });
+    for (const [id, p] of placed) inner.set(id, p);
+    const size = groupSizeAt(topology, childScope, placed, options.expanded);
+    if (size) sizes.set(child.id, size);
+  }
+  const nodes: LayoutNode[] = children.map((c) => ({ id: c.id, ...(sizes.get(c.id) ?? NODE_SIZE[c.kind]) }));
 
   let priority: Map<string, number> | undefined;
   if (scope.level === 'subnet') {
@@ -103,5 +118,19 @@ export function layoutScope(topology: TopologyData, scope: Scope, mode: LayoutMo
     }
   }
 
-  return computeLayout(mode, nodes, edges, { ...spacing, priority });
+  return new Map([...inner, ...computeLayout(mode, nodes, edges, { ...spacing, priority })]);
+}
+
+/** How large an expanded group is drawn once its children are where `placed` puts them. */
+function groupSizeAt(
+  topology: TopologyData, scope: Scope, placed: ReadonlyMap<string, Position>, expanded: Readonly<Record<string, true>>,
+): { width: number; height: number } | undefined {
+  const rects = scopeChildren(topology, scope).map((c): Rect => {
+    const size = scope.level === 'site' && expanded[c.id]
+      ? groupSizeAt(topology, { level: 'subnet', siteId: scope.siteId, subnetId: c.id }, placed, expanded)
+      : undefined;
+    return { ...(placed.get(c.id) ?? c.position ?? { x: 0, y: 0 }), ...(size ?? NODE_SIZE[c.kind]) };
+  });
+  const bounds = boundsOf(rects);
+  return bounds && groupSize(bounds);
 }

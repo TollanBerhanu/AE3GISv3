@@ -3,12 +3,12 @@ import {
   ReactFlow, ReactFlowProvider, Background, BackgroundVariant, MiniMap, Controls,
   applyNodeChanges, applyEdgeChanges, useReactFlow, useNodesInitialized, useStoreApi,
   SelectionMode, ConnectionMode,
-  type NodeChange, type EdgeChange, type Connection, type OnNodeDrag, type NodeMouseHandler, type EdgeMouseHandler,
+  type NodeChange, type EdgeChange, type Connection, type OnConnectEnd, type OnNodeDrag, type NodeMouseHandler, type EdgeMouseHandler,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Plus } from 'lucide-react';
 import type { Position } from '@/types/topology';
-import { locate, locateConnection, type Scope } from '@/lib/topology';
+import { areLinked, locate, locateConnection, type Scope } from '@/lib/topology';
 import { choiceOf, CONDITION_CHOICES } from '@/lib/linkConditions';
 import { applySelectChanges } from './interactions/selection';
 import { useAppStore, undo, redo } from '@/store';
@@ -288,7 +288,9 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
     const expanded = expandedOverride ?? st.expanded;
     const top = project({ topology: st.topology, scope, expanded }).nodes.filter((n) => !n.parentId);
     const sizes = new Map(top.map((n) => [n.id, { width: n.width ?? 0, height: n.height ?? 0 }]));
-    st.applyLayout(scope, mode ?? lastLayout(st.topology, scope) ?? st.layoutMode, sizes, expanded);
+    // Asked for, it arranges what is inside the expanded groups too; expanding
+    // everything only makes room and leaves that as it was.
+    st.applyLayout(scope, mode ?? lastLayout(st.topology, scope) ?? st.layoutMode, sizes, expanded, !expandedOverride);
     window.setTimeout(() => void rf.fitView({ padding: 0.2, maxZoom: 1.25, duration: 200 }), 30);
   }, [scope, rf, readOnly]);
 
@@ -354,11 +356,20 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   }), [removeItems, actions, rf, readOnly, onSave, autoLayout, scope, drillInto, toggleExpand]));
 
   // ── React Flow event handlers ──
-  const onConnect = useCallback((c: Connection) => {
-    if (readOnly) return;
-    const id = useAppStore.getState().addConnection({ from: c.source, to: c.target });
-    if (!id) toast.error("These can't be linked directly", { description: 'Hosts link within their subnet; routers link subnets and sites.' });
+  const link = useCallback((from: string, to: string) => {
+    if (readOnly || from === to) return;
+    const st = useAppStore.getState();
+    if (areLinked(st.topology, from, to)) { toast.info('These are already linked'); return; }
+    if (!st.addConnection({ from, to })) toast.error("These can't be linked directly", { description: 'Hosts link within their subnet; routers link subnets and sites.' });
   }, [readOnly]);
+  const onConnect = useCallback((c: Connection) => link(c.source, c.target), [link]);
+  // Released on a card, away from its handles, counts as well.
+  const onConnectEnd = useCallback<OnConnectEnd>((e, state) => {
+    if (state.toHandle || !state.fromNode) return;
+    const at = 'changedTouches' in e ? e.changedTouches[0] : e;
+    const target = document.elementFromPoint(at.clientX, at.clientY)?.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+    if (target) link(state.fromNode.id, target);
+  }, [link]);
 
   const onNodeDragStop = useCallback<OnNodeDrag<CanvasNode>>((_e, _node, dragged) => {
     const all = rf.getNodes();
@@ -464,6 +475,7 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
+            onConnectEnd={onConnectEnd}
             onNodeDragStop={onNodeDragStop}
             onNodeDoubleClick={onNodeDoubleClick}
             onPaneClick={onPaneClick}
