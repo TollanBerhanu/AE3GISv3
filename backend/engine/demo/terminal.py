@@ -13,7 +13,7 @@ import re
 from engine.demo.commands import PROGRAMS
 from engine.demo.node import Node
 from engine.demo.shell import BadSyntax, Incomplete, Shell, Streams, parse
-from engine.terminal import SHELL_OVER
+from engine.terminal import SHELL_OVER, prompt_name
 
 STARTED = "\x1b]133;C\x07"
 MORE = "\x1b]133;P;k=s\x07"
@@ -31,8 +31,9 @@ def ended(code: int) -> str:
 class Terminal:
     """``engine.base.Shell`` in a simulated device."""
 
-    def __init__(self, node: Node) -> None:
+    def __init__(self, node: Node, name: str = "") -> None:
         self.node = node
+        self.name = prompt_name(name) or node.plan.machine_name
         self.shell = Shell(node, interactive=True)
         self.cols = 80
         self._printed: asyncio.Queue[str] = asyncio.Queue()
@@ -141,7 +142,7 @@ class Terminal:
     # ── the line ──
     @property
     def prompt(self) -> str:
-        return f"root@{self.node.plan.machine_name}:{self.shell.cwd}# "
+        return f"root@{self.name}:{self.shell.cwd}# "
 
     def _ask(self) -> None:
         self.out(ended(self.shell.code) + self.prompt)

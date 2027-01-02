@@ -39,7 +39,7 @@ class Prompt:
 def open_terminals(monkeypatch):
     """Terminals that stay open until the browser leaves, without Docker."""
 
-    async def open_shell(_engine, _state, _node, _container):
+    async def open_shell(_engine, _state, _node, _container, _name):
         return Prompt()
 
     monkeypatch.setattr(FakeEngine, "open_shell", open_shell)

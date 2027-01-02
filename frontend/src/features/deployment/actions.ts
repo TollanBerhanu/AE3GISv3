@@ -192,9 +192,9 @@ export async function deployTopology(): Promise<void> {
         toast.error('Lab limit reached', { description: err.message, duration: 10000 });
         return;
       }
-      if (err instanceof api.ApiError && err.code === 'bad_state') {
+      if (err instanceof api.ApiError && (err.code === 'bad_state' || err.code === 'job_active')) {
         // Deployed (or being destroyed) from another tab: show that instead.
-        toast.info('The lab was already changed from another tab or by someone else');
+        toast.info(err.code === 'job_active' ? 'This lab is being started or stopped already, from another tab or by someone else' : 'The lab was already changed from another tab or by someone else');
         startPolling(id);
         return;
       }

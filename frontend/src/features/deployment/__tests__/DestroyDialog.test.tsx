@@ -41,7 +41,7 @@ describe('DestroyDialog', () => {
     const destroy = vi.spyOn(api, 'destroyTopology').mockResolvedValue(JOB);
     useAppStore.getState().setSavedState({ created_at: '2026-11-08T10:00:00Z', nodes: 3 });
     open();
-    fireEvent.click(screen.getByRole('button', { name: /Don't save/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Destroy without saving' }));
     await vi.waitFor(() => expect(destroy).toHaveBeenCalledWith('t1', { save: false }));
   });
 });
