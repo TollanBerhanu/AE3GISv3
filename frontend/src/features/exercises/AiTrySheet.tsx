@@ -4,6 +4,8 @@ import type { AiTry, ExerciseView } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { ago } from '@/lib/time';
 import { useAppStore } from '@/store';
+import { AgentMark } from '@/features/agent/AgentMark';
+import { askAgent } from '@/features/agent/actions';
 import { Badge, Button, Sheet, Spinner } from '@/ui';
 import { closeAiTry, startAiTry, stopAiTry, useAiTry } from './aiTry';
 import { span } from './model';
@@ -63,7 +65,16 @@ export function AiTrySheet({ view }: { view: ExerciseView }) {
               <p className="text-xs">It reads more patiently than most students do: what confuses it will confuse them too, but they may also stumble where it didn’t.</p>
               {begin(false)}
             </div>
-          ) : t.running ? <AtWork t={t} /> : <Report t={t} />}
+          ) : t.running ? <AtWork t={t} /> : (
+            <>
+              <Report t={t} />
+              {t.goals.some((g) => (g.verdict && g.verdict !== 'clear') || (!g.met && !awaitsReading(g))) ? (
+                <Button size="sm" variant="secondary" onClick={() => { closeAiTry(); askAgent(`Read what the AI student said about the exercise “${view.title}” and draft a clearer version of it`); }}>
+                  <AgentMark /> Improve it with the agent…
+                </Button>
+              ) : null}
+            </>
+          )}
         </div>
       )}
     </Sheet>

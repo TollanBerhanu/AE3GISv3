@@ -3,6 +3,9 @@ import { BookOpen, ChevronRight, ClipboardCheck, Download, Ellipsis, Plus, Uploa
 import type { ExerciseView } from '@/api/client';
 import { useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
+import { AgentMark } from '@/features/agent/AgentMark';
+import { askAgent } from '@/features/agent/actions';
+import { useAgentStore } from '@/features/agent/agentStore';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, EmptyState, IconButton, Spinner } from '@/ui';
 import { editExercise, exportExercises, importExercises } from './actions';
 import { countOf, isSealed, metCount, phaseOf } from './model';
@@ -11,6 +14,10 @@ import { countOf, isSealed, metCount, phaseOf } from './model';
 export function ExerciseHome({ author, onSave }: { author: boolean; onSave: () => void }) {
   const { exercises, loaded, backendId } = useAppShallow((s) => ({ exercises: s.exercises, loaded: s.exercisesFor === s.backendId, backendId: s.backendId }));
   const picker = useRef<HTMLInputElement>(null);
+  const agent = useAgentStore((s) => s.status?.mode === 'full');
+  const draftOne = () => askAgent(useAppStore.getState().topology.tutorials?.length
+    ? 'Draft an exercise for this lab that checks what its tutorial teaches'
+    : 'Draft an exercise for this lab about ');
 
   if (!backendId) {
     return (
@@ -52,6 +59,7 @@ export function ExerciseHome({ author, onSave }: { author: boolean; onSave: () =
           action={author ? (
             <span className="flex items-center gap-1.5">
               <Button size="sm" variant="primary" onClick={() => void editExercise(null)}><Plus /> New exercise</Button>
+              {agent ? <Button size="sm" variant="ghost" onClick={draftOne}><AgentMark /> Draft one…</Button> : null}
               <Button size="sm" variant="ghost" onClick={() => picker.current?.click()}><Upload /> Import</Button>
             </span>
           ) : undefined}
@@ -68,6 +76,7 @@ export function ExerciseHome({ author, onSave }: { author: boolean; onSave: () =
           <DropdownMenu>
             <DropdownMenuTrigger asChild><IconButton label="More" size="icon-xs"><Ellipsis /></IconButton></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {agent ? <DropdownMenuItem onSelect={draftOne}><AgentMark /> Draft one with the agent…</DropdownMenuItem> : null}
               <DropdownMenuItem title="The exported topology leaves them out: it would give away the answers" onSelect={() => void exportExercises()}><Download /> Export exercises</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => picker.current?.click()}><Upload /> Import exercises…</DropdownMenuItem>
             </DropdownMenuContent>

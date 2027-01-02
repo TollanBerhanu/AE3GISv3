@@ -160,7 +160,17 @@ export function inputOf(ex: ExerciseDetail): ExerciseInput {
   };
 }
 
-const same = (a: ExerciseInput, b: ExerciseInput) => JSON.stringify(cleaned(a)) === JSON.stringify(cleaned(b));
+/** One the agent wrote (it may leave out what it doesn't use), whole for the form. */
+export function wholeExercise(ex: Partial<ExerciseInput>): ExerciseInput {
+  return {
+    ...newExercise(),
+    ...ex,
+    goals: (ex.goals ?? []).map((g) => ({ ...newGoal(), check: null, ...g })),
+    setup: { steps: ex.setup?.steps ?? [], traffic: ex.setup?.traffic ?? [] },
+  };
+}
+
+export const same = (a: ExerciseInput, b: ExerciseInput) => JSON.stringify(cleaned(a)) === JSON.stringify(cleaned(b));
 export const draftDirty = (draft: ExerciseDraft | null) => !!draft && !same(draft.value, draft.opened);
 
 const squeezed = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');

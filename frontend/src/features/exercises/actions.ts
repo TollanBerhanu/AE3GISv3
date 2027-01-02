@@ -2,13 +2,14 @@
 // the panel, the top bar and ⌘K. The server holds everything: a try, its clock
 // and its goals survive a reload, and a setup or check is polled until it is done.
 import * as api from '@/api/client';
+import type { ExerciseDetail, ExerciseInput } from '@/api/client';
 import { startPolling } from '@/features/deployment/statusPolling';
 import { nodesOf } from '@/features/monitor/selection';
 import { useAppStore } from '@/store';
 import { fileName, saveFile } from '@/lib/download';
 import { toast } from '@/ui';
 import { forgetAnswers, saveAnswers } from './answers';
-import { cleaned, draftDirty, fromFile, inputOf, missesDevices, newExercise, phaseOf, runningExercise, toFile } from './model';
+import { cleaned, draftDirty, fromFile, inputOf, missesDevices, newExercise, phaseOf, runningExercise, same, toFile, wholeExercise } from './model';
 
 const BUSY_MS = 700;
 
@@ -160,6 +161,48 @@ export async function editExercise(id: string | null): Promise<void> {
   } catch (err) {
     toast.error("Couldn't open the exercise", { description: api.errorMessage(err) });
   }
+}
+
+/** What was in the form when the user last wrote to the agent. Its draft builds on that;
+ *  on anything typed since it doesn't. */
+let agentKnows: ExerciseInput | null = null;
+let agentWrote: ExerciseInput | null = null;
+export const toldAgent = (value: ExerciseInput | null) => { agentKnows = value; };
+
+/** Put the agent's draft into the form, unsaved like anything typed there. Unsaved work the
+ *  agent didn't know of stays until the user says otherwise, and the rest can be had back. */
+export async function takeAgentDraft(topologyId: string, id: string | null, exercise: Partial<ExerciseInput>, { replace = false } = {}): Promise<void> {
+  const value = wholeExercise(exercise);
+  let saved: ExerciseDetail | null = null;
+  try {
+    if (id) saved = await api.getExerciseDetail(id);
+  } catch (err) {
+    toast.error("Couldn't open the agent's draft", { description: api.errorMessage(err) });
+    return;
+  }
+  const st = useAppStore.getState();
+  if (st.backendId !== topologyId) return;
+  const before = st.exerciseDraft;
+  const unsaved = before && draftDirty(before) ? before : null;
+  const holds = (known: ExerciseInput | null) => !!unsaved && !!known && same(unsaved.value, known);
+  if (holds(value)) { openExercisesPanel(); return; }
+  if (unsaved && !replace && !holds(agentKnows) && !holds(agentWrote)) {
+    toast.info('The agent’s draft is ready', {
+      description: 'What you were writing is still in the form.',
+      duration: 20_000,
+      action: { label: 'Show the draft', onClick: () => void takeAgentDraft(topologyId, id, exercise, { replace: true }) },
+    });
+    return;
+  }
+  st.setExerciseDraft({ id, version: saved?.version ?? 0, value, opened: saved ? inputOf(saved) : newExercise(), byAgent: true });
+  st.setExercisesOpen(true);
+  if (unsaved && !holds(agentWrote)) { // its own last draft, untouched, is in the chat
+    toast.info('The agent’s draft replaced what was in the form', {
+      duration: 20_000,
+      action: { label: 'Put it back', onClick: () => { if (useAppStore.getState().backendId === topologyId) useAppStore.getState().setExerciseDraft(unsaved); } },
+    });
+  }
+  agentWrote = value;
 }
 
 /** Save what is in the form and show it as students see it. */

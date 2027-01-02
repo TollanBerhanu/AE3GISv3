@@ -3,6 +3,9 @@ import { Check, ChevronRight, CircleAlert, Hand, Wrench } from 'lucide-react';
 import { Button, Spinner } from '@/ui';
 import { cn } from '@/lib/cn';
 import type { LiveApproval, LiveTool } from './agentStore';
+import type { ExerciseInput } from '@/api/client';
+import { takeAgentDraft } from '@/features/exercises/actions';
+import { useAppStore } from '@/store';
 import { decide } from './actions';
 import { describeCall, toolLabel } from './toolText';
 
@@ -59,6 +62,7 @@ export function ToolCard({ chatId, call, live, result, approval, canSend }: Tool
           ) : null}
         </div>
       ) : null}
+      {call.name === 'draft_exercise' && status === 'done' && canSend ? <OpenDraft input={call.input} /> : null}
       {open ? (
         <div className="space-y-1.5 border-t border-border px-2 py-1.5">
           <Block label="Input" text={JSON.stringify(call.input ?? {}, null, 2)} />
@@ -68,6 +72,19 @@ export function ToolCard({ chatId, call, live, result, approval, canSend }: Tool
       ) : output && status === 'running' ? (
         <pre className="max-h-28 overflow-auto border-t border-border px-2 py-1 font-mono text-2xs leading-snug text-fg-muted">{output.slice(-1500)}</pre>
       ) : null}
+    </div>
+  );
+}
+
+/** An exercise it drafted: into the form again, after a reload or when that was closed. */
+function OpenDraft({ input }: { input: unknown }) {
+  const { topology_id: of, exercise_id: id, exercise } = (input ?? {}) as { topology_id?: string; exercise_id?: string; exercise?: Partial<ExerciseInput> };
+  const here = useAppStore((s) => (!of || s.backendId === of ? s.backendId : null));
+  if (!exercise) return null;
+  return (
+    <div className="flex items-center gap-2 border-t border-border px-2 py-1.5">
+      <span className="min-w-0 flex-1 text-fg-muted">{here ? 'You save it in the form.' : 'Open its topology to see the draft.'}</span>
+      {here ? <Button size="xs" variant="secondary" onClick={() => void takeAgentDraft(here, id || null, exercise)}>Open in the form</Button> : null}
     </div>
   );
 }

@@ -114,9 +114,9 @@ export function GoalEditor({ goal, number, first, last, nodes, nodeIds, topology
       </div>
 
       <div className="space-y-1.5 pl-5">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Select size="sm" className="h-6 w-auto shrink-0 text-xs" value={way} onValueChange={(w) => onChange(withWay(goal, w))} options={WAYS} aria-label={`${name}: how it is met`} />
-          {check?.type === 'command' ? <DeviceSelect className="min-w-0" value={check.node} onChange={(node) => set({ check: { ...check, node } })} nodes={nodes} label={`${name}: device`} /> : null}
+          {check?.type === 'command' ? <DeviceSelect className="max-w-[calc(100%-3.5rem)]" value={check.node} onChange={(node) => set({ check: { ...check, node } })} nodes={nodes} label={`${name}: device`} /> : null}
           {check ? (
             <span className="ml-auto flex shrink-0">
               <IconButton

@@ -30,6 +30,7 @@ const STAFF_STARTERS: [string, string][] = [
   ['Build a lab', 'Build a lab with an IT and an OT subnet, a web server, a PLC and an attacker'],
   ['Check connectivity', 'Deploy this topology and check that every host can reach its gateway'],
   ['Write a tutorial', 'Write a short tutorial that walks a student through this lab'],
+  ['Draft an exercise', 'Draft an exercise for this lab that checks what its tutorial teaches'],
 ];
 const TUTOR_STARTERS: [string, string][] = [
   ['Where do I start?', 'What should I look at first in this lab?'],
