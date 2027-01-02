@@ -8,10 +8,11 @@ import {
 import '@xyflow/react/dist/style.css';
 import { Plus } from 'lucide-react';
 import type { Position } from '@/types/topology';
-import { areLinked, locate, locateConnection, type Scope } from '@/lib/topology';
+import { areLinked, countContainers, locate, locateConnection, type Scope } from '@/lib/topology';
 import { choiceOf, CONDITION_CHOICES } from '@/lib/linkConditions';
 import { applySelectChanges } from './interactions/selection';
-import { useAppStore, undo, redo, arrangeQuietly } from '@/store';
+import { useAppStore, undo, redo } from '@/store';
+import { useIsStudent } from '@/lib/permissions';
 import { useAppShallow } from '@/store/selectors';
 import { colorFor } from '@/catalog/catalog';
 import { useResolvedTheme } from '@/app/theme';
@@ -34,8 +35,8 @@ import { CanvasToolbar } from './CanvasToolbar';
 import { CanvasContextMenu, type ContextTarget } from './CanvasContextMenu';
 import { useCanvasHotkeys } from './interactions/useCanvasHotkeys';
 import { readDragPayload, type PaletteItem } from './interactions/dnd';
-import { FIT, GRID, NODE_SIZE } from './constants';
-import { makeRoom } from './layout/makeRoom';
+import { FIT, GRID, NODE_SIZE, SMALL_LAB } from './constants';
+import { expandInPlace } from './layout/expand';
 import { lastLayout, type LayoutMode } from './layout';
 import { useAddEntity } from '@/features/topology/AddEntityContext';
 
@@ -237,21 +238,7 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
 
   /** Open these in place, parents first, and make room around each. The room is made for
    *  looking, not an edit: nothing to save or undo, and a lesson just opened stays as it was. */
-  const expand = useCallback((ids: readonly string[]) => {
-    const look = () => { const st = useAppStore.getState(); return project({ topology: st.topology, scope, expanded: st.expanded }).nodes; };
-    for (const id of ids) {
-      if (useAppStore.getState().expanded[id]) continue;
-      const before = look();
-      useAppStore.getState().setExpanded([id], true);
-      if (readOnly) continue;
-      // Moved neighbours can make the group around them grow: again, until it all fits.
-      for (let i = 0; i < 4; i += 1) {
-        const moves = makeRoom(before, look());
-        if (!moves.length) break;
-        arrangeQuietly(() => useAppStore.getState().moveNodes(moves));
-      }
-    }
-  }, [scope, readOnly]);
+  const expand = useCallback((ids: readonly string[]) => expandInPlace(ids, scope, readOnly), [scope, readOnly]);
 
   const toggleExpand = useCallback((id: string) => {
     const st = useAppStore.getState();
@@ -423,6 +410,18 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   // ── Derived bits for chrome ──
   const expandable = useMemo(() => expandableIds(topology, scope), [topology, scope]);
   const expandedCount = expandable.filter((id) => expanded[id]).length;
+  // A student's lab opens with its devices in sight: what they are asked to do names
+  // them, and nothing says that they are inside the subnets.
+  const student = useIsStudent();
+  const backendId = useAppStore((s) => s.backendId);
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!student || !backendId || openedFor.current === backendId) return;
+    openedFor.current = backendId;
+    if (expandedCount || countContainers(topology) > SMALL_LAB) return;
+    expand(expandable);
+    window.setTimeout(() => void rf.fitView({ ...FIT, duration: 0 }), 30);
+  }, [student, backendId, expandedCount, topology, expandable, expand, rf]);
   const emptyLabel = scope.level === 'root' ? 'site' : scope.level === 'site' ? 'subnet' : 'device';
 
   return (
