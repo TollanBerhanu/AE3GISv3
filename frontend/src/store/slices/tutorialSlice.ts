@@ -11,11 +11,13 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
   tutorExplanations: {},
   stepChats: {},
   busyTerminals: {},
+  rewrittenCells: {},
 
   // Tutorials, Datasets and Exercises share the right column: opening one closes the others.
   setTutorialsOpen: (tutorialsOpen) =>
     set((s) => {
       s.tutorialsOpen = tutorialsOpen;
+      if (!tutorialsOpen) s.rewrittenCells = {};
       if (tutorialsOpen) {
         s.datasetsOpen = false;
         s.exercisesOpen = false;
@@ -86,5 +88,5 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
 
   // `busyTerminals` follows the terminal sessions, which outlive this reset.
   resetTutorialSession: () =>
-    set({ openTutorialIds: [], activeTutorialId: null, editingTutorials: {}, tutorialProgress: {}, cellStatus: {}, tutorExplanations: {}, stepChats: {} }, false, 'resetTutorialSession'),
+    set({ openTutorialIds: [], activeTutorialId: null, editingTutorials: {}, tutorialProgress: {}, cellStatus: {}, tutorExplanations: {}, stepChats: {}, rewrittenCells: {} }, false, 'resetTutorialSession'),
 });

@@ -8,6 +8,7 @@ import { disposeAllSessions } from '@/features/terminal/registry';
 import { restoreTerminals } from '@/features/terminal/restore';
 import { startPolling, stopPolling } from './statusPolling';
 import { linkSyncInFlight } from './linkSync';
+import { rewritten } from '@/features/tutorials/model';
 
 async function withBusy<T>(fn: () => Promise<T>): Promise<T> {
   useAppStore.getState().setBusy(true);
@@ -203,20 +204,35 @@ export async function deployTopology(): Promise<void> {
   });
 }
 
-/** Read what the instructor rewrote: the lesson's new text in the student's copy. The
- *  lab, the drawing and unsaved edits stay as they are. */
+/** Read what the instructor rewrote: the lesson's new text in the student's copy, the
+ *  tutorial open where it changed. The lab, the drawing and unsaved edits stay as they are,
+ *  and an exercise someone is at stays open. */
 export async function showNewText(): Promise<boolean> {
   const id = useAppStore.getState().backendId;
   if (!id) return false;
+  const parts = useAppStore.getState().lessonUpdate?.parts ?? [];
   await linkSyncInFlight();
   return withBusy(async () => {
     refreshing = id; // the version this makes is no change from elsewhere
     try {
       const rec = await api.takeLessonText(id);
       if (useAppStore.getState().backendId !== id) return false;
+      const st = useAppStore.getState();
+      const marks = rewritten(st.topology.tutorials, rec.data.tutorials);
+      const at = rec.data.tutorials?.find((t) => t.cells?.some((c) => marks[c.id]));
       takeText(rec.data);
       applyRecord(rec);
-      toast.success('You have the new text', { description: 'Your lab and your work are as they were.' });
+      const show = () => {
+        st.setTutorialsOpen(true);
+        if (at) st.openTutorial(at.id);
+        useAppStore.setState({ rewrittenCells: marks });
+      };
+      if (!st.exercisesOpen && parts.includes('tutorials')) show();
+      const n = Object.keys(marks).length;
+      toast.success('You have the new text', {
+        description: `${n ? `${n} ${n === 1 ? 'note or step is' : 'notes and steps are'} marked in “${at!.title}”. ` : ''}Your lab and your work are as they were.`,
+        action: st.exercisesOpen && at ? { label: 'Show', onClick: show } : undefined,
+      });
       return true;
     } catch (err) {
       toast.error('Could not get the new text', { description: api.errorMessage(err) });

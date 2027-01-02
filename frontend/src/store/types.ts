@@ -340,6 +340,9 @@ export interface TutorialSlice {
   stepChats: Record<string, string>;
   /** Nodes whose terminal is running a command right now (by container id). */
   busyTerminals: Record<string, true>;
+  /** What the instructor's last change added or rewrote (by cell id), marked until the
+   *  tutorials are closed. */
+  rewrittenCells: Record<string, 'new' | 'changed'>;
   setTutorialsOpen: (open: boolean) => void;
   /** Show a tutorial's tab (opening the section), optionally in edit mode. */
   openTutorial: (tutorialId: string, options?: { edit?: boolean }) => void;

@@ -113,6 +113,22 @@ describe('new words', () => {
     expect([S().topology.sites[0].name, S().topology.tutorials![0].title, S().dirty]).toEqual(['Mine, unsaved', 'New', true]);
   });
 
+  it('open the tutorial where it changed, with what is new marked', async () => {
+    open(WORDS);
+    const note = (id: string, source: string) => ({ id, kind: 'markdown' as const, source });
+    const cells = [note('n1', 'Hello'), note('n2', 'Ping it')];
+    act(() => useAppStore.setState({ topology: { ...S().topology, tutorials: [{ ...tutorial('Old'), cells }] } }));
+    const rec = record(2);
+    (rec.data as unknown as { tutorials: unknown[] }).tutorials = [{ ...tutorial('Old'), cells: [cells[0], note('n2', 'Ping it twice'), note('n3', 'And again')] }];
+    vi.mocked(api.takeLessonText).mockResolvedValue(rec);
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the new text' }));
+    await waitFor(() => expect(S().activeTutorialId).toBe('t'));
+    expect(S().rewrittenCells).toEqual({ n2: 'changed', n3: 'new' });
+    act(() => S().setTutorialsOpen(false));
+    expect(S().rewrittenCells).toEqual({});
+  });
+
   it('are no edit of an untouched copy, and leave an open exercise open', async () => {
     open(WORDS);
     useAppStore.setState({ exercisesOpen: true });
