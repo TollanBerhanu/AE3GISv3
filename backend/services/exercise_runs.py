@@ -770,10 +770,9 @@ class ExerciseRuns:
 
     # ── the instructor's ──
     async def try_goal(self, db: Session, topo: Topology, goal: Json, specs: list[Json]) -> Json:
-        """One check now, with the author's own values, which are also those they have when
-        they work on the exercise themselves."""
+        """One check now, with the author's own values: those of their own try, too."""
         self.require_lab(db, topo)
-        mine = exercises.values_of(db, topo.id, specs, exercises.tryer(topo))
+        mine = exercises.values_in_lab(db, topo, specs)
         goal = exercise_values.fill_goal(goal, mine)
         if isinstance(goal["check"].get("port"), str):
             raise Invalid(f"{goal['check']['port']} isn't one of the exercise's values")
@@ -787,9 +786,7 @@ class ExerciseRuns:
         if running is not None and running["running"]:
             return running
         self.require_lab(db, topo)
-        mine = exercises.values_of(
-            db, topo.id, body.get("per_student") or [], exercises.tryer(topo)
-        )
+        mine = exercises.values_in_lab(db, topo, body.get("per_student") or [])
         body = {
             **body,
             "goals": [exercise_values.fill_goal(g, mine) for g in body["goals"]],

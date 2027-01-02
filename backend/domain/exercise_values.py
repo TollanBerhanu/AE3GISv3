@@ -47,6 +47,18 @@ def values_for(specs: list[Json], *, secret: str, topology_id: str, person: str)
     return out
 
 
+def still_fits(spec: Json, value: str) -> bool:
+    """Whether a value somebody already has goes on being one after its author changed
+    what it is. Another range or other options don't matter: theirs is in their lab. But a
+    number has to stay a number, and one for a port a port."""
+    if spec["kind"] != "number":
+        return True
+    if not value.isdigit():
+        return False
+    is_port = spec["min"] >= 1 and spec["max"] <= 65535
+    return not is_port or 1 <= int(value) <= 65535
+
+
 def fill(what: Any, values: dict[str, str]) -> Any:
     """A copy with every ``{{name}}`` replaced; names that aren't values stay as written."""
     if isinstance(what, str):

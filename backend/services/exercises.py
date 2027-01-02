@@ -137,10 +137,32 @@ def theirs(
     db = object_session(ex)
     mine = values_of(db, ex.topology_id, ex.per_student, person)
     if not anew:
-        t = t or latest_try(db, ex, person)
-        kept = (t.own_values or {}) if t is not None else {}
-        mine.update({name: kept[name] for name in mine if name in kept})
+        mine = _kept(mine, ex.per_student, t or latest_try(db, ex, person))
     return Theirs(ex, mine)
+
+
+def _kept(mine: dict[str, str], specs: list[Json], t: ExerciseTry | None) -> dict[str, str]:
+    """``mine``, but for what this try began with."""
+    had = (t.own_values or {}) if t is not None else {}
+    fits = (s for s in specs if s["name"] in had and exercise_values.still_fits(s, had[s["name"]]))
+    return {**mine, **{s["name"]: had[s["name"]] for s in fits}}
+
+
+def values_in_lab(db: Session, topo: Topology, specs: list[Json]) -> dict[str, str]:
+    """The author's own values, for a test on their lab: of the try they are in the
+    middle of there, if they are, so that both ask the same of it."""
+    person = tryer(topo)
+    going = db.scalars(
+        select(ExerciseTry)
+        .join(Exercise, Exercise.id == ExerciseTry.exercise_id)
+        .where(
+            Exercise.topology_id == topo.id,
+            ExerciseTry.user_id == person,
+            ExerciseTry.submitted_at.is_(None),
+        )
+        .order_by(ExerciseTry.started_at.desc())
+    ).first()
+    return _kept(values_of(db, topo.id, specs, person), specs, going)
 
 
 def values_in(ex: Exercise | Theirs) -> dict[str, str]:
