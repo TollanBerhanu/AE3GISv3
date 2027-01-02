@@ -90,8 +90,11 @@ export function RecipeNotebook({ recipe: stored, unsaved, onSave }: { recipe: Da
           placeholder="Description (included in the README)"
           aria-label="Notes"
         />
+        {/* Always there: appearing on the first change, it would push the button
+            being pressed from under the pointer. */}
+        {!unsaved ? <div className="flex h-5 items-center text-2xs text-fg-subtle">Saved</div> : null}
         {unsaved ? (
-          <div className="flex items-center gap-1.5 text-2xs text-fg-muted">
+          <div className="flex h-5 items-center gap-1.5 text-2xs text-fg-muted">
             <span className="size-1.5 rounded-full bg-warning" aria-hidden />
             Unsaved changes
             <Button size="xs" variant="link" className="h-auto px-1" onClick={onSave}>Save</Button>
