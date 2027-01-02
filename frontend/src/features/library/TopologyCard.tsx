@@ -81,7 +81,8 @@ export function WorkFlag({ work, exercises }: { work: TopologySummary['work']; e
 }
 
 /** One topology: name, when, status, one primary action and a "⋯" menu.
- *  Everything on one line truncates, so long names never push the card wider. */
+ *  Long names truncate and what doesn't fit on the date line goes below it, so nothing
+ *  pushes the card wider. */
 export function TopologyCard({ t, status = t.status, onOpen, marker, flags, primary, trailing, menu, owner }: TopologyItem) {
   return (
     <li className="group flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-surface p-4 shadow-sm transition-colors hover:border-border-strong">
@@ -91,7 +92,7 @@ export function TopologyCard({ t, status = t.status, onOpen, marker, flags, prim
             <span className="truncate text-sm font-medium hover:text-accent" title={t.name}>{t.name}</span>
             {marker}
           </div>
-          <div className="mt-0.5 flex min-w-0 items-center gap-2 text-2xs text-fg-muted">
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs text-fg-muted">
             {owner ? <OwnerLabel name={owner} /> : null}
             <span className="flex shrink-0 items-center gap-1"><Clock className="size-3" /> {formatDate(t.updated_at)}</span>
             <WhatsInside t={t} />
