@@ -62,28 +62,6 @@ def new_id() -> str:
     return uuid.uuid4().hex
 
 
-TOPOLOGY_STATUSES = ("idle", "deploying", "deployed", "destroying", "error")
-JOB_KINDS = (
-    "deploy",
-    "destroy",
-    "checkpoint",
-    "submission",
-    "restore",
-    "purge",
-    "build",
-    "sync_source",
-    "sync_registry",
-    "capture",
-    "traffic",
-    "monitor",
-    "benchmark",
-    "scenario",
-    "background",
-    "agent",
-)
-JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
-
-
 class Topology(Base):
     __tablename__ = "topologies"
 
@@ -91,6 +69,7 @@ class Topology(Base):
     name = Column(String, nullable=False)
     data = Column(JSON, nullable=False)
     engine_state = Column(JSON, nullable=True)
+    # idle | deploying | deployed | destroying | error
     status = Column(String, default="idle", nullable=False)
     version = Column(Integer, default=1, nullable=False)
     # The lab's nodes as last saved by a "save & destroy" (``domain.saved_state``):
@@ -132,6 +111,7 @@ class Job(Base):
     kind = Column(String, nullable=False)
     # The job's inputs, e.g. {"ref": ..., "fresh": false} for a build.
     params = Column(JSON, nullable=True)
+    # queued | running | succeeded | failed | cancelled
     status = Column(String, default="queued", nullable=False)
     # [{name, status, message, started_at, ended_at}]
     steps = Column(JSON, default=list, nullable=False)
@@ -254,9 +234,6 @@ class ClassMessage(Base):
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
 
 
-SESSION_PURPOSES = ("browser", "api")
-
-
 class UserSession(Base):
     """A signed-in browser, or an API token a user made for an external agent
     (``purpose`` ``api``, with a ``label``). The token is only ever stored hashed."""
@@ -265,6 +242,7 @@ class UserSession(Base):
 
     token_hash = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # browser | api
     purpose = Column(String, default="browser", server_default="browser", nullable=False)
     label = Column(String, nullable=True)
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)

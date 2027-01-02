@@ -97,11 +97,6 @@ export function imageNameFor(ref: string): string {
   return imageSpecFor(ref)?.displayName ?? ref;
 }
 
-/** True when AE3GIS builds this image from a Dockerfile (vs pulling it). */
-export function isBuiltImage(ref: string): boolean {
-  return imageSpecFor(ref)?.source?.kind === 'build';
-}
-
 /** The image a container deploys with: its own, else its type's default. */
 export function effectiveImage(container: { type: string; image?: string }): string {
   return container.image?.trim() || defaultImageFor(container.type);
@@ -129,10 +124,6 @@ export function roleFor(type: string): NodeRole {
 
 export function purdueLevelFor(type: string): number | undefined {
   return _catalog?.types[type]?.purdueLevel ?? undefined;
-}
-
-export function categoryFor(type: string): string {
-  return _catalog?.types[type]?.category ?? 'other';
 }
 
 const CATEGORY_LABELS: Record<string, string> = { ics: 'ICS', ot: 'OT', it: 'IT', iot: 'IoT', dmz: 'DMZ' };

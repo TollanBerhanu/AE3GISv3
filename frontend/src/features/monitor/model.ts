@@ -68,9 +68,6 @@ export interface AggRow {
   tx_sum: Num;
 }
 
-export const GROUPS = ['node', 'tool', 'other_lab', 'other'] as const;
-export const INFRA = ['dockerd', 'containerd', 'containerd-shim', 'vde_switch'] as const;
-
 // ── live messages → rows ─────────────────────────────────────────────
 
 export function hostRowFromSweep(m: SweepMessage): HostRow {
