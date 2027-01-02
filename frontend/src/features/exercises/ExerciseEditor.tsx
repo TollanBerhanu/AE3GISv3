@@ -3,6 +3,7 @@ import { ArrowRight, ChevronRight, FlaskConical, Plus, Trash2, TriangleAlert } f
 import type { ExerciseInput, ExerciseTest, ExerciseTraffic } from '@/api/client';
 import { errorMessage, getExerciseTest, testExercise } from '@/api/client';
 import { cn } from '@/lib/cn';
+import { AgentMark } from '@/features/agent/AgentMark';
 import { nodesOf } from '@/features/monitor/selection';
 import { PACES, paceHint, SERVICES } from '@/features/traffic/everyday';
 import { useAppStore } from '@/store';
@@ -54,8 +55,13 @@ export function ExerciseEditor() {
   return (
     <>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        {draft.byAgent ? (
+          <p role="status" className="flex items-start gap-1.5 rounded-md bg-info-soft px-2.5 py-2 text-xs text-info">
+            <AgentMark className="mt-px size-3.5 shrink-0" /> The agent wrote this. Nothing is saved yet: read it, test it, then save it.
+          </p>
+        ) : null}
         <div className="space-y-1.5">
-          <Input className="h-7 text-sm font-semibold" value={ex.title} maxLength={200} autoFocus={!draft.id} onChange={(e) => edit((x) => { x.title = e.target.value; })} placeholder="Title" aria-label="Title" aria-invalid={!!shown?.title || undefined} />
+          <Input className="h-7 text-sm font-semibold" value={ex.title} maxLength={200} autoFocus={!draft.id && !draft.byAgent} onChange={(e) => edit((x) => { x.title = e.target.value; })} placeholder="Title" aria-label="Title" aria-invalid={!!shown?.title || undefined} />
           {shown?.title ? <p role="alert" className="text-2xs text-danger">{shown.title}</p> : null}
           <GrowingText className="text-[13px]" value={ex.instructions ?? ''} maxLength={20000} onValueChange={(v) => edit((x) => { x.instructions = v; })} placeholder="Instructions (optional, Markdown)" aria-label="Instructions" />
         </div>

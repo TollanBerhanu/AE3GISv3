@@ -2775,6 +2775,7 @@ export interface components {
          * @description What the user is looking at when they send a message.
          */
         AgentContext: {
+            exercise?: components["schemas"]["AgentExerciseContext"] | null;
             /** Page */
             page?: string | null;
             /** Scope */
@@ -2793,6 +2794,23 @@ export interface components {
         AgentDecisionIn: {
             /** Approve */
             approve: boolean;
+        };
+        /**
+         * AgentExerciseContext
+         * @description The exercise its author has open, and the form as it is, while it isn't saved.
+         */
+        AgentExerciseContext: {
+            /** Draft */
+            draft?: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id?: string | null;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
         };
         /**
          * AgentExplainIn

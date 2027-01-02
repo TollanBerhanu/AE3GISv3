@@ -1408,6 +1408,13 @@ browser sidebar ──REST + WS /api/v1/agent──▶ services/agent/runner.py 
   the latest build's label counts per group, files and download URLs: whole,
   per group, tables only). All `write` or `read`, so no approval; stopping is `stop_run`.
   `agent_docs/datasets.md` teaches the shape through `read_docs`.
+- **Exercises** (`tools/exercises.py`, tier `full`, for whoever may write them):
+  `read_exercise` (one whole, answers included, with the last AI student's report),
+  `draft_exercise` (an exercise or a new version of one, its devices checked, sent to the
+  form in the user's browser and **never saved**: students of a published lesson would
+  see it at once, so that step stays with the person who read it; `app` surface only) and
+  `test_exercise` (the author's own "Test this exercise", waited for).
+  `agent_docs/exercises.md` teaches what makes a good one.
 - **Editing** is `domain/topology_edit.py`: typed operations (`add_subnet`,
   `add_device`, `connect`, `update`, `remove`, tutorial and scenario ops) applied
   to the opaque dict, all or nothing, mirroring the editor's store actions
@@ -1439,7 +1446,8 @@ browser sidebar ──REST + WS /api/v1/agent──▶ services/agent/runner.py 
   assistant turn (`provider_raw`), replayed unchanged to that provider: Claude's
   thinking blocks must come back exactly as they were. A user message carries
   the context line (open topology, scope, selection, and what the server knows about
-  it: whether the lab is up, a student's tutorials and exercises) in the message, never the
+  it: whether the lab is up, a student's tutorials and exercises; from an author the exercise
+  they have open, with the form as it is while it isn't saved) in the message, never the
   system prompt, which stays byte-stable for caching. Access follows the topology
   rule: the owner, the owner's instructor and admins read a chat; only the owner
   drives it.
@@ -1748,7 +1756,8 @@ opening it never remounts the page; ⌘J, the top bars and ⌘K toggle it.
   output, result, inline Allow/Decline), results paired with their own assistant
   turn (some model servers repeat call ids). `chatRows.ts` folds consecutive
   steps that finished fine into one "✓ N steps" row; a running, failed or
-  waiting step, text or a note breaks the run.
+  waiting step, text or a note breaks the run, and a drafted exercise keeps its card,
+  which opens it in the form again.
 - **A quiet panel**: a new chat shows a line and a few chips that fill the
   message box (never send); the chat's settings (Full auto, rename), the external
   agent and the model sit in the header's ⋯ menu, the topology in a subtitle.
@@ -1879,7 +1888,12 @@ they exist, and the time limit, tutor, when results show and lab preparation und
 More options. **Try with an AI student…** (the exercise's ⋯ menu, for whoever has the
 agent) opens `AiTrySheet`: what it does, then its steps live, then goal by goal what it met
 and which words left it guessing. `aiTry.ts` follows the run outside React, so closing the
-sheet only means that a notice says when it is done.
+sheet only means that a notice says when it is done. An exercise **the agent drafted** opens
+in the form marked as such (`exerciseDraft.byAgent`, `takeAgentDraft`), unsaved. It takes the
+place of what was in the form only if the agent knew of that (`toldAgent`: the form as it was
+when the user last wrote to it), and then it can be put back; anything typed since stays, and
+a notice offers the draft. The section's ⋯ menu, a tutorial's, and the AI student's report
+each open a new chat with the request written out (`askAgent`), to change or send.
 
 ### 6.10 The live class
 
