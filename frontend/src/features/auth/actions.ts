@@ -66,6 +66,7 @@ function teardown(): void {
   stopPolling();
   const s = useAppStore.getState();
   s.clearBackend();
+  s.closeAllDockTabs();
   s.newTopology();
   clearToken();
   s.setAuth({ user: null, authStatus: 'signedOut' });

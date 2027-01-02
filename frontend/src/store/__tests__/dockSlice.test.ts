@@ -65,4 +65,12 @@ describe('dock slice — web UI tabs', () => {
     expect(S().dockTabs.map((t) => t.id)).toEqual(['webui:process-sim']);
     expect(S().activeDockTabId).toBe('webui:process-sim');
   });
+
+  it('closes every tab when another topology opens', async () => {
+    const { createNewTopology } = await import('@/features/deployment/actions');
+    st().openTerminal({ id: 'h1', name: 'Host 1' });
+    createNewTopology();
+    expect(st().dockTabs).toEqual([]);
+    expect(st().activeDockTabId).toBeNull();
+  });
 });

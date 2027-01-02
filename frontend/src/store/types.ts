@@ -78,7 +78,7 @@ export interface TopologySlice {
   duplicateNodes: (ids: string[]) => string[];
   moveNodes: (moves: NodeMove[]) => void;
   /** Lay out a scope's children (`sizes`: rendered sizes; `expanded`: defaults to the view's). One undo step. */
-  applyLayout: (scope: Scope, mode: LayoutMode, sizes?: ReadonlyMap<string, { width: number; height: number }>, expanded?: Record<string, true>) => void;
+  applyLayout: (scope: Scope, mode: LayoutMode, sizes?: ReadonlyMap<string, { width: number; height: number }>, expanded?: Record<string, true>, inside?: boolean) => void;
   /** Replace the traffic flows saved with the design (undoable). */
   setTrafficFlows: (flows: SavedFlow[]) => void;
 
@@ -283,6 +283,8 @@ export interface DockSlice {
   /** Swap a tab for another in place (e.g. a new traffic run once it has a job). */
   replaceDockTab: (id: string, tab: DockTab) => void;
   closeDockTab: (id: string) => void;
+  /** Another topology opens: these belong to the one before. */
+  closeAllDockTabs: () => void;
   setActiveDockTab: (id: string) => void;
   setDockMinimized: (minimized: boolean) => void;
   openTerminal: (container: { id: string; name: string; ip?: string }) => void;
