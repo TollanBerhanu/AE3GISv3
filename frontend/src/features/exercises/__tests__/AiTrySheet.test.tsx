@@ -48,7 +48,7 @@ describe('the AI student', () => {
     const toasted = vi.spyOn(toast, 'info');
     get.mockResolvedValue(aTry());
     await look();
-    expect(screen.getByText('Met 1 of 3 goals in 5 min · 1 to look at')).toBeInTheDocument();
+    expect(screen.getByText('Met 1 of 3 goals in 5 min · 1 answer for you to read · 1 unclear')).toBeInTheDocument();
     expect(toasted).not.toHaveBeenCalled(); // they are looking at it
   });
 

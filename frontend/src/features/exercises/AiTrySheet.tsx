@@ -59,7 +59,7 @@ export function AiTrySheet({ view }: { view: ExerciseView }) {
           {!t ? (
             <div className="space-y-3 text-sm text-fg-muted">
               <p>An AI works through this exercise as one of your students would, in a lab of its own that is deployed for this and removed afterwards. It sees the instructions, the goals and the tutorials, never your checks, answers or unopened hints.</p>
-              <p>You then read which goals it met, where it got stuck and which words left it guessing. It usually takes a few minutes, and you can go on working meanwhile.</p>
+              <p>You then read which goals it met, where it got stuck and which words left it guessing. It often takes only a minute or two, and you can go on working meanwhile.</p>
               <p className="text-xs">It reads more patiently than most students do: what confuses it will confuse them too, but they may also stumble where it didn’t.</p>
               {begin(false)}
             </div>
@@ -86,6 +86,7 @@ function AtWork({ t }: { t: AiTry }) {
 
 function Report({ t }: { t: AiTry }) {
   const [shown, setShown] = useState(false);
+  const toRead = t.goals.filter(awaitsReading).length;
   const unclear = t.goals.filter((g) => g.verdict && g.verdict !== 'clear').length;
   const tokens = Object.values(t.usage ?? {}).reduce((a, b) => a + b, 0);
   return (
@@ -98,7 +99,7 @@ function Report({ t }: { t: AiTry }) {
         ) : null}
         {t.goals.length ? (
           <p className="text-sm font-medium text-fg">
-            Met {t.met} of {t.total} goals{t.time_s != null ? ` in ${span(t.time_s)}` : ''}{unclear ? ` · ${unclear} to look at` : ''}
+            Met {t.met} of {t.total} goals{t.time_s != null ? ` in ${span(t.time_s)}` : ''}{toRead ? ` · ${toRead} answer${toRead === 1 ? '' : 's'} for you to read` : ''}{unclear ? ` · ${unclear} unclear` : ''}
           </p>
         ) : null}
         {t.ended && ENDED[t.ended] ? <p className="text-xs text-fg-muted">{ENDED[t.ended]}</p> : null}
@@ -121,9 +122,11 @@ function Report({ t }: { t: AiTry }) {
   );
 }
 
+/** A written answer is for the instructor to judge: neither met nor missed. */
+const awaitsReading = (g: Goal) => g.kind === 'written' && !!g.answer && !g.met;
+
 function GoalReport({ goal: g, number }: { goal: Goal; number: number }) {
-  // A written answer is for the instructor to judge: neither met nor missed.
-  const open = g.kind === 'written' && !!g.answer && !g.met;
+  const open = awaitsReading(g);
   const [Icon, tone, label] = g.met ? [Check, 'text-success', 'met'] as const
     : open ? [Minus, 'text-accent', 'answered, for you to read'] as const
       : [X, 'text-fg-muted', 'not met'] as const;
@@ -141,7 +144,7 @@ function GoalReport({ goal: g, number }: { goal: Goal; number: number }) {
       </div>
       {g.note || g.answer || facts.length ? (
         <div className="mt-1 space-y-1 pl-5.5 text-xs text-fg-muted">
-          {g.note ? <p className="whitespace-pre-wrap text-fg">{g.note}</p> : null}
+          {g.note ? <p className={cn('whitespace-pre-wrap', g.verdict !== 'clear' && 'text-fg')}>{g.note}</p> : null}
           {g.answer ? <p className="whitespace-pre-wrap break-words">Its answer: “{g.answer}”</p> : null}
           {facts.length ? <p className="text-2xs text-fg-subtle">{facts.join(' · ')}</p> : null}
         </div>
