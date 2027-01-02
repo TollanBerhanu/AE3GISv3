@@ -18,6 +18,7 @@ Developer onboarding and the full architecture rationale live in
 ```bash
 ./start.sh                                   # docker compose up (frontend :3000, backend :8000)
 ./start.sh --prod                            # a server: built images, background, only :3000 reachable (docs/HOSTING.md)
+./start.sh --demo                            # simulated labs + a sample class, no lab containers (ARCHITECTURE §7.4)
 AE3GIS_ADMIN_PASSWORD=pw ./start.sh          # accounts on: admins, instructors, students (see Auth)
 AE3GIS_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=… ./start.sh   # the agent sidebar (see The agent)
 cd frontend && npm run dev                   # :5173
@@ -179,8 +180,11 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   stored in `Topology.engine_state`. `engine/kathara` deploys through the
   Kathara API but **observes through Docker labels** (`app=kathara`,
   `lab_hash`, `name`) so lookups don't depend on Kathara's per-user prefix.
-  `engine/fake.py` is the in-memory engine (`AE3GIS_ENGINE=fake`) for tests
-  and Docker-less UI work.
+  `engine/fake.py` is the in-memory engine for tests; `engine/demo/` (ARCHITECTURE
+  §7.4) builds on it for `AE3GIS_ENGINE=fake` and the demo: devices one can type in,
+  where ping, routes, files, web servers, captures and exercise checks follow from the
+  lab's plan (`net`, `node`, `shell`, `commands`, `terminal`, `frames`). A program it
+  lacks says so. `services/demo.py` fills the demo's class (`AE3GIS_DEMO`).
 
 **Runtime invariants worth knowing.** Kathara derives its per-user prefix from
 the backend's *hostname*; compose pins `hostname: ae3gis-backend` so labs stay
@@ -240,7 +244,8 @@ container *summaries* (one call for any number of containers); full inspects
 only where needed, in parallel — at a few hundred nodes per-container calls
 would slow every poll and load the daemon being measured.
 
-- `engine/terminal.py` — engine-agnostic PTY↔WebSocket bridge (`docker exec`, no sudo).
+- `engine/terminal.py` — PTY↔WebSocket bridge (`docker exec`, no sudo), behind the
+  engine's `open_terminal`.
 - `engine/docker_sidecar.py` — every long-lived stream pump runs on its own
   thread (`in_own_thread`), never `asyncio.to_thread`: the default executor is
   ~12 threads shared app-wide, and 50 long reads starved the backend (verified).

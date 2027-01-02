@@ -25,7 +25,7 @@ deploy them as live containers via **Kathara**.
   validation (diagnostics), a computed lab plan, lab export (JSON spec, Kathara
   lab, ContainerLab topology) and reconcile/purge of labs on the host. A
   `DeploymentEngine` abstraction isolates the orchestrator; `KatharaEngine`
-  is the real one, `FakeEngine` runs the UI without Docker.
+  is the real one, `DemoEngine` simulates labs without Docker.
 - **Deployment** — Kathara talks to the Docker daemon via its SDK and models
   each link as a network of its plugin (`kathara/katharanp_vde` by default: a
   userspace VDE switch per link). No `sudo`, no host network namespace, no
@@ -50,7 +50,7 @@ backend/
   api/                      # /api/v1 routers, schemas, error envelope
   services/                 # topologies, deployment jobs, reconcile, events
   domain/                   # validation, lab plan, exporters (pure, tested)
-  engine/                   # DeploymentEngine seam, Kathara + fake engines, terminal bridge
+  engine/                   # DeploymentEngine seam, Kathara, simulated labs, terminal bridge
   db/                       # models + Alembic migrations
   catalog/node_types.json   # node types + images (single source of truth)
   openapi.json              # generated API spec (frontend types come from it)
@@ -74,6 +74,15 @@ That is all for running the stack. Node and Python are only needed for local
 development outside Docker.
 
 ## Run
+
+Just looking? The demo has a small class under way and simulated labs, so it starts no
+lab containers and pulls no lab images:
+
+```bash
+./start.sh --demo   # then open http://127.0.0.1:3000 and pick who to be
+```
+
+For real labs:
 
 ```bash
 ./start.sh          # builds and starts frontend (:3000) and backend (:8000)
