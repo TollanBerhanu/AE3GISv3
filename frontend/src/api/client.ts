@@ -18,6 +18,8 @@ export type NodeState = S['NodeState'];
 export type Runtime = S['RuntimeOut'];
 export type SavedState = S['SavedStateOut'];
 export type Checkpoint = S['CheckpointOut'];
+/** What a student's copy can take from its lesson, which changed since. */
+export type LessonUpdate = S['LessonUpdate'];
 /** An exercise as whoever works on it sees it: no checks, no answers. */
 export type ExerciseView = S['ExerciseView'];
 export type GoalView = S['GoalView'];
@@ -32,6 +34,8 @@ export type NodeCommand = S['NodeCommand'];
 export type GoalCheck = S['ReachCheck'] | S['CommandCheck'];
 export type CheckResult = S['CheckResultOut'];
 export type ExerciseTest = S['ExerciseTestOut'];
+/** An AI student's go at an exercise, and its report. */
+export type AiTry = S['AiTryOut'];
 export type ExerciseProgress = S['ExerciseProgressOut'];
 export type StudentProgress = S['StudentProgress'];
 export type ProgressTry = S['ProgressTry'];
@@ -93,6 +97,7 @@ export type LiveStudent = S['LiveStudentOut'];
 export type LiveExercise = S['LiveExerciseOut'];
 /** What a student's instructor says: messages, a pause. */
 export type ClassNow = S['ClassNowOut'];
+export type Feedback = S['FeedbackOut'];
 export type Student = S['StudentOut'];
 export type Students = S['StudentsOut'];
 export type Role = SessionUser['role'];
@@ -271,6 +276,10 @@ export function getClassNow(): Promise<ClassNow> {
 export function askForHelp(asking: boolean): Promise<ClassNow> {
   return request(`${V1}/class/now/help`, json({ asking }, 'PUT'));
 }
+/** They read what their instructor said about a try. */
+export function readFeedback({ exercise_id, number, at }: Feedback): Promise<ClassNow> {
+  return request(`${V1}/class/now/feedback`, json({ exercise_id, number, until: at }, 'PUT'));
+}
 /** How far this student is in a tutorial, for their instructor. */
 export function followTutorial(title: string, run: number, total: number): Promise<void> {
   return request(`${V1}/class/now/tutorial`, json({ title, run, total }, 'PUT'));
@@ -331,6 +340,10 @@ export function copyTopology(id: string, opts: { duplicate?: boolean } = {}): Pr
 export function resetTopology(id: string): Promise<TopologyRecord> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/reset`, { method: 'POST' });
 }
+/** Take the lesson's new words into a copy of it, whatever its lab is doing. */
+export function takeLessonText(id: string): Promise<TopologyRecord> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/lesson-text`, { method: 'PUT' });
+}
 /** Publish a topology to students, or stop (instructor). */
 export function setPublished(id: string, published: boolean): Promise<TopologyRecord> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/published`, json({ published }, 'PUT'));
@@ -380,9 +393,10 @@ export function downloadExport(id: string, format: ExportFormat): Promise<void> 
 export function deployTopology(id: string): Promise<Job> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/deploy`, { method: 'POST' });
 }
-/** `save`: commit every node's filesystem first; the next deploy resumes from it. */
-export function destroyTopology(id: string, opts: { save?: boolean } = {}): Promise<Job> {
-  const q = opts.save ? '?save=true' : '';
+/** `save`: commit every node's filesystem first; the next deploy resumes from it.
+ *  `reset`: a copy of a lesson then starts again from the lesson as it is now. */
+export function destroyTopology(id: string, opts: { save?: boolean; reset?: boolean } = {}): Promise<Job> {
+  const q = opts.reset ? '?reset=true' : opts.save ? '?save=true' : '';
   return request(`${V1}/topologies/${encodeURIComponent(id)}/destroy${q}`, { method: 'POST' });
 }
 /** Forget a topology's saved lab state: the next deploy starts fresh. */
@@ -491,7 +505,19 @@ export function testExercise(topologyId: string, exercise: ExerciseInput): Promi
 export function getExerciseTest(topologyId: string): Promise<ExerciseTest | null> {
   return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-test`);
 }
-/** Every student of the class: their first try and their latest. */
+const aiTryOf = (id: string) => `${V1}/exercises/${encodeURIComponent(id)}/ai-try`;
+/** The AI student at work on an exercise, else the last one's report (null: none yet). */
+export function getAiTry(id: string): Promise<AiTry | null> {
+  return request(aiTryOf(id));
+}
+/** Let one try it, in a lab of its own; the one at work if there is one. */
+export function startAiTry(id: string): Promise<AiTry> {
+  return request(aiTryOf(id), { method: 'POST' });
+}
+export function stopAiTry(id: string): Promise<AiTry | null> {
+  return request(`${aiTryOf(id)}/stop`, { method: 'POST' });
+}
+/** Every student of the class with their tries, the first one first. */
 export function getExerciseProgress(id: string): Promise<ExerciseProgress> {
   return request(`${V1}/exercises/${encodeURIComponent(id)}/progress`);
 }

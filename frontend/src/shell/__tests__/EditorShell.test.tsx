@@ -46,3 +46,12 @@ describe('EditorShell right column', () => {
     expect(useAppStore.getState().datasetsOpen).toBe(false);
   });
 });
+
+describe('EditorShell notice', () => {
+  it('lies over the canvas, so that it never moves the dock with its terminals', () => {
+    render(<EditorShell topBar={null} breadcrumb={null} notice={<p>a new version</p>} canvas={<div>canvas</div>} inspector={null} section={null} />);
+    const panel = screen.getByText('canvas').closest('[data-panel]');
+    expect(panel).not.toBeNull();
+    expect(panel).toContainElement(screen.getByText('a new version'));
+  });
+});

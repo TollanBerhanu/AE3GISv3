@@ -18,9 +18,10 @@ const REFRESH_MS = 10_000;
 export interface ResultsOf { id: string; title: string; to_read?: number }
 
 /** The class on a lesson's exercises, one at a time: which goals each student met and
- *  how long they took; opening a student shows their answers, and where to reply.
- *  `start`: the exercise shown first, and `student`, whose work is open. */
-export function ProgressSheet({ exercises, start, student, onClose }: { exercises: ResultsOf[]; start?: string; student?: string; onClose: () => void }) {
+ *  how long they took; opening a student shows their tries, with their answers and where
+ *  to reply. `start`: the exercise shown first, and `student`, whose work is open (`number`:
+ *  on that try). */
+export function ProgressSheet({ exercises, start, student, number, onClose }: { exercises: ResultsOf[]; start?: string; student?: string; number?: number; onClose: () => void }) {
   const [exerciseId, setExerciseId] = useState(start ?? exercises[0].id);
   const [loaded, setData] = useState<ExerciseProgress | null>(null);
   const data = loaded?.id === exerciseId ? loaded : null; // not the last one's while the next loads
@@ -28,13 +29,17 @@ export function ProgressSheet({ exercises, start, student, onClose }: { exercise
   const [openId, setOpenId] = useState<string | null>(student ?? null);
   // Starting over is practice: what counts, unless they ask for the other, is the first try.
   const [latest, setLatest] = useState(false);
+  // The try of the open student to read, when it isn't the one their row shows.
+  const [picked, setPicked] = useState<number | null>(number ?? null);
   const [clearing, setClearing] = useState<StudentProgress | null>(null);
 
-  /** Opening someone whose only unread answers are in their latest try shows that one. */
+  /** Opening someone whose unread answers are all in later tries shows the first of those,
+   *  unless the instructor asked for the latest. */
   const showUnread = useCallback((s: StudentProgress) => {
-    if (!toRead(s.first ?? null) && toRead(s.latest ?? null)) setLatest(true);
-  }, []);
-  const cameFor = useRef(student);
+    const waits = latest || toRead(s.tries[0] ?? null) ? undefined : s.tries.find((t) => toRead(t));
+    setPicked(waits?.number ?? null);
+  }, [latest]);
+  const cameFor = useRef(number ? undefined : student);
   const load = useCallback(async () => {
     try {
       const found = await getExerciseProgress(exerciseId);
@@ -60,9 +65,9 @@ export function ProgressSheet({ exercises, start, student, onClose }: { exercise
   };
 
   const students = data?.students ?? [];
-  const started = students.filter((s) => s.first).length;
-  const submitted = students.filter((s) => s.first?.submitted_at).length;
-  const again = students.some((s) => s.latest);
+  const started = students.filter((s) => s.tries.length).length;
+  const submitted = students.filter((s) => s.tries[0]?.submitted_at).length;
+  const again = students.some((s) => s.tries.length > 1);
   const title = exercises.find((e) => e.id === exerciseId)?.title ?? data?.title ?? 'Results';
   return (
     <Sheet
@@ -73,7 +78,7 @@ export function ProgressSheet({ exercises, start, student, onClose }: { exercise
       size="860px"
       flush
       headerAction={data && started ? (
-        <Button size="sm" variant="ghost" title="Every try that is kept, with a column per goal: a CSV file for a spreadsheet" onClick={() => saveFile(`${fileName(title)}-results.csv`, resultsCsv(data), 'text/csv;charset=utf-8')}>
+        <Button size="sm" variant="ghost" title="Every try, with a column per goal: a CSV file for a spreadsheet" onClick={() => saveFile(`${fileName(title)}-results.csv`, resultsCsv(data), 'text/csv;charset=utf-8')}>
           <Download /> Download
         </Button>
       ) : undefined}
@@ -94,7 +99,7 @@ export function ProgressSheet({ exercises, start, student, onClose }: { exercise
             <>
               <span className="flex rounded-md border border-border p-0.5" role="group" aria-label="Which try">
                 {[false, true].map((v) => (
-                  <button key={String(v)} type="button" aria-pressed={latest === v} onClick={() => setLatest(v)} className={cn('rounded px-2 py-0.5', latest === v ? 'bg-active text-fg' : 'text-fg-muted hover:text-fg')}>
+                  <button key={String(v)} type="button" aria-pressed={latest === v} onClick={() => { setLatest(v); setPicked(null); }} className={cn('rounded px-2 py-0.5', latest === v ? 'bg-active text-fg' : 'text-fg-muted hover:text-fg')}>
                     {v ? 'Latest try' : 'First try'}
                   </button>
                 ))}
@@ -126,6 +131,8 @@ export function ProgressSheet({ exercises, start, student, onClose }: { exercise
                 student={s}
                 goals={data.goals}
                 latest={latest}
+                picked={openId === s.id ? picked : null}
+                onPick={setPicked}
                 open={openId === s.id}
                 cameFor={student === s.id}
                 onToggle={() => { if (openId !== s.id) showUnread(s); setOpenId(openId === s.id ? null : s.id); }}
@@ -166,11 +173,13 @@ export function ProgressSheet({ exercises, start, student, onClose }: { exercise
   );
 }
 
-function StudentRows({ exerciseId, student, goals, latest, open, cameFor, onToggle, onChanged, onClear, onLeave }: {
+function StudentRows({ exerciseId, student, goals, latest, picked, onPick, open, cameFor, onToggle, onChanged, onClear, onLeave }: {
   exerciseId: string;
   student: StudentProgress;
   goals: ExerciseProgress['goals'];
   latest: boolean;
+  picked: number | null;
+  onPick: (number: number) => void;
   open: boolean;
   /** The sheet was opened to look at this student. */
   cameFor: boolean;
@@ -180,10 +189,12 @@ function StudentRows({ exerciseId, student, goals, latest, open, cameFor, onTogg
   /** Their lab opens in the editor. */
   onLeave: () => void;
 }) {
-  const first = student.first ?? null;
+  const { tries } = student;
+  const first = tries[0] ?? null;
   const t = shownTry(student, latest);
+  const reading = tries.find((x) => x.number === picked) ?? t;
   const waiting = unread(student);
-  const tries = student.latest?.number ?? 1;
+  const made = tries.at(-1)?.number ?? 0;
   const row = useRef<HTMLTableRowElement>(null);
   useEffect(() => { if (cameFor) row.current?.scrollIntoView?.({ block: 'start' }); }, [cameFor]);
   return (
@@ -195,7 +206,7 @@ function StudentRows({ exerciseId, student, goals, latest, open, cameFor, onTogg
               <ChevronRight className={cn('size-3.5 transition-transform', open && 'rotate-90')} aria-hidden />
             </button>
             <span className={cn('truncate', first ? 'text-fg' : 'text-fg-subtle')}>{student.username}</span>
-            {tries > 1 ? <Badge tone="outline" title={`They started over. ${tries > 2 ? 'Only the first and the latest try are kept.' : 'Both tries are kept.'}`}>{tries} tries</Badge> : null}
+            {made > 1 ? <Badge tone="outline" title={`They started over. ${made > tries.length ? `The first and the latest ${tries.length - 1} tries are kept.` : 'Open their row to read any of their tries.'}`}>{made} tries</Badge> : null}
             {waiting ? <Badge tone="accent">{waiting} to read</Badge> : null}
           </span>
         </th>
@@ -203,18 +214,28 @@ function StudentRows({ exerciseId, student, goals, latest, open, cameFor, onTogg
         <td className="px-2 py-1.5 text-right tabular-nums text-fg-muted">{t ? `${t.met} of ${t.total}` : 'Not started'}</td>
         <td className="px-2 py-1.5 pr-4 text-right tabular-nums text-fg-muted">{t ? <TryTime t={t} /> : null}</td>
       </tr>
-      {open && t ? (
+      {open && reading ? (
         <tr className="border-b border-border bg-surface-2/30">
           <td colSpan={goals.length + 3} className="px-4 pb-3 pt-2">
             <div className="mb-2 flex items-center gap-2 text-2xs text-fg-muted">
-              <span>{tries > 1 ? `Try ${t.number} of ${tries} · started` : 'Started'} {formatDate(t.started_at)}{t.submitted_at ? ` · submitted ${formatDate(t.submitted_at)}` : ' · still working'}</span>
+              {tries.length > 1 ? (
+                <Select
+                  size="sm"
+                  className="w-52 shrink-0"
+                  aria-label={`Which of ${student.username}’s tries`}
+                  value={String(reading.number)}
+                  onValueChange={(n) => onPick(Number(n))}
+                  options={tries.map((x) => ({ value: String(x.number), label: `Try ${x.number} · ${x.met} of ${x.total} met${toRead(x) ? ` · ${toRead(x)} to read` : ''}` }))}
+                />
+              ) : null}
+              <span>Started {formatDate(reading.started_at)}{reading.submitted_at ? ` · submitted ${formatDate(reading.submitted_at)}` : ' · still working'}</span>
               <span className="ml-auto flex items-center gap-1.5">
-                <SubmittedLab key={t.number} exerciseId={exerciseId} userId={student.id} t={t} onOpened={onLeave} />
+                <SubmittedLab key={reading.number} exerciseId={exerciseId} userId={student.id} t={reading} onOpened={onLeave} />
                 <Button size="xs" variant="ghost" onClick={onClear}>Clear…</Button>
               </span>
             </div>
             <ol className="space-y-1.5">
-              {t.goals.map((g, i) => <GoalDetail key={`${t.number}/${g.id}`} exerciseId={exerciseId} userId={student.id} t={t} goal={g} number={i + 1} onChanged={onChanged} />)}
+              {reading.goals.map((g, i) => <GoalDetail key={`${reading.number}/${g.id}`} exerciseId={exerciseId} userId={student.id} t={reading} goal={g} number={i + 1} onChanged={onChanged} />)}
             </ol>
           </td>
         </tr>
@@ -230,8 +251,8 @@ function SubmittedLab({ exerciseId, userId, t, onOpened }: { exerciseId: string;
   const { lab } = t;
   if (!lab) return null;
   if (lab.status !== 'saved') {
-    const says = { saving: 'Saving their lab…', none: 'No lab was running', failed: 'Their lab couldn’t be saved' }[lab.status];
-    return <span title={lab.error ?? undefined}>{says}</span>;
+    const says = { saving: 'Saving their lab…', none: 'No lab was running', failed: 'Their lab couldn’t be saved', dropped: 'This lab isn’t kept' }[lab.status];
+    return <span title={lab.status === 'dropped' ? 'Of a student’s tries, the first and the latest keep their lab.' : lab.error ?? undefined}>{says}</span>;
   }
   const open = async () => {
     setOpening(true);
@@ -272,7 +293,7 @@ function GoalMark({ goal, title }: { goal: ProgressGoal | undefined; title: stri
   return <Icon className={cn('mx-auto size-3.5', tone)} role="img" aria-label={`${title}: ${label}`} />;
 }
 
-const ON_HOVER = 'opacity-0 transition-opacity focus-visible:opacity-100 group-hover/goal:opacity-100';
+const QUIET = '-my-1 text-fg-subtle hover:text-fg';
 
 function GoalDetail({ exerciseId, userId, t, goal, number, onChanged }: { exerciseId: string; userId: string; t: ProgressTry; goal: ProgressGoal; number: number; onChanged: () => Promise<void> }) {
   const key = `${exerciseId}/${userId}/${t.number}/${goal.id}`;
@@ -307,7 +328,7 @@ function GoalDetail({ exerciseId, userId, t, goal, number, onChanged }: { exerci
   ].filter(Boolean);
 
   return (
-    <li className="group/goal rounded-md border border-border bg-surface px-2.5 py-2">
+    <li className="rounded-md border border-border bg-surface px-2.5 py-2">
       <div className="flex items-start gap-2">
         <span className="mt-0.5 shrink-0"><GoalMark goal={goal} title={goal.title} /></span>
         <div className="min-w-0 flex-1 space-y-1">
@@ -324,9 +345,13 @@ function GoalDetail({ exerciseId, userId, t, goal, number, onChanged }: { exerci
           ) : goal.comment ? <p className="wrap-anywhere text-2xs text-fg-muted">Your comment: {goal.comment}</p> : null}
         </div>
         {goal.kind === 'written' && !goal.answer ? <span className="text-2xs text-fg-subtle">No answer</span> : null}
-        {!box ? <Button size="xs" variant="ghost" className={ON_HOVER} onClick={() => setReplying(true)}>{goal.comment ? 'Edit comment' : 'Comment'}</Button> : null}
-        {goal.kind !== 'written' && !goal.met ? <Button size="xs" variant="ghost" className={box ? undefined : ON_HOVER} disabled={saving} title="They got there and the check missed it" onClick={() => void review({ met: true, ...said })}>Mark met</Button> : null}
-        {goal.kind !== 'written' && goal.met && goal.met_by === 'instructor' ? <Button size="xs" variant="ghost" disabled={saving} onClick={() => void review({ met: false, ...said })}>Undo</Button> : null}
+        {!box ? <Button size="xs" variant="ghost" className={QUIET} onClick={() => setReplying(true)}>{goal.comment ? 'Edit comment' : 'Comment'}</Button> : null}
+        {goal.kind !== 'written' && !goal.met ? <Button size="xs" variant="ghost" className={QUIET} disabled={saving} title="They got there and the check missed it" onClick={() => void review({ met: true, ...said })}>Mark met</Button> : null}
+        {goal.kind !== 'written' && goal.met && (goal.met_by === 'instructor' || t.submitted_at) ? (
+          <Button size="xs" variant="ghost" className={QUIET} disabled={saving} title={goal.met_by === 'instructor' ? undefined : 'The check took it, but they didn’t get there'} onClick={() => void review({ met: false, ...said })}>
+            {goal.met_by === 'instructor' ? 'Undo' : 'Mark not met'}
+          </Button>
+        ) : null}
       </div>
       {!written && replying ? (
         <div className="mt-1.5 flex justify-end gap-1.5">

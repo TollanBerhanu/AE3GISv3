@@ -25,15 +25,19 @@ const progress = (id = 'e1'): ExerciseProgress => ({
   students: id !== 'e1' ? [] : [
     {
       id: 'u1', username: 'dana',
-      first: aTry(1, [g('g1', { tries: 3 }), g('g2', { answer: 'z'.repeat(400), to_read: true })], { over_by_s: 90 }),
-      latest: aTry(3, [g('g1', { met: true, tries: 1 }), g('g2', { met: true, met_by: 'instructor', answer: 'No encryption' })]),
+      tries: [
+        aTry(1, [g('g1', { tries: 3 }), g('g2', { answer: 'z'.repeat(400), to_read: true })], { over_by_s: 90 }),
+        aTry(2, [g('g1'), g('g2', { answer: 'Second thoughts', comment: 'Warmer' })]),
+        aTry(3, [g('g1', { met: true, met_by: 'check', tries: 1 }), g('g2', { met: true, met_by: 'instructor', answer: 'No encryption' })]),
+      ],
     },
-    { id: 'u2', username: 'eli', first: aTry(1, [g('g1'), g('g2')], { submitted_at: null }), latest: null },
-    { id: 'u3', username: 'farah', first: null, latest: null },
+    { id: 'u2', username: 'eli', tries: [aTry(1, [g('g1'), g('g2')], { submitted_at: null })] },
+    { id: 'u3', username: 'farah', tries: [] },
   ],
 });
 
 const sheet = (ui: React.ReactNode) => render(<MemoryRouter><TooltipProvider>{ui}</TooltipProvider></MemoryRouter>);
+const tried = (name: string) => screen.getByRole('combobox', { name: `Which of ${name}’s tries` });
 const open = (name: string) => fireEvent.click(screen.getByRole('button', { name: `${name}’s work` }));
 
 beforeEach(() => { vi.spyOn(api, 'getExerciseProgress').mockImplementation(async (id) => progress(id)); });
@@ -44,7 +48,7 @@ describe('the class’s results', () => {
     sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} onClose={vi.fn()} />);
     expect(await screen.findByText('The table shows everyone’s first try.')).toBeInTheDocument();
     const row = () => screen.getByRole('button', { name: 'dana’s work' }).closest('tr')!;
-    expect(within(row()).getByText('3 tries')).toHaveAttribute('title', expect.stringContaining('Only the first and the latest try are kept'));
+    expect(within(row()).getByText('3 tries')).toHaveAttribute('title', expect.stringContaining('Open their row to read any of their tries'));
     expect(within(row()).getByText('0 of 2')).toBeInTheDocument();
     const metIt = () => within(screen.getByRole('rowheader', { name: 'Met it' }).closest('tr')!).getAllByRole('cell').slice(0, 2).map((c) => c.textContent);
     expect(metIt()).toEqual(['0', '0']);
@@ -52,25 +56,25 @@ describe('the class’s results', () => {
     expect(within(row()).getByText('2 of 2')).toBeInTheDocument();
     expect(metIt()).toEqual(['1', '1']);
     open('dana');
-    expect(screen.getByText(/^Try 3 of 3 · started/)).toBeInTheDocument();
+    expect(tried('dana')).toHaveTextContent('Try 3 · 2 of 2 met');
   });
 
   it('open someone on the try that has an answer to read, and leave it there', async () => {
     const waiting = { ...progress(), students: [
-      { id: 'u1', username: 'dana', first: aTry(1, [g('g1'), g('g2')]), latest: aTry(2, [g('g1'), g('g2', { answer: 'It looks it up', to_read: true })]) },
+      { id: 'u1', username: 'dana', tries: [aTry(1, [g('g1'), g('g2')]), aTry(2, [g('g1'), g('g2', { answer: 'It looks it up', to_read: true })]), aTry(3, [g('g1'), g('g2')])] },
     ] };
     vi.mocked(api.getExerciseProgress).mockResolvedValue(waiting);
     const first = sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} onClose={vi.fn()} />);
     await screen.findByText('The table shows everyone’s first try.');
     open('dana');
-    expect(screen.getByText(/^Try 2 of 2 · started/)).toBeInTheDocument();
+    expect(tried('dana')).toHaveTextContent('Try 2 · 0 of 2 met · 1 to read');
     expect(screen.getByText('It looks it up')).toBeInTheDocument();
     first.unmount();
     // Opened for this student: the same, and their pick is kept.
     sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} student="u1" onClose={vi.fn()} />);
-    expect(await screen.findByText(/^Try 2 of 2 · started/)).toBeInTheDocument();
+    expect(await screen.findByText('It looks it up')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'First try' }));
-    expect(screen.getByText(/^Try 1 of 2 · started/)).toBeInTheDocument();
+    expect(tried('dana')).toHaveTextContent('Try 1');
   });
 
   it('keep a comment that isn’t saved yet when looking at another try or student', async () => {
@@ -103,6 +107,13 @@ describe('the class’s results', () => {
     expect(review).toHaveBeenCalledWith('e1', 'u1', 'g1', { number: 1, met: true, comment: 'It worked in your lab' });
   });
 
+  it('let what the check took be taken back once it is handed in', async () => {
+    const review = vi.spyOn(api, 'reviewGoal').mockResolvedValue(undefined);
+    sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} student="u1" number={3} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark not met' }));
+    expect(review).toHaveBeenCalledWith('e1', 'u1', 'g1', { number: 3, met: false });
+  });
+
   it('break an answer without spaces instead of pushing the table wide', async () => {
     sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} student="u1" onClose={vi.fn()} />);
     expect(await screen.findByText('z'.repeat(400))).toHaveClass('wrap-anywhere');
@@ -122,6 +133,7 @@ it('a spreadsheet gets every kept try, a column per goal, and nothing it would r
   expect(lines).toEqual([
     'Student,Try,Started,Submitted,Minutes,Minutes over,Goals met,Goals,"1. =HYPERLINK(""x""), now",2. Why?',
     'dana,1,2026-12-26 10:00,2026-12-26 10:12,12.5,1.5,0,2,not met,to read',
+    'dana,2,2026-12-26 10:00,2026-12-26 10:12,12.5,0,0,2,not met,not met',
     'dana,3,2026-12-26 10:00,2026-12-26 10:12,12.5,0,2,2,met,met',
     'eli,1,2026-12-26 10:00,still working,,0,0,2,not met,not met',
     'farah,not started,,,,,0,2,,',
@@ -138,13 +150,14 @@ describe('an opened lab', () => {
     sheet(<SubmissionBanner />);
     expect(screen.getByText(/^dana’s lab as submitted \(try 3\)\. Programs they had started.*aren’t running/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back to results' }));
-    expect(await screen.findByText(/^Try 1 of 3 · started/)).toBeInTheDocument(); // dana's work is open
+    await screen.findByRole('button', { name: 'dana’s work' });
+    expect(tried('dana')).toHaveTextContent('Try 3'); // their work is open, on the try it was
   });
 
   it('says how to get it back once it was destroyed without saving, and takes it from there', async () => {
     useAppStore.setState({ backendId: 't9', submission: of, deployStatus: 'idle', savedState: null });
     const data = progress();
-    data.students[0].first!.lab = { status: 'saved', saved_at: at('10:12'), error: null };
+    data.students[0].tries[2].lab = { status: 'saved', saved_at: at('10:12'), error: null };
     vi.mocked(api.getExerciseProgress).mockResolvedValue(data);
     const saved = { created_at: at('10:12'), nodes: 6 };
     vi.spyOn(api, 'openSubmittedLab').mockResolvedValue({ id: 't9', saved } as never);

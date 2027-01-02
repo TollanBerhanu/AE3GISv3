@@ -55,7 +55,7 @@ def test_a_class_under_way(demo):
 
     path = f"/api/v1/exercises/{results['exercises'][0]['id']}/progress"
     rows = {s["username"]: s for s in demo.get(path, headers=teacher).json()["students"]}
-    tries = {name: [t for t in (s["first"], s["latest"]) if t] for name, s in rows.items()}
+    tries = {name: s["tries"] for name, s in rows.items()}
     met = {name: [t["met"] for t in ts] for name, ts in tries.items()}
     assert met == {"alex": [], "jordan": [3], "kim": [], "noor": [6], "sam": [2, 5]}
     assert 14 * 60 <= tries["sam"][-1]["time_s"] <= 17 * 60

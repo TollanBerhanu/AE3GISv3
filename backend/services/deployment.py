@@ -70,8 +70,11 @@ def start_deploy(
     return job
 
 
-def start_destroy(db: Session, runner: JobRunner, topo: Topology, *, save: bool = False) -> Job:
-    """Start a destroy job; ``save`` first commits every node (see ``domain.saved_state``)."""
+def start_destroy(
+    db: Session, runner: JobRunner, topo: Topology, *, save: bool = False, reset: bool = False
+) -> Job:
+    """Start a destroy job; ``save`` first commits every node (see ``domain.saved_state``),
+    ``reset`` then starts a student's copy again from its lesson."""
     with runner.admission:
         db.refresh(topo)
         if job := jobs.active_job(db, topo.id):
@@ -97,7 +100,7 @@ def start_destroy(db: Session, runner: JobRunner, topo: Topology, *, save: bool 
             "destroy",
             subject=jobs.topology_subject(topo.id),
             topology_id=topo.id,
-            params={"save": save},
+            params={"save": save, "reset": reset},
         )
         events.record(
             db,
@@ -333,6 +336,7 @@ async def run_destroy(runner: JobRunner, job_id: str) -> None:
     with runner.session_factory() as db:
         job = db.get(Job, job_id)
         save = bool((job.params or {}).get("save"))
+        reset = bool((job.params or {}).get("reset"))
     saved = None
     try:
         await stop_activity(runner, job_id, topology_id)
@@ -370,6 +374,9 @@ async def run_destroy(runner: JobRunner, job_id: str) -> None:
         if not saved_state.refs(saved):
             patch["saved_state"] = None
         _set_topology(runner, topology_id, **patch)
+        if reset:
+            async with runner.step(job_id, "reset"):
+                _start_again(runner, topology_id)
         assert runner.checkpoints is not None
         await runner.checkpoints.sweep(topology_id)
     except Exception:
@@ -379,6 +386,15 @@ async def run_destroy(runner: JobRunner, job_id: str) -> None:
                 topo.status = "error"
                 db.commit()
         raise
+
+
+def _start_again(runner: JobRunner, topology_id: str) -> None:
+    with runner.session_factory() as db:
+        topo = db.get(Topology, topology_id)
+        source = db.get(Topology, topo.source_id) if topo and topo.source_id else None
+        if source is None:  # deleted meanwhile, and this copy is about to be
+            raise RuntimeError("The lesson is gone")
+        topologies.start_again(db, topo, source)
 
 
 async def save_nodes(
@@ -451,6 +467,7 @@ async def runtime_view(db: Session, engine: DeploymentEngine, topo: Topology) ->
             ]
         except Exception:  # engine unreachable: report nothing rather than fail the poll
             nodes = []
+    update = topologies.update_of(db, topo)
     return {
         "topology_id": topo.id,
         "status": topo.status,
@@ -460,7 +477,8 @@ async def runtime_view(db: Session, engine: DeploymentEngine, topo: Topology) ->
         "nodes": nodes,
         "link_errors": link_conditions.errors(state),
         "saved": saved_state.summary(topo.saved_state),
-        "update_available": topologies.update_available(db, topo),
+        "update_available": update is not None,
+        "update": update,
         "deployed_at": (
             jobs.last_deploy_finished(db, topo.id) if topo.status == "deployed" else None
         ),

@@ -108,11 +108,10 @@ describe('writing one', () => {
   });
 });
 
-it('counts the answers waiting in both tries', () => {
+it('counts the answers waiting in every try', () => {
   const t = (to_read: boolean) => ({ goals: [{ id: 'g', to_read }] });
-  expect(unread({ first: t(true), latest: t(true) } as unknown as StudentProgress)).toBe(2);
-  expect(unread({ first: t(true), latest: null } as unknown as StudentProgress)).toBe(1);
-  expect(unread({ first: null, latest: null } as unknown as StudentProgress)).toBe(0);
+  expect(unread({ tries: [t(true), t(true), t(false), t(true)] } as unknown as StudentProgress)).toBe(3);
+  expect(unread({ tries: [] } as unknown as StudentProgress)).toBe(0);
 });
 
 it('counts goals met, or questions answered while nobody is told what is met', () => {
@@ -124,7 +123,7 @@ it('counts goals met, or questions answered while nobody is told what is met', (
   expect(countOf(view({ goals: [g({})], current_try, results_at_submit: true }))).toBeNull();
   expect(countOf(view({ goals, current_try: { ...current_try, submitted_at: '2026-12-26T10:05:00Z' }, results_at_submit: true }))?.says).toBe('1 of 3 goals met');
   // A written answer waits for somebody to read it, where somebody does.
-  const written = [g({ met: true }), g({ kind: 'written', answer: 'x' }), g({ kind: 'written', answer: 'y', comment: 'Say why' })];
+  const written = [g({ met: true }), g({ kind: 'written', answer: 'x' }), g({ kind: 'written', answer: 'y', reviewed: true })];
   expect(countOf(view({ goals: written }), true)?.says).toBe('1 of 3 goals met, 1 for your instructor to read');
   expect(countOf(view({ goals: written }))?.says).toBe('1 of 3 goals met');
 });

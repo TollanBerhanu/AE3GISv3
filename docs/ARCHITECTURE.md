@@ -303,13 +303,13 @@ rather than matching message text.
 | `GET/PUT /class`, `GET /class/students`, `POST /class/students/{id}/reset-password`, `DELETE /class/students/{id}` | The caller's class: sign-up, join code, students (an admin: every student) (§5.10) |
 | `GET/POST /users`, `PATCH/DELETE /users/{id}`, `POST /users/{id}/reset-password` | Staff accounts (admins): create with a temporary password, role, reset, remove handing their work on (§5.10) |
 | `GET/POST /topologies`, `GET/PUT/DELETE /topologies/{id}` | CRUD. `PUT` takes `version` for optimistic concurrency |
-| `POST /topologies/{id}/copy`, `.../reset`, `PUT .../published` | A student's copy of a published topology (or a duplicate), reset it to its source, publish (§5.10) |
+| `POST /topologies/{id}/copy`, `PUT .../lesson-text`, `POST .../reset`, `PUT .../published` | A student's copy of a published topology (or a duplicate), take its source's new text, reset it to its source, publish (§5.10) |
 | `POST /topologies/import-json` | Import a design file |
 | `POST /topologies/validate` | Validate a document without saving |
 | `POST /topologies/{id}/validate` | Validate what is stored |
 | `GET /topologies/{id}/plan` | The computed lab plan |
 | `GET /topologies/{id}/export?format=` | `labspec` \| `kathara` \| `containerlab` |
-| `POST /topologies/{id}/deploy`, `.../destroy` | 202 + a job |
+| `POST /topologies/{id}/deploy`, `.../destroy[?save=true\|?reset=true]` | 202 + a job. `save` keeps the lab's state (§5.5a), `reset` then starts a copy again from its lesson (§5.10) |
 | `PUT /topologies/{id}/link-conditions` | Delay, jitter, loss, bandwidth of some links: saved, and applied to a running lab (§5.7c) |
 | `GET /topologies/{id}/runtime` | Status + active job + node states, in one call |
 | `GET /topologies/{id}/events`, `.../jobs`, `GET /jobs/{id}` | History |
@@ -330,6 +330,7 @@ rather than matching message text.
 | `GET/POST /topologies/{id}/exercises`, `GET .../{eid}`, `POST .../{eid}/start`, `/check`, `/submit`, `/goals/{gid}/answer`, `/goals/{gid}/hint` | Exercises: a student's try (§5.7d) |
 | `GET/PUT/DELETE /exercises/{eid}`, `GET .../progress`, `DELETE .../progress/{user}`, `PUT .../progress/{user}/goals/{gid}`, `POST .../progress/{user}/tries/{n}/lab` | An exercise with its answers, the class's progress, and a submitted lab opened as a topology of one's own (its author) (§5.7d) |
 | `POST /topologies/{id}/exercise-check`, `POST/GET .../exercise-test` | Try one goal's check, or the whole exercise, on the author's lab (§5.7d) |
+| `POST/GET /exercises/{eid}/ai-try`, `POST .../ai-try/stop` | An AI student tries it in a lab of its own and reports to its author (§5.7d) |
 | `POST/GET /topologies/{id}/datasets/recordings`, `GET/DELETE /datasets/recordings/{id}` | Dataset recordings: capture groups + labelled activity (§5.7b) |
 | `POST /topologies/{id}/datasets/filters/check` | Compile and check a group's capture filter, and a display filter (§5.7b) |
 | `POST /datasets/recordings/{id}/builds`, `GET /datasets/builds/{id}[/download?group=&tables_only=]` | Build (again) into flows and features; the bundle, streamed (§5.7b) |
@@ -445,8 +446,8 @@ can't be applied to it. The main tables:
 
 - **`topologies`** — `data` (the opaque document), `engine_state` (how to find
   the deployed lab), `status`, `version`, `saved_state` (§5.5a), and the
-  account columns `owner_id`, `published`, `source_id`, `source_version`
-  (§5.10; plain columns without foreign keys, kept consistent by the services).
+  account columns `owner_id`, `published`, `source_id`, `source_version`,
+  `source_fingerprint` (§5.10; plain columns without foreign keys, kept consistent by the services).
   Named checkpoints and submitted labs are files beside the database, not rows
   (§5.5b, §5.7d).
 - **`jobs`** — kind, `subject`, `params`, status, ordered `steps`, error,
@@ -537,7 +538,10 @@ back to as often as you like. Both are the same thing underneath
   checkpoint's record the topology's `saved_state`, puts its devices and links in
   `data` (a new version if they differ) and runs the ordinary deploy, which resumes
   it. If that deploy fails, Resume tries again. Tutorials, datasets, scenarios and
-  the name stay as they are now: they are written *about* the lab. The design is
+  the name stay as they are now: they are written *about* the lab. In a lesson copy
+  the record also says which lab of the lesson it was (`source_version`, `source_lab`),
+  so a lab the lesson has since changed is offered again, text already taken is not
+  (§5.10). The design is
   validated before anything stops. `save` first makes a checkpoint of what is there
   (`Before "<name>"`): the running lab, else the saved state, else the design alone.
 - **Records** are files, `data/checkpoints/<topology>/<checkpoint>.json`. Alembic
@@ -554,7 +558,9 @@ back to as often as you like. Both are the same thing underneath
 
 In the UI it is one icon beside Destroy / Deploy, shown while a lab runs or a
 checkpoint exists (`features/deployment/CheckpointsButton`). Going back asks "Save
-before going back?", as Destroy does. The restored design arrives as one undo step
+before going back?", as Destroy does, when it would take something away: a running
+lab, a saved one, unsaved edits, or devices other than the checkpoint's (`same_lab` in
+the list). The restored design arrives as one undo step
 over any unsaved edits (`takeRestoredDesign`).
 
 ### 5.6 Node images built from Dockerfiles
@@ -1069,8 +1075,9 @@ records, `services/exercise_runs.py` what runs in a lab.
   untouched. A lab that has just come up is given `exercise_settle_seconds` first:
   while a web server is still starting, "can't reach" would be met by itself.
 - **A try** runs from Start to Submit on the server's clock. Going over the time
-  limit is recorded and locks nothing. The first try and the latest are kept;
-  they belong to the student and the exercise, not to the lesson copy, so resetting or
+  limit is recorded and locks nothing. Starting over makes another try and keeps the
+  ones before (the first and the newest 19), which the student reads under "Earlier
+  tries" and the instructor picks from; they belong to the student and the exercise, not to the lesson copy, so resetting or
   unpublishing a lesson keeps them for the instructor. Deleting the
   exercise, the topology or the account deletes them.
 - **The lab is kept at Submit**, for the instructor to open
@@ -1083,10 +1090,10 @@ records, `services/exercise_runs.py` what runs in a lab.
   says so. At most two labs are saved at once on the host. Only students' tries have a
   copy: nobody could open another.
   - *It belongs to the try.* Its images are in a repository named after the try, its
-    record is `data/submissions/<try>.json`, so there are at most two per student and
-    exercise (first and latest), and they outlive a reset, a destroy and an
-    unpublished lesson. Whatever deletes tries calls `schedule_prune`, which removes
-    the copies whose try is gone.
+    record is `data/submissions/<try>.json`, and they outlive a reset, a destroy and an
+    unpublished lesson. At most two per student and exercise stay: `schedule_prune`,
+    called once a lab is saved and by whatever deletes tries, removes the copies whose
+    try is gone and those between the first and the latest one saved (`dropped`).
   - *Opening one* (`POST /exercises/{eid}/progress/{user}/tries/{n}/lab`) makes a topology
     of the caller's own, with the design, a saved state that Resume starts from, and
     a checkpoint "As submitted". It has its own tags on the images
@@ -1097,6 +1104,11 @@ records, `services/exercise_runs.py` what runs in a lab.
     summaries say whose lab it is (`submission`): a column rather than something in
     `data`, which a published topology's students read and a duplicate carries along.
     Once it is published nobody is told.
+- **The student hears that somebody looked.** A review stamps the goal (`reviewed_at`),
+  reading it stamps what was read (`seen_at`, `PUT /class/now/feedback`), and what lies
+  between is new: `GET /class/now` lists those tries once the instructor has been quiet
+  for a minute (they go goal by goal), the view marks the goals, and the lesson's card
+  says so (`TopologySummary.work`, which also tells how far the student is).
 - **What is left to grade** shows on the lesson: the topology list gives staff, for
   each topology whose exercises somebody started, how many students handed in and how
   many written answers nobody has read (`results`, `exercises.results_by_topology`).
@@ -1124,6 +1136,18 @@ records, `services/exercise_runs.py` what runs in a lab.
   checked and the right answers never reach it. Each message a student sends also
   names the exercises here and how far along they are (`note_lines`): without it, the
   tutor didn't know that one was open beside the chat.
+- **An AI student** ([`services/ai_student.py`](../backend/services/ai_student.py)) tries
+  an exercise for its author. "Test this exercise" proves that the goals can be met by
+  the written solutions; this tells whether somebody gets there with what students are
+  given. It works in a scratch lab: a copy of the topology and the exercise, retired from
+  the start (`retired_at`), so nobody sees it in a list and `services.lessons` removes it
+  however the run ends, after a restart too. It reads `exercises.agent_view` and has a
+  short tool list of its own, outside the agent's registry (a command in a device, a
+  tutorial, "Check my work", an answer, a hint, `finish`), which is why no check, accepted
+  answer or unopened hint can reach it. Out of time or steps (`agent_max_*`) it gets one
+  more turn for its report. It uses the tutor's model. Like a check it is no job; its state
+  is in memory, and the last report stays on the exercise (`Exercise.ai_try`), never in an
+  export, a copy or a student's view. Two at a time per host, since each has a lab up.
 - **Accounts off**: the one user writes them and works on them. Those tries go to
   the admin when accounts are turned on.
 
@@ -1292,13 +1316,30 @@ browsers. **Accounts are off by default**: every caller is an admin
 - **Published → lesson copy.** A lab is one per topology record
   (`lab_name(id)`, subject `topology:<id>`), so students never deploy their
   instructor's record: `POST /topologies/{id}/copy` gives a student their
-  lesson copy (one per lesson, reopened after), remembering `source_id` and
-  `source_version`; they reach it only from the lesson's card. When the
-  lesson's `version` moves on, summaries say `update_available` and
-  `POST …/reset` (lab down; "Start over" in the UI) replaces the copy's data and
-  discards its saved state. Tutorials and scenarios live in `data`, so they
-  travel with the topology. Only a staff member's topology can be published
-  (409 `not_publishable` for a student's).
+  lesson copy (one per lesson, reopened after), remembering `source_id`,
+  `source_version` and `source_fingerprint`; they reach it only from the lesson's
+  card. Tutorials and scenarios live in `data`, so they travel with the topology.
+  Only a staff member's topology can be published (409 `not_publishable` for a
+  student's).
+- **A lesson that changed.** Nothing reaches a copy by itself. Its fingerprint
+  ([`domain/lesson_update.py`](../backend/domain/lesson_update.py)) has one digest of
+  the lab and one per piece of text, taken when the copy is made or reset;
+  compared with the lesson's now, it says what there is to take (`update` in
+  summaries and `/runtime`: `kind`, `parts`, an `id` that holds until the next
+  change). Where devices stand, link ids and the like are not a change; a copy from
+  before fingerprints counts as a changed lab.
+  - `text` (tutorials, scenarios, name, description, notes):
+    `PUT …/lesson-text` puts the new words into the copy at any time. The design, a
+    running lab, its saved state, the student's traffic flows and a name or
+    description they changed themselves stay. It is a `PUT` because a paused class
+    may still use it. 409 `lab_changed` when the lab changed as well.
+  - `lab`: `POST …/reset` (lab down; also "Start over" in the UI) replaces the copy's
+    data and discards its saved state. With the lab up, `POST …/destroy?reset=true`
+    does both in one job (`reset` step), so a closed tab can't leave it half done.
+    Exercise tries and checkpoints stay.
+
+  The instructor's save of a published topology answers `copies_behind`, the number of
+  copies that now have something to take; Students → "Follow a lesson" shows whose.
 - **Lesson copies live and die with publishing.** Unpublishing or deleting a
   lesson retires its copies (`topologies.retire_copies`: `retired_at` set, hidden
   from everyone at once, not counted in the lab cap); `services/lessons.py`
@@ -1361,6 +1402,13 @@ browser sidebar ──REST + WS /api/v1/agent──▶ services/agent/runner.py 
   the latest build's label counts per group, files and download URLs: whole,
   per group, tables only). All `write` or `read`, so no approval; stopping is `stop_run`.
   `agent_docs/datasets.md` teaches the shape through `read_docs`.
+- **Exercises** (`tools/exercises.py`, tier `full`, for whoever may write them):
+  `read_exercise` (one whole, answers included, with the last AI student's report),
+  `draft_exercise` (an exercise or a new version of one, its devices checked, sent to the
+  form in the user's browser and **never saved**: students of a published lesson would
+  see it at once, so that step stays with the person who read it; `app` surface only) and
+  `test_exercise` (the author's own "Test this exercise", waited for).
+  `agent_docs/exercises.md` teaches what makes a good one.
 - **Editing** is `domain/topology_edit.py`: typed operations (`add_subnet`,
   `add_device`, `connect`, `update`, `remove`, tutorial and scenario ops) applied
   to the opaque dict, all or nothing, mirroring the editor's store actions
@@ -1392,7 +1440,8 @@ browser sidebar ──REST + WS /api/v1/agent──▶ services/agent/runner.py 
   assistant turn (`provider_raw`), replayed unchanged to that provider: Claude's
   thinking blocks must come back exactly as they were. A user message carries
   the context line (open topology, scope, selection, and what the server knows about
-  it: whether the lab is up, a student's tutorials and exercises) in the message, never the
+  it: whether the lab is up, a student's tutorials and exercises; from an author the exercise
+  they have open, with the form as it is while it isn't saved) in the message, never the
   system prompt, which stays byte-stable for caching. Access follows the topology
   rule: the owner, the owner's instructor and admins read a chat; only the owner
   drives it.
@@ -1701,7 +1750,8 @@ opening it never remounts the page; ⌘J, the top bars and ⌘K toggle it.
   output, result, inline Allow/Decline), results paired with their own assistant
   turn (some model servers repeat call ids). `chatRows.ts` folds consecutive
   steps that finished fine into one "✓ N steps" row; a running, failed or
-  waiting step, text or a note breaks the run.
+  waiting step, text or a note breaks the run, and a drafted exercise keeps its card,
+  which opens it in the form again.
 - **A quiet panel**: a new chat shows a line and a few chips that fill the
   message box (never send); the chat's settings (Full auto, rename), the external
   agent and the model sit in the header's ⋯ menu, the topology in a subtitle.
@@ -1820,14 +1870,24 @@ it holds something newer, so two tabs agree.
 `ProgressSheet` is the class, where a student's
 row opens to their answers and **Open lab**, the lab as they submitted it. The whole
 table shows the first try (what they could do by themselves) or the latest, and says
-which; **Download** writes both to a CSV (`results.ts`). Comments not saved yet are kept
+which; an opened student has every try to pick from, and **Download** writes them all to
+a CSV (`results.ts`). What is new from the instructor stays marked for as long as the
+exercise is open (`useNews`), since opening it is what makes it read. Comments not saved yet are kept
 outside React until they are. It opens from the exercise, from the lesson's card in the
 library ("2 to read", or "4 submitted") and from an opened lab, whose `SubmissionBanner`
 says whose it is and that their programs aren't running. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what
 every exercise needs; a goal's hint, explanation and solution are in its ⋯ menu until
 they exist, and the time limit, tutor, when results show and lab preparation under
-More options.
+More options. **Try with an AI student…** (the exercise's ⋯ menu, for whoever has the
+agent) opens `AiTrySheet`: what it does, then its steps live, then goal by goal what it met
+and which words left it guessing. `aiTry.ts` follows the run outside React, so closing the
+sheet only means that a notice says when it is done. An exercise **the agent drafted** opens
+in the form marked as such (`exerciseDraft.byAgent`, `takeAgentDraft`), unsaved. It takes the
+place of what was in the form only if the agent knew of that (`toldAgent`: the form as it was
+when the user last wrote to it), and then it can be put back; anything typed since stays, and
+a notice offers the draft. The section's ⋯ menu, a tutorial's, and the AI student's report
+each open a new chat with the request written out (`askAgent`), to change or send.
 
 ### 6.10 The live class
 
@@ -1837,7 +1897,7 @@ More options.
 click on an exercise opens its results at that student. `features/class/now` is the
 student's side on every page, mounted in `RequireAuth`: `listen.ts` is the one poller,
 new messages stay over the page until they are read (remembered per user in this
-browser), a paused class covers everything, and `InstructorButton` raises a hand. When
+browser), and so does a word on their work, which leads to the exercise; a paused class covers everything, and `InstructorButton` raises a hand. When
 a pause begins or ends the open topology's exercises are loaded again, so their clocks
 stop and go on with it (`model.tryClock`).
 

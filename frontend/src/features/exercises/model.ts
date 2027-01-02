@@ -52,7 +52,7 @@ export const isSealed = (view: ExerciseView) => !!view.results_at_submit && phas
 
 /** Written answers only their instructor can judge, and hasn't yet (`read`: somebody does). */
 export const waitingCount = (view: ExerciseView, read: boolean) =>
-  (read ? view.goals.filter((g) => g.kind === 'written' && g.answer && !g.met && !g.comment).length : 0);
+  (read ? view.goals.filter((g) => g.kind === 'written' && g.answer && !g.met && !g.reviewed).length : 0);
 
 /** A try in a few words: "2 of 4 goals met, 1 for your instructor to read", or before the
  *  results show, "1 of 3 questions answered" (null: it has no questions, so there is nothing to count). */
@@ -84,6 +84,12 @@ export function atSubmit(goals: GoalView[], sealed = false) {
   };
 }
 
+/** What is new from their instructor: "2/g1" for the first goal of the second try. */
+export function newsOf(view: ExerciseView): string[] {
+  const tries = [{ number: view.current_try?.number ?? 0, goals: view.goals }, ...(view.earlier ?? [])];
+  return tries.flatMap((t) => t.goals.filter((g) => g.new).map((g) => `${t.number}/${g.id}`));
+}
+
 /** The exercise a student is working on that pauses their tutor, if one does. */
 export function pausesTutor(exercises: ExerciseView[]): ExerciseView | null {
   return exercises.find((e) => phaseOf(e) === 'running' && !e.tutor_allowed) ?? null;
@@ -96,10 +102,10 @@ export const runningExercise = (exercises: ExerciseView[]) => exercises.find((e)
 
 /** The try a student's row shows: the first (it is the one that says what they
  *  could do); starting over is practice. */
-export const shownTry = (s: StudentProgress, latest: boolean): ProgressTry | null => (latest ? s.latest : null) ?? s.first ?? null;
+export const shownTry = (s: StudentProgress, latest: boolean): ProgressTry | null => s.tries.at(latest ? -1 : 0) ?? null;
 export const toRead = (t: ProgressTry | null) => (t ? t.goals.filter((g) => g.to_read).length : 0);
 /** Answers waiting for the instructor in any of a student's tries. */
-export const unread = (s: StudentProgress) => toRead(s.first ?? null) + toRead(s.latest ?? null);
+export const unread = (s: StudentProgress) => s.tries.reduce((n, t) => n + toRead(t), 0);
 
 // ── writing one ──
 
@@ -154,7 +160,17 @@ export function inputOf(ex: ExerciseDetail): ExerciseInput {
   };
 }
 
-const same = (a: ExerciseInput, b: ExerciseInput) => JSON.stringify(cleaned(a)) === JSON.stringify(cleaned(b));
+/** One the agent wrote (it may leave out what it doesn't use), whole for the form. */
+export function wholeExercise(ex: Partial<ExerciseInput>): ExerciseInput {
+  return {
+    ...newExercise(),
+    ...ex,
+    goals: (ex.goals ?? []).map((g) => ({ ...newGoal(), check: null, ...g })),
+    setup: { steps: ex.setup?.steps ?? [], traffic: ex.setup?.traffic ?? [] },
+  };
+}
+
+export const same = (a: ExerciseInput, b: ExerciseInput) => JSON.stringify(cleaned(a)) === JSON.stringify(cleaned(b));
 export const draftDirty = (draft: ExerciseDraft | null) => !!draft && !same(draft.value, draft.opened);
 
 const squeezed = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');

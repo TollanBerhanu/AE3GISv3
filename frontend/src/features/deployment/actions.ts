@@ -1,7 +1,7 @@
 // Save / load / deploy / destroy / export. Plain functions over the store so
 // any component (top bar, command palette, hotkeys) can call them.
 import * as api from '@/api/client';
-import { useAppStore } from '@/store';
+import { takeText, useAppStore } from '@/store';
 import { fileName, saveFile } from '@/lib/download';
 import { toast } from '@/ui';
 import { disposeAllSessions } from '@/features/terminal/registry';
@@ -27,7 +27,7 @@ function applyRecord(rec: api.TopologyRecord) {
     owner: rec.owner ?? null,
     published: rec.published ?? false,
     sourceId: rec.source_id ?? null,
-    updateAvailable: rec.update_available ?? false,
+    lessonUpdate: rec.update ?? null,
     submission: rec.submission ?? null,
   });
 }
@@ -59,7 +59,11 @@ export async function saveTopology(name?: string): Promise<string | null> {
       if (st.topology.name !== rec.name) st.setTopologyMeta({ name: rec.name });
       st.markClean();
       const errors = (rec.diagnostics ?? []).filter((d) => d.severity === 'error').length;
-      toast.success('Saved', { description: errors ? `${rec.name} · ${errors} issue${errors === 1 ? '' : 's'} to fix before deploying` : rec.name, duration: 1800 });
+      const behind = rec.copies_behind ?? 0;
+      const said = [rec.name];
+      if (errors) said.push(`${errors} issue${errors === 1 ? '' : 's'} to fix before deploying`);
+      if (behind) said.push(`${behind === 1 ? '1 student has a copy and keeps it' : `${behind} students have a copy and keep it`} as it is until they take the new version`);
+      toast.success('Saved', { description: said.join(' · '), duration: behind ? 6000 : 1800 });
       return rec.id;
     } catch (err) {
       if (err instanceof api.ApiError && err.code === 'version_conflict' && s.backendId) {
@@ -102,7 +106,7 @@ export async function refreshFromServer(id: string, { notifyIfDirty = true } = {
   try {
     const rec = await api.getTopology(id);
     const now = useAppStore.getState();
-    if (now.backendId !== id || now.dirty || rec.version === now.version) return false;
+    if (now.backendId !== id || now.dirty || rec.version <= (now.version ?? 0)) return false;
     applyRemoteRecord(rec);
     return true;
   } catch {
@@ -199,27 +203,68 @@ export async function deployTopology(): Promise<void> {
   });
 }
 
-/** Replace this copy's design with its source's latest (classroom mode). The
- *  lab must be down; edits made to the copy are lost. */
-export async function resetToSource(): Promise<boolean> {
-  const s = useAppStore.getState();
-  if (!s.backendId) return false;
-  const id = s.backendId;
+/** Read what the instructor rewrote: the lesson's new text in the student's copy. The
+ *  lab, the drawing and unsaved edits stay as they are. */
+export async function showNewText(): Promise<boolean> {
+  const id = useAppStore.getState().backendId;
+  if (!id) return false;
+  await linkSyncInFlight();
   return withBusy(async () => {
+    refreshing = id; // the version this makes is no change from elsewhere
     try {
-      const rec = await api.resetTopology(id);
-      const st = useAppStore.getState();
-      stopPolling();
-      st.clearSelection();
-      st.loadTopology(rec.data);
+      const rec = await api.takeLessonText(id);
+      if (useAppStore.getState().backendId !== id) return false;
+      takeText(rec.data);
       applyRecord(rec);
-      toast.success('Reset to the latest version', { description: rec.name });
+      toast.success('You have the new text', { description: 'Your lab and your work are as they were.' });
       return true;
     } catch (err) {
-      toast.error('Could not reset', { description: api.errorMessage(err) });
+      toast.error('Could not get the new text', { description: api.errorMessage(err) });
       return false;
+    } finally {
+      refreshing = null;
     }
   });
+}
+
+/** Start a student's copy again from the lesson as it is now. A lab that is up is stopped
+ *  first, without saving: one job on the server, so closing the tab doesn't leave it half
+ *  done (`statusPolling` opens the new version when it is over). */
+export async function getNewVersion(): Promise<void> {
+  const id = useAppStore.getState().backendId;
+  if (!id) return;
+  const failed = (err: unknown) => toast.error('Could not get the new version', { description: api.errorMessage(err) });
+  await withBusy(async () => {
+    if (useAppStore.getState().deployStatus !== 'deployed') {
+      try {
+        openNewVersion(await api.resetTopology(id));
+        return;
+      } catch (err) {
+        // Up after all: started elsewhere, or what a failed deploy left behind.
+        if (!(err instanceof api.ApiError && err.code === 'bad_state')) { failed(err); return; }
+      }
+    }
+    try {
+      const job = await api.destroyTopology(id, { reset: true });
+      const st = useAppStore.getState();
+      st.setDeployStatus('destroying');
+      st.setActiveJob(job);
+      startPolling(id, job);
+    } catch (err) {
+      failed(err);
+    }
+  });
+}
+
+/** Show a copy that just started again from its lesson; what was edited in it is gone. */
+export function openNewVersion(rec: api.TopologyRecord): void {
+  const st = useAppStore.getState();
+  if (st.backendId !== rec.id) return;
+  stopPolling();
+  st.clearSelection();
+  st.loadTopology(rec.data);
+  applyRecord(rec);
+  toast.success('You have the new version', { description: 'Deploy the lab when you are ready.' });
 }
 
 /** Ask how to stop the lab: keep it running, save & destroy, or destroy. */

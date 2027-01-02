@@ -62,14 +62,22 @@ async def get_exercises(ctx: ToolContext, args: TopologyArg) -> ToolResult:
         box = {True: "[x] ", False: "[ ] ", None: ""}
         for g in ex["goals"]:
             lines.append(f"- {box[g['met']]}{g['title']} ({g['kind']})")
-            lines += [f"  {line}" for line in _goal_lines(g)]
+            lines += [f"  {line}" for line in goal_lines(g)]
         parts.append("\n".join(line for line in lines if line))
     return ToolResult("\n\n".join(parts))
 
 
-def _goal_lines(g: dict) -> list[str]:
+def choice_lines(g: dict) -> list[str]:
+    if not g["choices"]:
+        return []
+    return [
+        ("pick all that apply: " if g["pick_many"] else "pick one: ") + " | ".join(g["choices"])
+    ]
+
+
+def goal_lines(g: dict) -> list[str]:
     """What the student has in front of them for one goal."""
-    lines = []
+    lines = choice_lines(g)
     if g["answer"]:
         lines.append("they answered: " + clip(" ".join(g["answer"].split()), 1500))
     if g["waits"]:
@@ -82,6 +90,8 @@ def _goal_lines(g: dict) -> list[str]:
         lines.append("could not be checked: " + g["problem"])
     if g["unopened_hint"]:
         lines.append("has a hint they haven't opened (the light bulb beside it)")
+    elif not g["hint"] and not g["met"]:
+        lines.append("has no hint")  # unsaid, it sent them looking for one
     if g["hint"]:
         lines.append("hint they opened: " + clip(g["hint"], 1000))
     if g["explanation"]:

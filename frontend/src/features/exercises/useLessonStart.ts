@@ -3,11 +3,12 @@ import { useIsStudent } from '@/lib/permissions';
 import { useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { openExercisesPanel } from './actions';
-import { runningExercise } from './model';
+import { newsOf, runningExercise } from './model';
 import { useExerciseRole } from './useExercises';
 
 /** Opening a topology shows what there is to do in it: the exercise whose clock is
- *  running, whoever it is, and for a student the lesson's tutorials or exercises.
+ *  running, whoever it is, and for a student the one their instructor said something
+ *  about, else the lesson's tutorials, or its exercises once they handed one in.
  *  Once per opening: closed, it stays closed. */
 export function useLessonStart(): void {
   const { backendId, loaded } = useAppShallow((s) => ({ backendId: s.backendId, loaded: s.backendId !== null && s.exercisesFor === s.backendId }));
@@ -19,9 +20,12 @@ export function useLessonStart(): void {
     shown.current = backendId;
     const s = useAppStore.getState();
     if (!works || s.tutorialsOpen || s.exercisesOpen || s.datasetsOpen) return;
+    const news = s.exercises.find((e) => newsOf(e).length);
+    const tried = s.exercises.find((e) => e.current_try);
     if (runningExercise(s.exercises)) openExercisesPanel();
     else if (!student) return;
-    else if (s.topology.tutorials?.length) s.setTutorialsOpen(true);
-    else if (s.exercises.length) openExercisesPanel();
+    else if (news) openExercisesPanel(news.id);
+    else if (s.topology.tutorials?.length && !tried) s.setTutorialsOpen(true);
+    else if (s.exercises.length) openExercisesPanel(s.exercises.length === 1 ? tried?.id : undefined);
   }, [backendId, loaded, works, student]);
 }

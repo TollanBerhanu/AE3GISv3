@@ -1,12 +1,14 @@
 // What the agent asks the browser to do (its `ui` events): open a topology,
-// select devices, open a dock view, re-arrange the canvas, and reload the open
-// topology when the agent changed it. Only the chat's owner's browser obeys.
+// select devices, open a dock view, re-arrange the canvas, put an exercise it drafted
+// into the form, and reload the open topology when the agent changed it. Only the chat's owner's browser obeys.
 import { asAgent, useAppStore } from '@/store';
 import { captureTabId, datasetTabId, monitorTabId, scenarioTabId, trafficTabId } from '@/store/slices/dockSlice';
 import { scopePath, type Scope } from '@/lib/topology';
 import type { LayoutMode } from '@/canvas/layout/algorithms';
 import { refreshFromServer, saveTopology } from '@/features/deployment/actions';
 import { startPolling } from '@/features/deployment/statusPolling';
+import { takeAgentDraft } from '@/features/exercises/actions';
+import type { ExerciseInput } from '@/api/client';
 
 type Navigate = (to: string) => void;
 let navigateTo: Navigate = (to) => window.location.assign(to);
@@ -97,6 +99,12 @@ export function handleUiAction(action: UiAction, run: { jobId: string; chatId: s
           if (jobId) st.openDockTab({ kind: 'dataset', id: datasetTabId(jobId), jobId, title: 'Dataset recording' });
           return;
       }
+      return;
+    }
+    case 'draft_exercise': {
+      if (!open || !tid) return;
+      const id = typeof action.exercise_id === 'string' ? action.exercise_id : null;
+      void takeAgentDraft(tid, id, action.exercise as Partial<ExerciseInput>);
       return;
     }
     case 'arrange': {

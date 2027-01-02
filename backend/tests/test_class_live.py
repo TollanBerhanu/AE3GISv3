@@ -232,7 +232,7 @@ def test_a_pause_freezes_labs_and_clocks_and_students_wait(school, classroom_app
     fake_engine.exec_results["do-it"] = (0, "yes")
     ana.do("/check")
     ana.submit()
-    first = school.progress()["ana"]["first"]
+    first = school.progress()["ana"]["tries"][0]
     assert 0 <= first["time_s"] - 5 * 60 < 30 and 0 <= first["goals"][0]["took_s"] - 5 * 60 < 30
 
 
@@ -323,4 +323,5 @@ def test_there_is_no_class_with_accounts_off(client):
         "paused_at": None,
         "help_at": None,
         "messages": [],
+        "feedback": [],
     }
