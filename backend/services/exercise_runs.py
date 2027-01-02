@@ -647,8 +647,8 @@ class ExerciseRuns:
         return {node: frozenset(found) for node, found in out.items()}
 
     def check(self, db: Session, topo: Topology, ex: Exercise) -> None:
-        """Check every goal the server can check and that isn't met yet. While one
-        runs, another click joins it."""
+        """Check every goal the server can check and that isn't met yet, and look again
+        at the met ones that have to hold. While one runs, another click joins it."""
         who = exercises.tryer(topo)
         ex = exercises.theirs(ex, who)
         key = (ex.id, who)
@@ -660,7 +660,8 @@ class ExerciseRuns:
         goals = [
             g
             for g in ex.goals or []
-            if g["kind"] == "check" and not domain.met(g, (t.progress or {}).get(g["id"]))
+            if g["kind"] == "check"
+            and (g.get("hold") or not domain.met(g, (t.progress or {}).get(g["id"])))
         ]
         if not goals:
             return

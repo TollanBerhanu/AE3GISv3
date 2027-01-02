@@ -67,7 +67,7 @@ KEEP_TRIES = 20
 
 # An instructor goes through a try goal by goal. The student is told once, when they
 # have been done for this long.
-FEEDBACK_AFTER = timedelta(minutes=1)
+FEEDBACK_AFTER = timedelta(seconds=20)
 
 # Tries are read, changed and written back whole; requests (threads) and checks
 # (the loop) both do it.
@@ -771,9 +771,10 @@ def read_feedback(
 
 
 def work_by_topology(db: Session, topology_ids: set[str], user_id: str) -> dict[str, Json]:
-    """For a student, per lesson: how many of its exercises they handed in or are at,
-    the goals met in what they handed in last, and how many tries have something new
-    from their instructor. Lessons they have started none of are left out."""
+    """For a student, per lesson: how many of its exercises they handed in or are at for
+    the first time, the goals met in that first try (the one their instructor goes by),
+    and how many tries have something new from their instructor. Lessons they have started
+    none of are left out."""
     found = db.scalars(select(Exercise).where(Exercise.topology_id.in_(topology_ids))).all()
     tries = tries_of(db, [ex.id for ex in found], user_id)
     out: dict[str, Json] = {}
@@ -785,9 +786,9 @@ def work_by_topology(db: Session, topology_ids: set[str], user_id: str) -> dict[
             ex.topology_id,
             {"handed_in": 0, "in_progress": 0, "met": 0, "total": 0, "feedback": 0},
         )
-        row["in_progress"] += mine[-1].submitted_at is None
         row["feedback"] += sum(_feedback(ex, t) is not None for t in mine)
-        done = next((t for t in reversed(mine) if t.submitted_at is not None), None)
+        done = next((t for t in mine if t.submitted_at is not None), None)
+        row["in_progress"] += done is None
         if done is not None:
             seen = _earlier(ex, done)
             row["handed_in"] += 1

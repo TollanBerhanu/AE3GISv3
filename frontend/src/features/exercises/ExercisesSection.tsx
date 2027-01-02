@@ -30,6 +30,7 @@ export function ExercisesSection({ onSave }: { onSave: () => void }) {
   return (
     <section
       aria-label="Exercises"
+      data-own-keys
       className="flex h-full min-h-0 min-w-0 flex-col bg-surface"
       // Plain keys here are for the panel, not the canvas (Delete, Enter, E…).
       onKeyDown={(e) => { if (!hasMod(e) && !e.altKey) e.stopPropagation(); }}

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { Dialog as RDialog } from 'radix-ui';
 import { CircleStop, ClipboardCheck, Megaphone, Pause } from 'lucide-react';
 import type { ClassNow as Now, Feedback } from '@/api/client';
@@ -8,6 +8,7 @@ import { useIsStudent } from '@/lib/permissions';
 import { ago } from '@/lib/time';
 import { Button } from '@/ui';
 import { LAYER } from '@/ui/layers';
+import { useReturnFocus } from '@/ui/returnFocus';
 import { signOut } from '@/features/auth/actions';
 import { loadExercises, openExercisesPanel } from '@/features/exercises/actions';
 import { useAppStore } from '@/store';
@@ -95,15 +96,18 @@ const SHOWN = 3;
 function NewFeedback() {
   const feedback = useClassNow((s) => s.feedback);
   const navigate = useNavigate();
+  const inEditor = useLocation().pathname.startsWith('/t/');
   if (!feedback.length) return null;
   const show = async (f: Feedback) => {
     const { backendId, sourceId } = useAppStore.getState();
-    if (!backendId || sourceId !== f.topology_id) { // their copy of it opens on what is new
+    // Leaving the editor doesn't forget what was open in it.
+    if (!inEditor || !backendId || sourceId !== f.topology_id) { // their copy of it opens on what is new
       void navigate(`/t/${encodeURIComponent(f.topology_id)}`);
       return;
     }
     await loadExercises(backendId); // with what was said
     openExercisesPanel(f.exercise_id);
+    useClassNow.setState({ showing: { exerciseId: f.exercise_id, number: f.number } });
     void feedbackRead([f]);
   };
   return (
@@ -127,6 +131,7 @@ function PausedScreen() {
   const pausedAt = useClassNow((s) => s.paused_at ?? null);
   const latest = useClassNow((s) => s.messages[0]);
   const screen = useRef<HTMLDivElement>(null);
+  const focus = useReturnFocus();
   const stay = (e: Event) => e.preventDefault();
   // What they were told when it began, not something from hours ago.
   const why = pausedAt && latest && Date.parse(latest.at) > Date.parse(pausedAt) - WHY_MS ? latest : null;
@@ -138,7 +143,8 @@ function PausedScreen() {
           ref={screen}
           tabIndex={-1}
           // Not on "Sign out": they may be typing in a terminal, and the next key is Enter.
-          onOpenAutoFocus={(e) => { e.preventDefault(); screen.current?.focus(); }}
+          onOpenAutoFocus={(e) => { focus.remember(); e.preventDefault(); screen.current?.focus(); }}
+          onCloseAutoFocus={focus.giveBack}
           onEscapeKeyDown={stay}
           onInteractOutside={stay}
           className={cn('fixed inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center outline-none', LAYER.pause)}

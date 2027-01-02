@@ -76,7 +76,7 @@ export function WorkFlag({ work, exercises }: { work: TopologySummary['work']; e
   if (!work) return null;
   if (work.feedback) return <Flag tone="accent" title="Your instructor looked at what you handed in">New feedback</Flag>;
   if (work.in_progress) return <Flag tone="accent" title="The clock of an exercise is running">In progress</Flag>;
-  const met = `${work.met} of ${work.total} goals met`;
+  const met = `${work.met} of ${work.total} goals met in your first try, the one your instructor goes by`;
   return <Flag tone={work.handed_in < exercises ? 'muted' : 'success'} title={met}>{exercises > 1 ? `${work.handed_in} of ${exercises} submitted` : `Submitted, ${work.met}/${work.total} met`}</Flag>;
 }
 

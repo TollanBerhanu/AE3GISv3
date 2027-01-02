@@ -3,6 +3,7 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ClassNow as Now, Feedback } from '@/api/client';
 import { useAppStore } from '@/store';
+import { useClassNow } from '../now/listen';
 import { TooltipProvider } from '@/ui';
 import { ClassNow } from '../now/ClassNow';
 import { InstructorButton } from '../now/InstructorButton';
@@ -80,7 +81,9 @@ describe('what a student hears', () => {
     await page();
     expect(screen.getByText('Your instructor looked at your work on “Share a page”, try 2.')).toBeInTheDocument();
     expect(screen.getByText(/^5 of 6 goals met · 2 comments · /)).toBeInTheDocument();
-    // Elsewhere: to the lesson, which opens on what is new and marks it read there.
+    // Elsewhere: to the lesson, which opens on what is new and marks it read there. Also
+    // when it is the one they were in last.
+    act(() => useAppStore.setState({ backendId: 'copy', sourceId: 'lesson', exercisesOpen: false }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Show' })[0]);
     expect(screen.getByTestId('where')).toHaveTextContent('/t/lesson');
     expect(api.readFeedback).not.toHaveBeenCalled();
@@ -88,6 +91,7 @@ describe('what a student hears', () => {
     act(() => useAppStore.setState({ backendId: 'copy', sourceId: 'lesson', exercisesOpen: false }));
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Show' })[0]); });
     expect(useAppStore.getState()).toMatchObject({ exercisesOpen: true, activeExerciseId: 'e1' });
+    expect(useClassNow.getState().showing).toEqual({ exerciseId: 'e1', number: 2 });
     expect(api.readFeedback).toHaveBeenCalledExactlyOnceWith(said(2));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Got it' })); });
     expect(screen.queryByText(/looked at your work/)).toBeNull();

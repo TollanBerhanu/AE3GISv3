@@ -396,6 +396,12 @@ def test_a_student_hears_that_their_work_was_looked_at(school, monkeypatch):
     assert school.client.put(url, json=read, headers=ana.headers).json()["feedback"] == []
     assert ana.goals()["g4"]["comment"] == "Who can read it?"
 
+    # Practice changes nothing about what their lessons say of them.
+    ana.do("/start")
+    assert work() == {"handed_in": 1, "in_progress": 0, "met": 2, "total": 4, "feedback": 0}
+    ana.submit()
+    assert work() == {"handed_in": 1, "in_progress": 0, "met": 2, "total": 4, "feedback": 0}
+
     # Nobody reads it for somebody else, and it isn't about a lesson they can't open.
     assert school.client.put(url, json=read, headers=ben.headers).status_code == 404
     assert school.client.put(url, json=read, headers=school.tess).status_code == 409
@@ -756,6 +762,13 @@ def test_a_goal_broken_later_sends_the_student_back(held, fake_engine):
     goal = held.do("/check")["goals"][0]
     assert (goal["met"], goal["lost"], goal["met_at"]) == (True, False, first)
     assert held.do("/submit")["current_try"]["submitted_at"]
+
+
+def test_a_check_looks_again_at_what_has_to_hold(held, fake_engine):
+    fake_engine.exec_results["do-it"] = (1, "")
+    fake_engine.exec_results["once"] = (1, "")
+    goals = held.do("/check")["goals"]
+    assert [(g["met"], g["lost"]) for g in goals] == [(False, True), (True, False)]
 
 
 def test_submitting_anyway_tells_the_instructor(held, fake_engine):

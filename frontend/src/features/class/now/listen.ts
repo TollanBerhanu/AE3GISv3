@@ -20,11 +20,13 @@ interface ClassNowStore extends api.ClassNow {
   seen: number;
   /** The same for their labs that somebody stopped: when the newest one went down. */
   stopsSeen: string;
+  /** "Show" on a notice about their work: the open exercise scrolls to what was said. */
+  showing: { exerciseId: string; number: number } | null;
 }
 
 const QUIET: api.ClassNow = { paused_at: null, help_at: null, messages: [], stopped: [], feedback: [] };
 
-export const useClassNow = create<ClassNowStore>()(() => ({ ...QUIET, seen: 0, stopsSeen: '' }));
+export const useClassNow = create<ClassNowStore>()(() => ({ ...QUIET, seen: 0, stopsSeen: '', showing: null }));
 
 function read(key: string): string {
   try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
