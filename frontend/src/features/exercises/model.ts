@@ -48,12 +48,17 @@ export const metCount = (goals: GoalView[]) => goals.filter((g) => g.met).length
 /** Nothing says yet whether a goal is met: this exercise shows its results at Submit. */
 export const isSealed = (view: ExerciseView) => !!view.results_at_submit && phaseOf(view) !== 'submitted';
 
-/** A try in a few words: "2 of 4 goals met", or before the results show, "1 of 3
- *  questions answered" (null: it has no questions, so there is nothing to count). */
-export function countOf(view: ExerciseView): { done: number; of: number; says: string } | null {
+/** Written answers only their instructor can judge, and hasn't yet (`read`: somebody does). */
+export const waitingCount = (view: ExerciseView, read: boolean) =>
+  (read ? view.goals.filter((g) => g.kind === 'written' && g.answer && !g.met && !g.comment).length : 0);
+
+/** A try in a few words: "2 of 4 goals met, 1 for your instructor to read", or before the
+ *  results show, "1 of 3 questions answered" (null: it has no questions, so there is nothing to count). */
+export function countOf(view: ExerciseView, read = false): { done: number; of: number; says: string } | null {
   if (!isSealed(view)) {
     const done = metCount(view.goals);
-    return { done, of: view.goals.length, says: `${done} of ${view.goals.length} goals met` };
+    const waiting = waitingCount(view, read);
+    return { done, of: view.goals.length, says: `${done} of ${view.goals.length} goals met${waiting ? `, ${waiting} for your instructor to read` : ''}` };
   }
   const questions = view.goals.filter((g) => g.kind !== 'check');
   const done = questions.filter((g) => g.answer).length;
@@ -95,6 +100,16 @@ export const toRead = (t: ProgressTry | null) => (t ? t.goals.filter((g) => g.to
 export const unread = (s: StudentProgress) => toRead(s.first ?? null) + toRead(s.latest ?? null);
 
 // ── writing one ──
+
+/** Whether it names devices a topology doesn't have (one imported from another). */
+export function missesDevices(ex: ExerciseInput, known: { has(id: string): boolean }): boolean {
+  const used = [
+    ...ex.goals.flatMap((g) => [...(g.check ? [g.check.node, ...(g.check.type === 'reach' ? [g.check.to] : [])] : []), ...(g.solution ?? []).map((s) => s.node)]),
+    ...(ex.setup?.steps ?? []).map((s) => s.node),
+    ...(ex.setup?.traffic ?? []).flatMap((t) => [...t.senders, ...t.receivers]),
+  ];
+  return used.some((id) => id && !known.has(id));
+}
 
 /** How a goal is met: one of the lab checks, or a question. */
 export type Way = 'reach' | 'blocked' | 'command' | 'answer' | 'choice' | 'written';

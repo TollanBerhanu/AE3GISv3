@@ -139,6 +139,9 @@ class ExerciseRuns:
         self._problems: dict[Key, str] = {}
         # An instructor's test of an exercise, by topology (the last one stays).
         self._tests: dict[str, Json] = {}
+        # Topology -> when the lab was deployed that a test ran solutions in: what they
+        # did is still there until the next deploy.
+        self._tested: dict[str, datetime | None] = {}
         # Topology -> node -> until when what started there is a lab setup's (unix
         # seconds): the live lab view leaves it out. In memory: after a restart it
         # goes by ``hidden_commands`` alone.
@@ -275,18 +278,27 @@ class ExerciseRuns:
         if res.status == "error":
             return res
         wanted = (check.get("contains") or "").strip()
-        ok = domain.normalize(wanted) in domain.normalize(raw) if wanted else res.exit_code == 0
-        res.status = "met" if ok else "unmet"
+        if not wanted:
+            return res
+        res.status = "met" if domain.normalize(wanted) in domain.normalize(raw) else "unmet"
+        if res.status == "unmet" and domain.normalize(wanted) in domain.normalize(res.output):
+            # "cat: /etc/hmi.nft: No such file": naming what it didn't find is no answer.
+            res.detail = "the text is only in an error message, which doesn't count. If it should, end the command with 2>&1"
         return res
 
     async def _run(self, lab: Lab, node: str, command: str, limit: float) -> tuple[Result, str]:
         """A command in a node: (``met`` when it exited 0, else ``unmet``; or why it
-        did not run to its end), and its output for matching."""
-        buf = bytearray()
+        did not run to its end), and what it printed, error messages left out, for
+        matching."""
+        both, printed = bytearray(), bytearray()
 
-        def feed(data: bytes) -> None:
+        def keep(buf: bytearray, data: bytes) -> None:
             if len(buf) < MATCH_CAP:
                 buf.extend(data[: MATCH_CAP - len(buf)])
+
+        def out(data: bytes) -> None:
+            keep(both, data)
+            keep(printed, data)
 
         try:
             stream = await self.runner.engine.exec_stream(lab.state, node, marked.argv_for(command))
@@ -295,7 +307,7 @@ class ExerciseRuns:
         except Exception as exc:
             log.warning("Exercise command could not start in %s: %s", node, exc)
             return Result("error", "failed", str(exc)), ""
-        pump = asyncio.ensure_future(stream.pump(feed, feed))
+        pump = asyncio.ensure_future(stream.pump(out, lambda data: keep(both, data)))
         try:
             done, _ = await asyncio.wait({pump}, timeout=limit)
         finally:
@@ -303,8 +315,10 @@ class ExerciseRuns:
                 with contextlib.suppress(Exception):
                     await stream.remove()
                 pump.cancel()
-        text = bytes(buf).decode("utf-8", "replace")
-        shown = text if len(text) <= SHOW_CAP else text[:SHOW_CAP] + "\n…"
+        text = bytes(printed).decode("utf-8", "replace")
+        shown = bytes(both).decode("utf-8", "replace")
+        if len(shown) > SHOW_CAP:
+            shown = shown[:SHOW_CAP] + "\n…"
         if not done:
             return Result(
                 "error",
@@ -735,8 +749,13 @@ class ExerciseRuns:
         if topo.id in self._preparing:
             raise _preparing("prepared")
         self._refuse_other_traffic(db, topo.id, body.get("setup"))
+        deployed_at = jobs.last_deploy_finished(db, topo.id)
+        again = topo.id in self._tested and self._tested[topo.id] == deployed_at
+        if any(g.get("solution") for g in body["goals"]):
+            self._tested[topo.id] = deployed_at
         state: Json = {
             "running": True,
+            "again": again,
             "started_at": utcnow(),
             "finished_at": None,
             "problem": None,
@@ -764,7 +783,9 @@ class ExerciseRuns:
             for goal in body["goals"]:
                 rows[goal["id"]]["status"] = "running"
                 rows[goal["id"]].update(
-                    await self._test_goal(topology_id, goal, before.get(goal["id"]))
+                    await self._test_goal(
+                        topology_id, goal, before.get(goal["id"]), again=state["again"]
+                    )
                 )
             await self._test_holds(topology_id, body["goals"], rows)
         except asyncio.CancelledError:
@@ -810,7 +831,9 @@ class ExerciseRuns:
                     message=f"Met, but it couldn't be checked again at the end: {res.detail}",
                 )
 
-    async def _test_goal(self, topology_id: str, goal: Json, before: Result | None) -> Json:
+    async def _test_goal(
+        self, topology_id: str, goal: Json, before: Result | None, *, again: bool
+    ) -> Json:
         limit = self.runner.settings.exercise_step_max_seconds
         outputs: list[str] = []
         for step in goal.get("solution") or []:
@@ -848,13 +871,20 @@ class ExerciseRuns:
                 "message": f"Not met {why}" + (f": {after.detail}" if after.detail else ""),
                 "output": output,
             }
-        if before is not None and before.status == "met" and not goal.get("hold"):
+        already = before is not None and before.status == "met"
+        if already and again and goal.get("solution"):
+            return {
+                "status": "already",
+                "message": "Met before the solution ran, maybe by your last test. "
+                "Destroy and deploy the lab, then test again to see if the solution works",
+                "output": output,
+            }
+        if already and not goal.get("hold"):
             return {
                 "status": "already",
                 "message": "Met before the solution ran: students get it without doing anything. "
                 "If it's something they mustn't break, turn on “Check again at Submit”",
                 "output": output,
             }
-        already = before is not None and before.status == "met"
         said = "Met from the start, and has to stay so" if already else "Met by the solution"
         return {"status": "ok", "message": said, "output": output}

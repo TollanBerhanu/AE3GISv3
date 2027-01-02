@@ -4369,6 +4369,11 @@
       },
       "ExerciseTestOut": {
         "properties": {
+          "again": {
+            "default": false,
+            "title": "Again",
+            "type": "boolean"
+          },
           "finished_at": {
             "anyOf": [
               {
@@ -8061,6 +8066,11 @@
             "title": "Topology Id",
             "type": "string"
           },
+          "update_available": {
+            "default": false,
+            "title": "Update Available",
+            "type": "boolean"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -8943,6 +8953,7 @@
             "type": "object"
           },
           "name": {
+            "maxLength": 200,
             "title": "Name",
             "type": "string"
           }
@@ -8984,6 +8995,11 @@
               }
             ],
             "title": "Engine State"
+          },
+          "exercises": {
+            "default": 0,
+            "title": "Exercises",
+            "type": "integer"
           },
           "holds_lab": {
             "default": false,
@@ -9038,6 +9054,11 @@
             "title": "Status",
             "type": "string"
           },
+          "tutorials": {
+            "default": 0,
+            "title": "Tutorials",
+            "type": "integer"
+          },
           "update_available": {
             "default": false,
             "title": "Update Available",
@@ -9071,6 +9092,11 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "exercises": {
+            "default": 0,
+            "title": "Exercises",
+            "type": "integer"
           },
           "holds_lab": {
             "default": false,
@@ -9115,6 +9141,11 @@
             "title": "Status",
             "type": "string"
           },
+          "tutorials": {
+            "default": 0,
+            "title": "Tutorials",
+            "type": "integer"
+          },
           "update_available": {
             "default": false,
             "title": "Update Available",
@@ -9158,6 +9189,7 @@
           "name": {
             "anyOf": [
               {
+                "maxLength": 200,
                 "type": "string"
               },
               {
@@ -16513,6 +16545,7 @@
     },
     "/api/v1/topologies/{topology_id}/jobs": {
       "get": {
+        "description": "The topology's last 20 jobs, the newest first.",
         "operationId": "list_topology_jobs_api_v1_topologies__topology_id__jobs_get",
         "parameters": [
           {
@@ -16522,6 +16555,21 @@
             "schema": {
               "title": "Topology Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only these kinds, e.g. `deploy`",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": [],
+              "description": "Only these kinds, e.g. `deploy`",
+              "items": {
+                "type": "string"
+              },
+              "title": "Kind",
+              "type": "array"
             }
           },
           {

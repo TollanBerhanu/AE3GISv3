@@ -13,6 +13,7 @@ import {
 } from '@/ui';
 import type { PaletteItem } from './interactions/dnd';
 import type { CanvasNode } from './projection';
+import { FIT } from './constants';
 
 export type ContextTarget =
   | { kind: 'pane'; flowPosition: Position }
@@ -122,7 +123,7 @@ export function CanvasContextMenu({
         {!readOnly && onBulkConnections ? <ContextMenuItem onSelect={onBulkConnections}><Cable /> Bulk connections…</ContextMenuItem> : null}
         {!readOnly ? <ContextMenuSeparator /> : null}
         <ContextMenuItem onSelect={onSelectAll} shortcut="⌘A"><MousePointerSquareDashed /> Select all</ContextMenuItem>
-        <ContextMenuItem onSelect={() => void fitView({ padding: 0.2, maxZoom: 1.25, duration: 200 })} shortcut="F"><Maximize /> Fit to view</ContextMenuItem>
+        <ContextMenuItem onSelect={() => void fitView({ ...FIT, duration: 200 })} shortcut="F"><Maximize /> Fit to view</ContextMenuItem>
         {!readOnly ? <ContextMenuItem onSelect={onAutoLayout} shortcut="L"><Sparkles /> Re-apply layout</ContextMenuItem> : null}
       </>
     );

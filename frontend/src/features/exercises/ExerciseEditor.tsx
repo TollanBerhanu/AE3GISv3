@@ -38,7 +38,7 @@ export function ExerciseEditor() {
   const [leaving, setLeaving] = useState(false);
   const problems = problemsOf(ex, nodes);
   const shown = asked ? problems : null;
-  const { test, tested, run } = useTest(topologyId, ex);
+  const { test, tested, forget, run } = useTest(topologyId, ex);
 
   const close = () => useAppStore.getState().setExerciseDraft(null);
   const checked = (then: () => void) => {
@@ -74,6 +74,7 @@ export function ExerciseEditor() {
               deployed={deployed}
               problem={shown?.goals[g.id] ?? null}
               test={tested(g.id)}
+              onTry={() => forget(g.id)}
               onChange={(goal) => edit((x) => { x.goals[i] = goal; })}
               onMove={(by) => edit((x) => { const [goal] = x.goals.splice(i, 1); x.goals.splice(i + by, 0, goal); })}
               onDelete={ex.goals.length > 1 ? () => edit((x) => { x.goals.splice(i, 1); }) : null}
@@ -90,6 +91,7 @@ export function ExerciseEditor() {
 
       <footer className="shrink-0 space-y-1.5 border-t border-border px-3 py-2">
         {test?.problem ? <p role="alert" className="flex items-start gap-1 text-2xs text-danger"><TriangleAlert className="mt-px size-3 shrink-0" aria-hidden /> {test.problem}</p> : null}
+        {test?.again ? <p className="text-2xs text-fg-muted">This lab still has what your last test did in it. Deploy it again for a clean test.</p> : null}
         <div className="flex items-center gap-1.5">
           <Button size="sm" variant="primary" loading={saving} onClick={() => checked(() => void save())}>Save</Button>
           <Button size="sm" variant="ghost" onClick={() => (draftDirty(draft) ? setLeaving(true) : close())}>Cancel</Button>
@@ -144,6 +146,7 @@ function useTest(topologyId: string, ex: ExerciseInput) {
   return {
     test,
     tested: (id: string) => (of[id] === now[id] ? test?.goals.find((g) => g.id === id) : undefined),
+    forget: (id: string) => setOf((was) => Object.fromEntries(Object.entries(was).filter(([k]) => k !== id))),
     run: async () => {
       setOf(now);
       try {
@@ -186,7 +189,7 @@ function Options({ ex, options, known, problem }: { ex: ExerciseInput; options: 
         <div className="space-y-2.5 border-t border-border/70 px-2.5 pb-2.5 pt-2">
           <Field inline label="Time limit">
             {(ctl) => (
-              <span className="flex items-center gap-1.5 text-xs text-fg-muted" title="Going over is marked. Nothing locks.">
+              <span className="flex items-center gap-1.5 text-xs text-fg-muted">
                 <Input
                   {...ctl}
                   className="h-6 w-14 px-1.5 text-xs"
@@ -198,7 +201,7 @@ function Options({ ex, options, known, problem }: { ex: ExerciseInput; options: 
                   }}
                   placeholder="None"
                 />
-                min
+                min{ex.time_limit_min ? <span className="text-2xs">· going over is marked, nothing locks</span> : null}
               </span>
             )}
           </Field>

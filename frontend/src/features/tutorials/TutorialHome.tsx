@@ -1,9 +1,10 @@
-import { BookOpen, ChevronRight, Plus } from 'lucide-react';
+import { BookOpen, ChevronRight, ClipboardCheck, Plus } from 'lucide-react';
 import { useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import type { Tutorial } from '@/types/topology';
 import { Button, EmptyState } from '@/ui';
 import { useCan } from '@/lib/permissions';
+import { openExercisesPanel } from '@/features/exercises/actions';
 import { createTutorial } from './actions';
 import { commandCells, progressOf } from './model';
 
@@ -11,6 +12,7 @@ import { commandCells, progressOf } from './model';
 export function TutorialHome({ tutorials }: { tutorials: Tutorial[] }) {
   const progress = useAppShallow((s) => s.tutorialProgress);
   const author = useCan('authorTutorials');
+  const exercises = useAppStore((s) => (s.exercisesFor === s.backendId ? s.exercises.length : 0));
   if (tutorials.length === 0) {
     return (
       <EmptyState
@@ -57,7 +59,12 @@ export function TutorialHome({ tutorials }: { tutorials: Tutorial[] }) {
           );
         })}
       </ul>
-      <p className="shrink-0 border-t border-border px-3 py-2 text-2xs text-fg-subtle">Tutorials are saved with this topology.</p>
+      {exercises ? (
+        <button type="button" onClick={() => openExercisesPanel()} className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2 text-left text-xs text-fg-muted hover:bg-hover hover:text-fg">
+          <ClipboardCheck className="size-3.5 shrink-0" aria-hidden /> {exercises === 1 ? 'There is an exercise too' : `There are ${exercises} exercises too`} <ChevronRight className="ml-auto size-3.5" aria-hidden />
+        </button>
+      ) : null}
+      {author ? <p className="shrink-0 border-t border-border px-3 py-2 text-2xs text-fg-subtle">Tutorials are saved with this topology.</p> : null}
     </div>
   );
 }

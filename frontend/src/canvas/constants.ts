@@ -30,3 +30,7 @@ export const LAYOUT_SPACING = {
   site: { nodeSpacing: 72, rankSpacing: 110 },
   root: { nodeSpacing: 96, rankSpacing: 140 },
 } as const;
+
+/** How "Fit to view" frames the scope: clear of the toolbar over the top edge, and of
+ *  the zoom buttons in the corner. */
+export const FIT = { padding: { top: '72px', bottom: '48px', left: '56px', right: '56px' }, maxZoom: 1.25 } as const;

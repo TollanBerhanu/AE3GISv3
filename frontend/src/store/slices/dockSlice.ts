@@ -32,6 +32,8 @@ export const createDockSlice: SliceCreator<DockSlice> = (set) => ({
       if (s.activeDockTabId === id) s.activeDockTabId = s.dockTabs.length ? s.dockTabs[s.dockTabs.length - 1].id : null;
     }, false, 'closeDockTab'),
 
+  closeAllDockTabs: () => set({ dockTabs: [], activeDockTabId: null }, false, 'closeAllDockTabs'),
+
   setActiveDockTab: (id) => set({ activeDockTabId: id, dockMinimized: false }, false, 'setActiveDockTab'),
   setDockMinimized: (dockMinimized) => set({ dockMinimized }, false, 'setDockMinimized'),
 

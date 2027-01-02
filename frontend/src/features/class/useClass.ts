@@ -7,6 +7,7 @@ const POLL_MS = 5000;
 
 export type ClassPending =
   | { kind: 'remove'; student: { id: string; username: string } }
+  | { kind: 'reset'; student: { id: string; username: string } }
   | { kind: 'password'; student: string; password: string };
 
 /** The caller's class (sign-up, join code) and their students (an admin:
@@ -85,6 +86,7 @@ export function useClass({ enabled, polling, onChanged }: {
     },
     resetPassword: (student: { id: string; username: string }) =>
       void run(`pw:${student.id}`, async () => {
+        setPending(null);
         const { password } = await api.resetStudentPassword(student.id);
         setPending({ kind: 'password', student: student.username, password });
       }, 'Could not reset the password'),

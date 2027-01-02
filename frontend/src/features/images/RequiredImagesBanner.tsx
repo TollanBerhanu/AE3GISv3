@@ -11,12 +11,13 @@ import { classifyRequired, nameList, requiredImageRefs } from './required';
 type Tone = 'info' | 'warning' | 'danger';
 const TONE: Record<Tone, string> = { info: 'bg-info-soft text-info', warning: 'bg-warning-soft text-warning', danger: 'bg-danger-soft text-danger' };
 
-/** What this topology's images still need before (or since) a deploy. */
+/** What this topology's images still need before a deploy. A lab that runs has them. */
 export function RequiredImagesBanner() {
   const topology = useAppStore((s) => s.topology);
   const report = useAppStore((s) => s.images);
   const catalog = useAppStore((s) => s.catalog);
   const openImages = useAppStore((s) => s.openImages);
+  const running = useAppStore((s) => s.deployStatus === 'deployed');
   const [dismissed, setDismissed] = useState<string | null>(null);
   // Students see what will happen; building is staff's (a deploy
   // still builds what it is missing).
@@ -55,7 +56,7 @@ export function RequiredImagesBanner() {
   }
 
   const signature = rows.map((r) => `${r.key}:${r.text}`).join('|');
-  if (!rows.length || dismissed === signature) return null;
+  if (running || !rows.length || dismissed === signature) return null;
   return (
     <div className="flex items-start gap-2 border-b border-border bg-surface px-2 py-1" role="status">
       <div className="flex min-w-0 flex-1 flex-col gap-1">

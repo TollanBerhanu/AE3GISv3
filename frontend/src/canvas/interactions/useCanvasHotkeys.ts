@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useReactFlow } from '@xyflow/react';
 import { hasMod, isEditableTarget } from '@/lib/keyboard';
+import { FIT } from '../constants';
 
 export interface CanvasHotkeyHandlers {
   deleteSelection: () => void;
@@ -37,7 +38,7 @@ export function useCanvasHotkeys(h: CanvasHotkeyHandlers) {
       if (mod && key === 'i') { e.preventDefault(); h.toggleInspector?.(); return; }
       if (mod && (key === '=' || key === '+')) { e.preventDefault(); void zoomIn(); return; }
       if (mod && key === '-') { e.preventDefault(); void zoomOut(); return; }
-      if (mod && key === '0') { e.preventDefault(); void fitView({ padding: 0.2, maxZoom: 1.25, duration: 200 }); return; }
+      if (mod && key === '0') { e.preventDefault(); void fitView({ ...FIT, duration: 200 }); return; }
       if (mod || e.altKey) return;
 
       switch (key) {
@@ -47,7 +48,7 @@ export function useCanvasHotkeys(h: CanvasHotkeyHandlers) {
         case 'escape':
           h.clearSelection(); break;
         case 'f':
-          void fitView({ padding: 0.2, maxZoom: 1.25, duration: 200 }); break;
+          void fitView({ ...FIT, duration: 200 }); break;
         case 'l':
           h.autoLayout(); break;
         case 'e':

@@ -9,7 +9,7 @@ reports running. Test hooks:
 - ``pull_gate`` / ``build_gate``: an ``asyncio.Event`` that pulls / builds wait on.
 - ``fail_build``: image ref -> error message.
 - ``fail_sidecar``: sidecar purpose -> stderr text; that sidecar exits 1 at once.
-- ``exec_results``: command line -> (exit code, stdout) for ``exec_stream`` (the
+- ``exec_results``: command line -> (exit code, stdout[, stderr]) for ``exec_stream`` (the
   scenario runner); unknown commands echo themselves and exit 0 (a background
   run's, which carry its marker, and a dataset recording's loops keep running),
   a ``None`` exit code models a command that runs until the step is stopped.
@@ -264,9 +264,11 @@ class FakeExec:
                 not marker.startswith("ds-") or self.command.startswith("while ")
             )
             default = (None, "") if looping else (0, self.command + "\n")
-            code, output = self.engine.exec_results.get(self.command, default)
+            code, output, *errors = self.engine.exec_results.get(self.command, default)
             if output:
                 self.emit("stdout", output if isinstance(output, bytes) else output.encode())
+            if errors:
+                self.emit("stderr", errors[0].encode())
             if code is None:  # runs until stopped
                 self.engine.running_execs.append(self)
                 await self.signalled.wait()
@@ -327,7 +329,7 @@ class FakeEngine:
         self.fail_sidecar: dict[str, str] = {}
         # ``exec_stream`` output: command line -> (exit code, stdout). A ``None``
         # exit code models a command that runs until the step is stopped.
-        self.exec_results: dict[str, tuple[int | None, str | bytes]] = {}
+        self.exec_results: dict[str, tuple[Any, ...]] = {}
         # ``exec_output`` web-UI relay: node id -> the HTML its view returns.
         self.web_ui_pages: dict[str, str] = {}
         self.capture_packets: list[bytes] | None = None

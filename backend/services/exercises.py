@@ -32,7 +32,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import delete as sql_delete
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
@@ -394,6 +394,10 @@ def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = N
             return
         ended = True
         row.submitted_at = at or utcnow()
+        # As they count now: what is kept of the goals can't compare an answer again.
+        for g in ex.goals or []:
+            if g["id"] in progress:
+                progress[g["id"]] = domain.current(g, progress[g["id"]])
         row.goals = domain.snapshot(ex.goals or [])
         row.time_limit_min = ex.time_limit_min
 
@@ -549,6 +553,18 @@ def student_view(
         "problem": problem,
         "now": utcnow(),
     }
+
+
+def count_by_topology(db: Session, topology_ids: set[str]) -> dict[str, int]:
+    """How many exercises each topology has (none: left out)."""
+    if not topology_ids:
+        return {}
+    rows = db.execute(
+        select(Exercise.topology_id, func.count())
+        .where(Exercise.topology_id.in_(topology_ids))
+        .group_by(Exercise.topology_id)
+    )
+    return dict(rows.all())
 
 
 def student_views(

@@ -78,7 +78,7 @@ export interface TopologySlice {
   duplicateNodes: (ids: string[]) => string[];
   moveNodes: (moves: NodeMove[]) => void;
   /** Lay out a scope's children (`sizes`: rendered sizes; `expanded`: defaults to the view's). One undo step. */
-  applyLayout: (scope: Scope, mode: LayoutMode, sizes?: ReadonlyMap<string, { width: number; height: number }>, expanded?: Record<string, true>) => void;
+  applyLayout: (scope: Scope, mode: LayoutMode, sizes?: ReadonlyMap<string, { width: number; height: number }>, expanded?: Record<string, true>, inside?: boolean) => void;
   /** Replace the traffic flows saved with the design (undoable). */
   setTrafficFlows: (flows: SavedFlow[]) => void;
 
@@ -167,7 +167,7 @@ export interface DocumentSlice {
   setSavedState: (saved: SavedState | null) => void;
   setDeployedAt: (deployedAt: string | null) => void;
   setDestroyDialogOpen: (open: boolean) => void;
-  setRecordMeta: (meta: RecordMeta) => void;
+  setRecordMeta: (meta: Partial<RecordMeta>) => void;
 }
 
 /** The account fields of a topology record (classroom mode). */
@@ -178,7 +178,8 @@ export interface RecordMeta {
   updateAvailable: boolean;
 }
 
-export type AuthStatus = 'unknown' | 'signedOut' | 'signedIn';
+/** unreachable: nobody answered, so who this tab is stays open (and its sign-in kept). */
+export type AuthStatus = 'unknown' | 'unreachable' | 'signedOut' | 'signedIn';
 
 /** Who is signed in (classroom mode); see features/auth/actions.ts. Not persisted:
  *  the token lives in api/session.ts. */
@@ -283,6 +284,8 @@ export interface DockSlice {
   /** Swap a tab for another in place (e.g. a new traffic run once it has a job). */
   replaceDockTab: (id: string, tab: DockTab) => void;
   closeDockTab: (id: string) => void;
+  /** Another topology opens: these belong to the one before. */
+  closeAllDockTabs: () => void;
   setActiveDockTab: (id: string) => void;
   setDockMinimized: (minimized: boolean) => void;
   openTerminal: (container: { id: string; name: string; ip?: string }) => void;

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import subprocess
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
@@ -213,3 +214,51 @@ def test_0006_adds_saved_state(tmp_path):
     columns = {c["name"] for c in sa.inspect(engine).get_columns("topologies")}
     assert "saved_state" in columns
     command.upgrade(cfg, "head")  # a no-op
+
+
+def test_nft_rules_are_saved_next_to_iptables_ones(tmp_path):
+    """A stand-in `nft` and `iptables-save`: one table of each, one only iptables can load
+    again, and one iptables has saved itself."""
+    tables = {
+        "inet filter": "table inet filter {\n\tchain forward { tcp dport 8080 accept; }\n}",
+        "ip mine": "table ip mine {\n}",
+        "ip nat": "table ip nat {\n\tchain OUTPUT { }\n}",
+        "ip6 filter": "table ip6 filter {\n\tchain INPUT { xt match multiport drop; }\n}",
+    }
+    listed = "\n".join(f"table {t}" for t in tables)
+    cases = "\n".join(f"  '{t}') cat <<'X'\n{text}\nX\n;;" for t, text in tables.items())
+    tools = {
+        "nft": f"""#!/bin/sh
+case "$1 $2" in
+  'list tables') echo '{listed}' ;;
+  'list table') case "$3 $4" in
+{cases}
+  esac ;;
+  '-c -f') grep -q ^table "$3" ;;
+  '-f '*) cat "$2" > {tmp_path}/loaded ;;
+esac
+""",
+        "iptables-save": "#!/bin/sh\necho '*nat'\necho COMMIT\n",
+        "iptables-restore": f"#!/bin/sh\ncat > {tmp_path}/iptables-loaded\n",
+    }
+    for name, text in tools.items():
+        (tmp_path / name).write_text(text)
+        (tmp_path / name).chmod(0o755)
+
+    def sh(script: str) -> None:
+        script = script.replace("/etc/ae3gis", f"{tmp_path}/etc").replace("/proc/1/", "/dev/null/")
+        for d in saved_state._PID_DIRS.split():
+            script = script.replace(f" {d}", f" {tmp_path}/none")
+        subprocess.run(
+            ["sh", "-c", script], check=True, env={"PATH": f"{tmp_path}:/usr/bin:/bin:/usr/sbin"}
+        )
+
+    sh(saved_state.PREPARE_SCRIPT)
+    sh(saved_state.RESTORE_COMMAND)
+    loaded = (tmp_path / "loaded").read_text()
+    # It takes the place of what the image loads at boot.
+    assert loaded.startswith("flush ruleset\n")
+    assert "table inet filter" in loaded and "dport 8080 accept" in loaded
+    assert "table ip mine" in loaded
+    assert "table ip nat" not in loaded and "ip6" not in loaded
+    assert "*nat" in (tmp_path / "iptables-loaded").read_text()

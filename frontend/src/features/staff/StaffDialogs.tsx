@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import * as api from '@/api/client';
 import { Button, Dialog, Field, Input, Select } from '@/ui';
+import { ResetPasswordDialog } from '@/features/class/ResetPasswordDialog';
 import { TemporaryPasswordDialog } from '@/features/class/TemporaryPasswordDialog';
 import type { StaffRow } from '@/features/library/model';
 import type { StaffRef, StaffState } from './useStaff';
@@ -110,6 +111,11 @@ export function StaffDialogs({ staff, rows, meId }: { staff: StaffState; rows: S
     <>
       <AddStaffDialog staff={staff} />
       <RemoveStaffDialog staff={staff} rows={rows} meId={meId} />
+      <ResetPasswordDialog
+        who={staff.pending?.kind === 'reset' ? staff.pending.member.username : null}
+        onCancel={() => staff.setPending(null)}
+        onReset={() => { if (staff.pending?.kind === 'reset') staff.resetPassword(staff.pending.member); }}
+      />
       <TemporaryPasswordDialog
         open={!!pw}
         title={pw?.created ? 'Account created' : 'Temporary password'}

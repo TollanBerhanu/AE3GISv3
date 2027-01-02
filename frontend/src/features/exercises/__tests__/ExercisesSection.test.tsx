@@ -7,10 +7,11 @@ import { applyCatalog } from '@/catalog/catalog';
 import { setPulseSocket } from '@/features/pulse/pulse';
 import { useAppStore } from '@/store';
 import { CATALOG } from '@/test/catalogFixture';
-import { TooltipProvider } from '@/ui';
-import { openExercisesPanel } from '../actions';
+import { TooltipProvider, toast } from '@/ui';
+import { importExercises, openExercisesPanel } from '../actions';
+import { forgetAnswers } from '../answers';
 import { ExercisesSection } from '../ExercisesSection';
-import { withWay } from '../model';
+import { newExercise, toFile, withWay } from '../model';
 
 const S = () => useAppStore.getState();
 const INSTRUCTOR = { id: 'u1', username: 'teach', role: 'instructor' as const };
@@ -46,6 +47,7 @@ beforeEach(() => {
   applyCatalog(CATALOG);
   S().newTopology('Test');
   S().resetExerciseSession();
+  forgetAnswers();
   useAppStore.setState({ catalog: CATALOG, catalogStatus: 'ready', backendId: 't1', deployStatus: 'deployed', authRequired: false, user: null, owner: null, sourceId: null });
 });
 afterEach(() => { setPulseSocket(null); vi.restoreAllMocks(); });
@@ -172,7 +174,7 @@ describe('a student', () => {
     // Answers save by themselves, and stay open to change.
     const send = vi.spyOn(api, 'answerGoal').mockResolvedValue(sealed([{ ...pick, answer: 'Telnet' }, port, lab]));
     fireEvent.click(screen.getByRole('radio', { name: 'Telnet' }));
-    expect(send).toHaveBeenLastCalledWith('t1', 'e1', 'g1', 'Telnet');
+    expect(send).toHaveBeenLastCalledWith('t1', 'e1', 'g1', 'Telnet', false);
     expect(await screen.findByText('Saved')).toBeInTheDocument();
     expect(screen.getByText('1 of 2 questions answered')).toBeInTheDocument();
     expect(screen.queryByText(/Not quite|Not right|goals met/)).not.toBeInTheDocument();
@@ -180,7 +182,7 @@ describe('a student', () => {
     const box = screen.getByRole('textbox', { name: 'Answer: Which port?' });
     fireEvent.change(box, { target: { value: '22' } });
     fireEvent.blur(box);
-    expect(send).toHaveBeenLastCalledWith('t1', 'e1', 'g2', '22');
+    expect(send).toHaveBeenLastCalledWith('t1', 'e1', 'g2', '22', false);
 
     const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(sealed(
       [{ ...pick, answer: 'Telnet', outcome: 'unmet' }, { ...port, answer: '22', met: true }, { ...lab, met: true }],
@@ -191,7 +193,7 @@ describe('a student', () => {
     expect(dialog).toHaveTextContent('shows your results');
     expect(dialog).toHaveTextContent('1 question isn’t answered.');
     fireEvent.click(within(dialog).getByRole('button', { name: /Submit/ }));
-    expect(submit).toHaveBeenCalled();
+    await waitFor(() => expect(submit).toHaveBeenCalled());
     expect(await screen.findByText(/2 of 3 goals met/)).toBeInTheDocument();
     expect(screen.getByText('Not right')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Choices' })).getByText('Telnet')).toHaveTextContent('(your answer)');
@@ -221,7 +223,7 @@ describe('a student', () => {
     fireEvent.change(box, { target: { value: 'Because' } });
     expect(screen.getByText('Not saved yet')).toBeInTheDocument();
     fireEvent.blur(box);
-    expect(send).toHaveBeenCalledWith('t1', 'e1', 'g1', 'Because');
+    expect(send).toHaveBeenCalledWith('t1', 'e1', 'g1', 'Because', false);
     expect(await screen.findByText('Saved')).toBeInTheDocument();
     fireEvent.blur(box);
     expect(send).toHaveBeenCalledTimes(1);
@@ -241,7 +243,7 @@ describe('a student', () => {
     const submit = vi.spyOn(api, 'submitExercise').mockResolvedValue(view({ current_try: { ...TRY, submitted_at: NOW }, goals: [goal({ met: true, explanation: 'Why' })] }));
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Submit' }));
-    expect(submit).toHaveBeenCalledWith('t1', 'e1', false);
+    await waitFor(() => expect(submit).toHaveBeenCalledWith('t1', 'e1', false));
     expect(await screen.findByText(/submitted/)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Why')).toBeInTheDocument();
@@ -249,7 +251,7 @@ describe('a student', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Start over' }));
     expect(again).toHaveBeenCalled();
-    expect(await screen.findByText(/practice, try 2/)).toBeInTheDocument();
+    expect(await screen.findByText(/try 2, for practice/)).toBeInTheDocument();
   });
 
   it('is told at Submit which goal broke, and can go back or submit anyway', async () => {
@@ -278,7 +280,7 @@ describe('a student', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Your lab isn’t deployed, so a goal can’t be checked again. Your instructor will see that/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Submit anyway' }));
-    expect(submit).toHaveBeenCalledWith('t1', 'e1', true);
+    await waitFor(() => expect(submit).toHaveBeenCalledWith('t1', 'e1', true));
   });
 
   it('knows whether the instructor gets a copy of the lab', async () => {
@@ -430,10 +432,44 @@ describe('the author', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
     await screen.findByLabelText('Title');
     act(() => S().editExerciseDraft((x) => { x.title = 'E'; x.goals = [{ ...x.goals[0], id: 'g1', title: 'A', kind: 'written' }]; }));
-    vi.spyOn(api, 'testExercise').mockResolvedValue({ running: false, started_at: NOW, finished_at: NOW, problem: null, goals: [{ id: 'g1', status: 'already', message: 'Met before the solution ran', output: '' }] });
+    vi.spyOn(api, 'testExercise').mockResolvedValue({ running: false, again: true, started_at: NOW, finished_at: NOW, problem: null, goals: [{ id: 'g1', status: 'already', message: 'Met before the solution ran', output: '' }] });
     fireEvent.click(screen.getByRole('button', { name: /Test this exercise/ }));
     expect(await screen.findByText('Already met')).toBeInTheDocument();
     expect(screen.getByText('Met before the solution ran')).toBeInTheDocument();
+    expect(screen.getByText(/still has what your last test did/)).toBeInTheDocument();
+  });
+
+  it('shows only the newest of a test’s result and a try’s', async () => {
+    show([]);
+    fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
+    await screen.findByLabelText('Title');
+    const ws = S().topology.sites![0].subnets![0].containers![0].id;
+    act(() => S().editExerciseDraft((x) => { x.title = 'E'; x.goals = [{ ...x.goals[0], id: 'g1', title: 'A', check: { type: 'command', node: ws, command: 'true', contains: '' } }]; }));
+    vi.spyOn(api, 'tryGoal').mockResolvedValue({ status: 'unmet', output: '', detail: '', reason: '', exit_code: 1 });
+    vi.spyOn(api, 'testExercise').mockResolvedValue({ running: false, again: false, started_at: NOW, finished_at: NOW, problem: null, goals: [{ id: 'g1', status: 'ok', message: '', output: '' }] });
+    fireEvent.click(screen.getByRole('button', { name: /Try it now/ }));
+    expect(await screen.findByText('Not met right now')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Test this exercise/ }));
+    expect(await screen.findByText('Works')).toBeInTheDocument();
+    expect(screen.queryByText('Not met right now')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Try it now/ }));
+    expect(await screen.findByText('Not met right now')).toBeInTheDocument();
+    expect(screen.queryByText('Works')).not.toBeInTheDocument();
+  });
+
+  it('says when an imported exercise names devices that aren’t here', async () => {
+    const create = vi.spyOn(api, 'createExercise').mockResolvedValue({ id: 'e9' } as ExerciseDetail);
+    const [fine, warn] = [vi.spyOn(toast, 'success'), vi.spyOn(toast, 'warning')];
+    show([]);
+    const ws = S().topology.sites![0].subnets![0].containers![0].id;
+    const file = (node: string) => {
+      const ex = { ...newExercise(), title: 'E', goals: [{ ...newExercise().goals[0], title: 'A', check: { type: 'command' as const, node, command: 'true', contains: '' } }] };
+      return Object.assign(new File([], 'x.json'), { text: async () => toFile('T', [ex]) });
+    };
+    await importExercises(file(ws));
+    expect([create.mock.calls.length, fine.mock.calls.length, warn.mock.calls.length]).toEqual([1, 1, 0]);
+    await importExercises(file('elsewhere'));
+    expect(warn).toHaveBeenCalledWith('Added 1 exercise', expect.objectContaining({ description: expect.stringContaining('devices this topology doesn’t have') }));
   });
 
   it('asks before losing what was written', async () => {

@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, Circle, CircleDashed, Loader2, Square, XCircle } from 'lucide-react';
-import type { Job, JobStep } from '@/api/client';
+import { listTopologyJobs, type Job, type JobStep } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { useAppStore } from '@/store';
-import { Button, Popover, PopoverContent, PopoverTrigger, Tabs, TabsList, TabsTrigger } from '@/ui';
+import { Button, Spinner, Popover, PopoverContent, PopoverTrigger, Tabs, TabsList, TabsTrigger } from '@/ui';
 import { JobLog } from '@/features/jobs/JobLog';
 import { cancelJob } from '@/features/images/actions';
 
+/** What the badge's details are about: the lab going up or down, not e.g. a capture. */
+const LAB_JOBS = ['deploy', 'destroy', 'restore'];
 // Steps a deploy can still be cancelled in (the backend enforces the same).
 const CANCELLABLE_STEPS = new Set(['validate', 'images']);
 
@@ -30,11 +32,25 @@ export function JobDetailsPopover({ children }: { children: React.ReactElement }
   const open = useAppStore((s) => s.jobDetailsOpen);
   const setOpen = useAppStore((s) => s.setJobDetailsOpen);
   const job = useAppStore((s) => s.activeJob ?? s.lastJob);
+  const topologyId = useAppStore((s) => s.backendId);
+  // After a reload nothing here knows what ran before: the server does.
+  const [earlier, setEarlier] = useState<{ of: string; job: Job | null } | null>(null);
+  const asked = earlier?.of === topologyId;
+  useEffect(() => {
+    if (!open || job || !topologyId) return;
+    let here = true;
+    listTopologyJobs(topologyId, LAB_JOBS).then(
+      (found) => { if (here) setEarlier({ of: topologyId, job: found[0] ?? null }); },
+      () => { if (here) setEarlier({ of: topologyId, job: null }); },
+    );
+    return () => { here = false; };
+  }, [open, job, topologyId]);
+  const shown = job ?? (asked ? earlier.job : null);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align="end" className="w-[min(560px,calc(100vw-32px))] p-0">
-        {job ? <JobDetails key={job.id} job={job} /> : <p className="p-3 text-xs text-fg-muted">Nothing has been deployed from here yet.</p>}
+        {shown ? <JobDetails key={shown.id} job={shown} /> : topologyId && !asked ? <div className="flex justify-center p-3"><Spinner /></div> : <p className="p-3 text-xs text-fg-muted">This lab was never deployed.</p>}
       </PopoverContent>
     </Popover>
   );

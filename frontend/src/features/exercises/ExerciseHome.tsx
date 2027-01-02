@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { ChevronRight, ClipboardCheck, Download, Ellipsis, Plus, Upload } from 'lucide-react';
+import { BookOpen, ChevronRight, ClipboardCheck, Download, Ellipsis, Plus, Upload } from 'lucide-react';
 import type { ExerciseView } from '@/api/client';
 import { useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
@@ -95,8 +95,20 @@ export function ExerciseHome({ author, onSave }: { author: boolean; onSave: () =
           </li>
         ))}
       </ul>
+      <TutorialsLink />
       {file}
     </div>
+  );
+}
+
+/** What else there is to do here, which one wouldn't see from this list. */
+function TutorialsLink() {
+  const n = useAppStore((s) => s.topology.tutorials?.length ?? 0);
+  if (!n) return null;
+  return (
+    <button type="button" onClick={() => useAppStore.getState().setTutorialsOpen(true)} className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2 text-left text-xs text-fg-muted hover:bg-hover hover:text-fg">
+      <BookOpen className="size-3.5 shrink-0" aria-hidden /> {n === 1 ? 'There is a tutorial too' : `There are ${n} tutorials too`} <ChevronRight className="ml-auto size-3.5" aria-hidden />
+    </button>
   );
 }
 

@@ -469,8 +469,8 @@ is what keeps a human and an agent from silently overwriting each other.
 So a student can stop a lab and pick up later without keeping it running,
 `POST /topologies/{id}/destroy?save=true` adds a `save` step before `undeploy`:
 `engine.snapshot_nodes` runs `saved_state.PREPARE_SCRIPT` in every node (dumps
-`iptables-save` to `/etc/ae3gis/iptables.rules`, renames `*.pid` files so the
-image has none) and `docker commit`s it to `ae3gis.local/snapshot/<topology id[:12]>:<machine>-<time>`,
+`iptables-save` to `/etc/ae3gis/iptables.rules` and every other nft table to
+`nft.rules` beside it, renames `*.pid` files so the image has none) and `docker commit`s it to `ae3gis.local/snapshot/<topology id[:12]>:<machine>-<time>`,
 keeping the *base image's* config (CMD, entrypoint, env, labels), not
 Kathara's runtime container config; `FINISH_SCRIPT` then puts the pid files
 back, since a node may keep running (§5.5b, or a save that failed).
@@ -487,7 +487,8 @@ The next deploy's `plan` step swaps each node's image for its snapshot
 unchanged (`EngineState.base_images` records what a deploy planned, before the
 swap) and the snapshot is present locally; others start fresh with a
 `deploy.saved_state_skipped` warning. Resumed nodes get `RESTORE_COMMAND`
-(`iptables-restore`) appended to their startup. Addressing and routes still come
+(`nft -f`, which replaces whatever ruleset the image loaded at boot, then
+`iptables-restore`) appended to their startup. Addressing and routes still come
 from the plan.
 
 **Volumes.** An image can declare Docker volumes, which sit outside the container's
@@ -503,7 +504,7 @@ is saved as a power cut would leave it, which it recovers from when it starts. E
 are skipped. A volume that cannot be copied fails the save, which leaves the lab up.
 
 **What is kept:** the node's filesystem (edited configs, files, installed
-packages), its volumes, and iptables rules. **Not kept:** processes, shells, and other
+packages), its volumes, and iptables and nft rules. **Not kept:** processes, shells, and other
 kernel state typed by hand (`ip addr/route`, sysctls): Docker has no portable
 checkpoint (CRIU is experimental and unavailable on Docker Desktop). A snapshot
 costs only its diff layer (~100 kB for a lightly edited node) plus a whole copy of its
@@ -1016,10 +1017,13 @@ the way. `domain/exercises.py` is the pure part, `services/exercises.py` the
 records, `services/exercise_runs.py` what runs in a lab.
 
 - **A goal** is met by a *check* (can one device reach another, or not, by ping or
-  a TCP port; or a command's exit code or output), by a *short answer* that
+  a TCP port; or a command's exit code or what it prints, error messages left
+  out: those often repeat what wasn't found), by a *short answer* that
   matches one of the accepted ones, by a *choice* (every right one picked and no
   other; several right ones make it "pick all that apply"), or by a *person*
-  reading a written answer. Once met it stays met. Goals have no order: a student
+  reading a written answer. Once met it stays met; changing how a goal is checked
+  asks for a new check, and changing what is accepted compares the answers given
+  again. Goals have no order: a student
   works on any of them at any time.
 - **Behaviour or configuration.** A reach check sees what the lab does, whichever
   way the student got there. A command check can look at how, e.g. `iptables -S
@@ -1397,6 +1401,10 @@ store.topology + store.expanded + containerStatus + selection
 - **Positions** live on the entities. Container positions are relative to their
   subnet, so LAN scope and an expanded group share the same numbers;
   `toStoredPosition` converts back when a node is dragged inside a group.
+- **Opening a card in place makes room.** What is below the group moves down and
+  what is beside it right, as far as needed (`layout/makeRoom.ts`). Nobody asked
+  for that change, so `arrangeQuietly` leaves no unsaved mark and no undo step; the
+  new positions go with the next save.
 
 Because `project()` is pure, canvas behaviour is unit-tested without rendering
 anything (`canvas/__tests__/projection.test.ts`).
@@ -1433,6 +1441,13 @@ closable on its own; one structure for every combination, so toggling one never
 remounts the other). The dock (`features/dock/Dock.tsx`) holds typed tabs
 (terminal, capture, traffic, monitor) that stay mounted, so live streams keep
 buffering while another tab is shown.
+
+The top bar is a CSS *container*: what it folds away (names of buttons, undo,
+search) depends on the room left beside the agent panel, not on the window. It
+shows a stopped device on the status badge, and buttons for the tutorials and
+exercises a topology has while their panel is closed. Opening a topology also
+opens what there is to do in it (`features/exercises/useLessonStart.ts`): the
+exercise whose clock is running; for a student, else, its tutorials or exercises.
 
 `features/` holds the vertical slices: `deployment` (actions, runtime polling,
 validation and plan hooks, deployed interfaces, link conditions sent as they
@@ -1530,8 +1545,9 @@ session knows when a typed command starts and when the prompt is back. A cell
 shows *running* (with a Stop that sends Ctrl-C), then ✓ or `exit N`. A command
 typed into something that already holds the shell (the `ls` after an `ssh`), or
 on an image that prints no markers, is only *sent*: nothing is claimed about how
-it went. BusyBox ash has no start marker, so a multi-line cell there counts as
-done at its first prompt.
+it went. A cell of several lines is typed one line at a time, each when the shell
+asks for it: typed together, a program that reads its input (`nmap`, `ssh`) would
+swallow the lines after its own. Stop drops the lines not typed yet.
 
 **Explain.** A command cell can carry an `explanation` (Markdown: a sentence, then a
 line per option), opened under the command by one icon beside Run; nothing takes
@@ -1735,8 +1751,11 @@ shows the lab live, exactly as with a tutorial. `ExerciseWork` is what a student
 sees and `ExerciseEditor` the form (its draft stays in the store until saved,
 and leaving the editor asks first). A goal shows its number until there is
 something to say about it, and a line on where it is met: radio buttons and boxes
-are only ever a question's choices. While results wait for Submit, answers save by
-themselves and the count is of questions answered (`model.isSealed`, `countOf`).
+are only ever a question's choices. Written answers, and every answer while results
+wait for Submit (`model.isSealed`), save by themselves: on a pause, on leaving the box
+and on the way out of the page. `answers.ts` keeps them outside React until the server
+has them, tries again while it is away, and lets a box show the server's answer unless
+it holds something newer, so two tabs agree.
 `ProgressSheet` is the class, where a student's
 row opens to their answers and **Open lab**, the lab as they submitted it. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what
@@ -1832,9 +1851,10 @@ chunks decodes correctly.
 
 **Prompt markers.** The shell is started with the OSC 133 sequences terminals
 share for shell integration: bash gets `PROMPT_COMMAND` (prints `D;<exit>` when
-the prompt is back) and `PS0` (prints `C` when a command starts) from its
-environment; BusyBox ash gets a `PS1` prefix (`D`, no exit code, no start)
-through `ENV`. The session consumes them (`registerOscHandler`, never drawn)
+the prompt is back), `PS0` (prints `C` when a command starts) and `PS2` (prints
+`P;k=s` when it waits for the rest of a loop or heredoc) from its
+environment; BusyBox ash gets `PS1` and `PS2` (`D` without an exit code, `P`; no
+start) through `ENV`. The session consumes them (`registerOscHandler`, never drawn)
 and tracks whether a command holds the shell; a prompt counts as "over" only
 when no next command starts within 150 ms, which keeps a multi-line paste one
 run. An image whose rc files replace these prints nothing and nothing is

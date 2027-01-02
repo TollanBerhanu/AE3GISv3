@@ -16,8 +16,11 @@ const READY_MAX_MS = 5000;
  *  this long (the lines of a multi-line command start one right after another). */
 const IDLE_SETTLE_MS = 150;
 /** The prompt markers our shells print (OSC 133): `C` = a command started,
- *  `D[;exit]` = the prompt is back. See `engine/terminal.py`. */
+ *  `D[;exit]` = the prompt is back, `P` = it waits for the rest of an unfinished
+ *  command (a loop, a heredoc). See `engine/terminal.py`. */
 const OSC_SHELL = 133;
+/** What a shell reports for a command ended with Ctrl-C. */
+const CTRL_C = 130;
 
 /** How a command typed by `runTracked` ended: its exit code (null when the shell
  *  doesn't report one), or null when the session lost track of it (it closed). */
@@ -90,6 +93,9 @@ export class TerminalSessionHandle {
   private busy = false;
   private lastExit: number | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Lines of the tracked run still to type, each once the shell asks for it: typed
+   *  together, a program that reads its input (nmap, ssh) swallows the next ones. */
+  private pending: string[] = [];
   /** The tracked run waiting for the prompt, if any. */
   private onRunEnd: ((end: RunEnd) => void) | null = null;
 
@@ -163,18 +169,26 @@ export class TerminalSessionHandle {
   runTracked(text: string, onEnd: (end: RunEnd) => void): 'tracked' | 'sent' | 'offline' {
     // The prompt is already back from the last command: don't wait out the settle.
     if (this.idleTimer) this.settleIdle();
-    const tracked = this.integrated && !this.busy;
-    if (!this.runCommand(text)) return 'offline';
-    if (!tracked) return 'sent';
+    if (!this.integrated || this.busy) return this.runCommand(text) ? 'sent' : 'offline';
+    const [first, ...rest] = text.replace(/\s+$/, '').split(/\r?\n/);
+    if (!this.runCommand(first)) return 'offline';
     this.clearIdleTimer();
     this.onRunEnd = onEnd;
     this.setBusy(true);
+    this.pending = rest;
     return 'tracked';
+  }
+
+  /** Type the tracked run's next line; false when that was all. */
+  private typeNext(): boolean {
+    const line = this.pending.shift();
+    return line !== undefined && this.runCommand(line);
   }
 
   /** Press Ctrl-C in the shell. False when not connected. */
   interrupt(): boolean {
     if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.pending = [];
     this.ws.send('\x03');
     return true;
   }
@@ -223,17 +237,21 @@ export class TerminalSessionHandle {
       this.integrated = true;
       this.clearIdleTimer();
       this.setBusy(true);
+    } else if (kind === 'P') {
+      this.typeNext();
     } else if (kind === 'D') {
       this.integrated = true;
       const exit = code === undefined || code === '' ? null : Number(code);
       this.lastExit = exit !== null && Number.isFinite(exit) ? exit : null;
       this.clearIdleTimer();
+      if (this.lastExit === CTRL_C) this.pending = [];
       this.idleTimer = setTimeout(() => this.settleIdle(), IDLE_SETTLE_MS);
     }
   }
 
   private settleIdle(): void {
     this.clearIdleTimer();
+    if (this.typeNext()) return;
     this.setBusy(false);
     this.endRun({ exit: this.lastExit });
   }
@@ -313,6 +331,7 @@ export class TerminalSessionHandle {
   /** The shell ended: nothing runs in it any more, and a tracked run is lost. */
   private shellGone(): void {
     this.clearIdleTimer();
+    this.pending = [];
     this.integrated = false;
     this.lastExit = null;
     this.setBusy(false);

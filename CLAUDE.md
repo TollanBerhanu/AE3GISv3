@@ -335,7 +335,7 @@ reintroduce a Pydantic mirror of the topology.
 **DB:** SQLite via Alembic. `Topology.data` (JSON) holds the topology,
 `Topology.engine_state` the engine's bookkeeping, `Topology.version` the
 revision, `Topology.saved_state` the per-node snapshot images of a "save &
-destroy" (filesystem, Docker volumes + iptables rules; never processes or hand-typed `ip` state), and the
+destroy" (filesystem, Docker volumes + iptables and nft rules; never processes or hand-typed `ip` state), and the
 account columns `owner_id` (the owning user; NULL only with accounts off),
 `published`, `source_id`/`source_version` (a student's copy); `User.role`,
 `class_id`, `env_managed`, `must_change_password`, and `Class` (a staff
@@ -460,7 +460,8 @@ accepted answer or an unopened hint).
   the right; variant `ImagePicker`, status line, `RequiredImagesBanner` over
   the canvas, build/sync/cancel actions);
   `features/jobs/JobLog` follows any job's log; the TopBar status badge opens
-  `JobDetailsPopover` (steps + deploy/build logs). Checkpoints: `CheckpointsButton`
+  `JobDetailsPopover` (steps + deploy/build logs; after a reload, the last one from
+  `GET …/jobs?kind=`). Checkpoints: `CheckpointsButton`
   beside Destroy + `deployment/checkpoints.ts`.
   Capture: `features/capture` (StartCaptureDialog from edge/device menus and the
   inspector, CaptureView = live windowed packet table over the capture
@@ -501,8 +502,8 @@ accepted answer or an unopened hint).
   state is read back from tagged runs + `/runtime` (`deployed_at`, activity),
   never kept in the browser). Exercises: `features/exercises` (ARCHITECTURE
   §6.9; `useExercises` keeps them current, `model.ts` is the pure part):
-  Start, goals, Check my work, Submit, a clock that also shows in the top bar;
-  the author's form and the class's progress. Benchmarks
+  Start, goals, Check my work, Submit, a clock; `useLessonStart` opens what a
+  lesson has when it opens; the author's form and the class's progress. Benchmarks
   have no UI on main: run and read them headless (`./bench.sh`).
   Datasets: `features/datasets` (ARCHITECTURE §6.8; staff): recipes in
   `topology.datasets`, stored as the API's `DatasetRecipe` (undoable,

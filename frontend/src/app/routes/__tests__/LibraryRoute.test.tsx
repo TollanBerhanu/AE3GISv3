@@ -15,12 +15,13 @@ vi.mock('@/api/client', async (importOriginal) => {
     getClassSettings: vi.fn(),
     listStudents: vi.fn(),
     listStaff: vi.fn(),
+    resetStudentPassword: vi.fn(),
   };
 });
 const api = await import('@/api/client');
 
 const topo = (id: string, name: string, extra: Partial<TopologySummary> = {}): TopologySummary => ({
-  id, name, status: 'idle', version: 1, published: false, update_available: false, holds_lab: false,
+  id, name, status: 'idle', version: 1, published: false, update_available: false, holds_lab: false, tutorials: 0, exercises: 0,
   created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', ...extra,
 });
 const TESS = { id: 'tess', username: 'tess' };
@@ -168,5 +169,27 @@ describe('LibraryRoute', () => {
     fireEvent.keyDown(fromPreset, { key: 'ArrowRight' });
     expect(await screen.findByRole('menuitem', { name: 'Two-Subnet Demo' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /Import JSON/ })).toBeInTheDocument();
+  });
+
+  it('asks before resetting a password, then shows the temporary one', async () => {
+    signIn('instructor');
+    vi.mocked(api.resetStudentPassword).mockResolvedValue({ password: 'temp-pw-1' });
+    await renderLibrary('/?s=students');
+    const reset = () => fireEvent.click(screen.getByRole('button', { name: "Reset alice's password" }));
+    reset();
+    const ask = within(screen.getByRole('dialog', { name: 'Reset alice’s password?' }));
+    fireEvent.click(ask.getByRole('button', { name: 'Cancel' }));
+    expect(api.resetStudentPassword).not.toHaveBeenCalled();
+    reset();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
+    expect(await screen.findByText('temp-pw-1')).toBeInTheDocument();
+    expect(api.resetStudentPassword).toHaveBeenCalledExactlyOnceWith('alice');
+  });
+
+  it('says what there is to do in a lesson', async () => {
+    signIn('student');
+    vi.mocked(api.listTopologies).mockResolvedValue([topo('l1', 'ICS lesson', { published: true, ...byTess, tutorials: 1, exercises: 2 }), topo('l2', 'Bare', { published: true, ...byTess })]);
+    await renderLibrary('/?s=lessons');
+    expect(screen.getAllByText(/tutorial|exercise/).map((e) => e.textContent)).toEqual(['1 tutorial · 2 exercises']);
   });
 });

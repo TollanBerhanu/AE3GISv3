@@ -21,7 +21,7 @@ function RunningCell({ running }: { running: TopologySummary[] }) {
 function StudentActions({ row, cls }: { row: StudentRow; cls: ClassState }) {
   return (
     <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
-      <IconButton label={`Reset ${row.username}'s password`} size="icon-sm" onClick={() => cls.resetPassword(row)} loading={cls.busy === `pw:${row.id}`}><KeyRound /></IconButton>
+      <IconButton label={`Reset ${row.username}'s password`} size="icon-sm" onClick={() => cls.setPending({ kind: 'reset', student: row })} loading={cls.busy === `pw:${row.id}`}><KeyRound /></IconButton>
       <IconButton label={`Remove ${row.username}`} size="icon-sm" className="hover:text-danger" onClick={() => cls.setPending({ kind: 'remove', student: row })}><Trash2 /></IconButton>
     </div>
   );
@@ -97,7 +97,7 @@ export function StudentHeader({ row, cls, onBack, showInstructor = false }: {
         </p>
       </div>
       <div className="ml-auto flex items-center gap-1">
-        <Button size="sm" variant="ghost" onClick={() => cls.resetPassword(row)} loading={cls.busy === `pw:${row.id}`}><KeyRound /> Reset password</Button>
+        <Button size="sm" variant="ghost" onClick={() => cls.setPending({ kind: 'reset', student: row })} loading={cls.busy === `pw:${row.id}`}><KeyRound /> Reset password</Button>
         <Button size="sm" variant="danger-soft" onClick={() => cls.setPending({ kind: 'remove', student: row })}><Trash2 /> Remove</Button>
       </div>
     </div>

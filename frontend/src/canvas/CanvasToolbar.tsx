@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from '@/ui';
 import type { PaletteItem } from './interactions/dnd';
+import { FIT } from './constants';
 
 export interface CanvasToolbarProps {
   scope: Scope;
@@ -119,7 +120,7 @@ export function CanvasToolbar({ scope, readOnly, onAdd, onBulkDevices, onBulkCon
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <IconButton label="Fit to view" shortcut="F" size="icon-sm" onClick={() => void fitView({ padding: 0.2, maxZoom: 1.25, duration: 200 })}>
+        <IconButton label="Fit to view" shortcut="F" size="icon-sm" onClick={() => void fitView({ ...FIT, duration: 200 })}>
           <Maximize />
         </IconButton>
         <IconButton label={snapToGrid ? 'Snap to grid: on' : 'Snap to grid: off'} size="icon-sm" variant={snapToGrid ? 'secondary' : 'ghost'} onClick={() => setSnapToGrid(!snapToGrid)}>

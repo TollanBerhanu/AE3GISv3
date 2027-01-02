@@ -3,6 +3,7 @@ import { useBlocker } from 'react-router';
 import { useAppStore } from '@/store';
 import { saveExerciseDraft } from '@/features/exercises/actions';
 import { draftDirty } from '@/features/exercises/model';
+import { discardEdits } from '@/features/deployment/actions';
 import { Button, Dialog } from '@/ui';
 
 /** Confirms before leaving a topology with unsaved edits (in-app and on tab close). */
@@ -38,7 +39,7 @@ export function UnsavedChangesGuard({ onSave }: { onSave: () => Promise<boolean>
       footer={
         <>
           <Button variant="ghost" onClick={() => blocker.state === 'blocked' && blocker.reset()}>Cancel</Button>
-          <Button variant="danger-soft" onClick={() => blocker.state === 'blocked' && blocker.proceed()}>Discard</Button>
+          <Button variant="danger-soft" onClick={() => { if (blocker.state !== 'blocked') return; discardEdits(); blocker.proceed(); }}>Discard</Button>
           <Button variant="primary" onClick={async () => { if (await save() && blocker.state === 'blocked') blocker.proceed(); }}>Save and leave</Button>
         </>
       }

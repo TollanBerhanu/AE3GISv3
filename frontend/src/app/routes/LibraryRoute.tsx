@@ -96,6 +96,7 @@ export function LibraryRoute() {
       setTopologies(await api.listTopologies());
     } catch (err) {
       if (quiet) return;
+      if (api.isUnreachable(err)) { useAppStore.getState().setAuth({ authStatus: 'unreachable' }); return; }
       setTopologies((prev) => prev ?? []);
       toast.error('Could not load topologies', { description: api.errorMessage(err) });
     }

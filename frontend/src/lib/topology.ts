@@ -219,6 +219,13 @@ export function countSubnets(t: TopologyData): number {
 
 // ── Connections ───────────────────────────────────────────────────────
 
+/** A link between these two, whichever level holds it. */
+export function areLinked(t: TopologyData, a: string, b: string): boolean {
+  const joins = (x?: string, y?: string) => (x === a && y === b) || (x === b && y === a);
+  const lists = [t.siteConnections, ...t.sites.flatMap((s) => [s.subnetConnections, ...s.subnets.map((n) => n.connections)])];
+  return lists.some((list) => list.some((c) => joins(c.from, c.to) || joins(c.fromContainer, c.toContainer)));
+}
+
 /** True if `list` already links a↔b in either direction. */
 export function hasConnection(list: Connection[], a: string, b: string): boolean {
   return list.some((c) => (c.from === a && c.to === b) || (c.from === b && c.to === a));

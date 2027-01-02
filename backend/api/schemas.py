@@ -39,13 +39,16 @@ class ValidationResult(BaseModel):
     summary: DiagnosticsSummary
 
 
+TOPOLOGY_NAME_MAX = 200
+
+
 class TopologyCreate(BaseModel):
-    name: str
+    name: str = Field(max_length=TOPOLOGY_NAME_MAX)
     data: dict[str, Any]
 
 
 class TopologyUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=TOPOLOGY_NAME_MAX)
     data: dict[str, Any] | None = None
     # Optimistic concurrency: the version the client last saw. 409 if it moved.
     version: int | None = None
@@ -89,6 +92,9 @@ class TopologySummary(BaseModel):
     # Whether it holds (or may hold) containers on this host: deploying,
     # deployed, destroying, or a failed deploy that got as far as the engine.
     holds_lab: bool = False
+    # What there is to do in it (a copy: its lesson's exercises).
+    tutorials: int = 0
+    exercises: int = 0
 
     model_config = {"from_attributes": True}
 
@@ -298,6 +304,8 @@ class RuntimeOut(BaseModel):
     link_errors: dict[str, str] = {}
     # Set when the next deploy resumes nodes from a saved state.
     saved: SavedStateOut | None = None
+    # A copy whose lesson was saved again since it was made or last reset.
+    update_available: bool = False
     # While deployed: when the running lab's deploy finished. Anything run in
     # the lab before it (a tutorial's setup) was run in an earlier lab.
     deployed_at: datetime | None = None
@@ -2171,6 +2179,8 @@ class ExerciseTestGoal(BaseModel):
 
 class ExerciseTestOut(BaseModel):
     running: bool
+    # This lab still has what an earlier test's solutions did in it.
+    again: bool = False
     started_at: datetime
     finished_at: datetime | None = None
     problem: str | None = None

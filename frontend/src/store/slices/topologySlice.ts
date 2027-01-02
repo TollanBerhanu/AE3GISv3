@@ -790,8 +790,8 @@ export const createTopologySlice: SliceCreator<TopologySlice> = (set, get) => ({
       if (placeNodes(s.topology as TopologyData, moves)) s.dirty = true;
     }, false, 'moveNodes'),
 
-  applyLayout: (scope, mode, sizes, expanded) => {
-    const positions = layoutScope(get().topology, scope, mode, { sizes, expanded: expanded ?? get().expanded });
+  applyLayout: (scope, mode, sizes, expanded, inside) => {
+    const positions = layoutScope(get().topology, scope, mode, { sizes, expanded: expanded ?? get().expanded, inside });
     // One `set`: the moves and the layout record are a single undo step.
     set((s) => {
       const top = s.topology as TopologyData;

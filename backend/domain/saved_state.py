@@ -6,9 +6,9 @@ files, installed packages) to a local image under ``ae3gis.local/snapshot/``;
 the next deploy runs that image in place of the catalog one. Files on the
 node's Docker volumes (a PostgreSQL node's databases) are part of the image too
 (``engine.docker_volumes``). Live state is not saved — processes, shells, and the kernel's network state. Addressing and
-routes come back from the plan's startup commands as usual; ``iptables`` rules
-are dumped to a file before the commit (``PREPARE_SCRIPT``) and restored at
-boot (``RESTORE_COMMAND``).
+routes come back from the plan's startup commands as usual; firewall rules
+(``iptables`` and ``nft``) are dumped to files before the commit
+(``PREPARE_SCRIPT``) and restored at boot (``RESTORE_COMMAND``).
 
 The record stored in ``Topology.saved_state`` (and in each checkpoint, see
 ``services.checkpoints``)::
@@ -30,6 +30,7 @@ from domain.plan import LabPlan
 
 REPO_PREFIX = "ae3gis.local/snapshot/"
 RULES_PATH = "/etc/ae3gis/iptables.rules"
+NFT_PATH = "/etc/ae3gis/nft.rules"
 
 # Pid files must not be in the image, or daemons that refuse to start over a
 # stale one (Apache, FRR, rsyslog) stay down on resume. The node may keep running
@@ -40,13 +41,26 @@ _DROP_ASIDE = (
     f"find {_PID_DIRS} -maxdepth 2 -name '*.pid{_ASIDE}' -type f -exec rm -f {{}} + 2>/dev/null"
 )
 
+# Every nft table but those iptables keeps in there itself: iptables-save has them, and
+# nft can list what its compatibility layer wrote ("xt") but not load it again. It
+# replaces whatever the image loads at boot, so a rule or table that was deleted stays so.
+_SAVE_NFT = (
+    "if command -v nft >/dev/null 2>&1; then { echo 'flush ruleset'; "
+    "nft list tables | while read -r _ family name; do "
+    f'[ "$family" = ip ] && grep -qxF "*$name" {RULES_PATH} 2>/dev/null && continue; '
+    't=$(nft list table "$family" "$name" 2>/dev/null); '
+    "case \"$t\" in *' xt '*) continue;; esac; "
+    f"printf '%s\\n' \"$t\"; done; }} > {NFT_PATH} 2>/dev/null; "
+    f"nft -c -f {NFT_PATH} 2>/dev/null || rm -f {NFT_PATH}; fi; "
+)
+
 # Run in each node (``sh -c``) right before its commit. Best effort throughout:
-# images without iptables just skip it.
+# images without iptables or nft just skip it.
 PREPARE_SCRIPT = (
     f"mkdir -p {RULES_PATH.rsplit('/', 1)[0]} 2>/dev/null; "
     "if command -v iptables-save >/dev/null 2>&1; then "
     f"iptables-save > {RULES_PATH} 2>/dev/null || rm -f {RULES_PATH}; fi; "
-    f"{_DROP_ASIDE}; "
+    f"{_SAVE_NFT}{_DROP_ASIDE}; "
     f"find {_PID_DIRS} -maxdepth 2 -name '*.pid' -type f 2>/dev/null | "
     f'while read -r f; do mv -f "$f" "$f{_ASIDE}"; done; '
     "sync 2>/dev/null; true"
@@ -67,9 +81,19 @@ FINISH_SCRIPT = (
     '[ -e "$o" ] && rm -f "$f" || mv "$f" "$o"; done; true'
 )
 
+# An image may load its own ruleset as it boots (``sh -c "nft -f … && exec sshd"``),
+# and the saved one has to come after: give process 1 a moment to leave its shell.
+_BOOTED = (
+    "i=0; while [ $i -lt 30 ]; do case $(cat /proc/1/comm) in *sh) sleep 0.1;; *) break;; esac; "
+    "i=$((i+1)); done"
+)
+
 # Appended to a resumed node's startup, after its addressing.
 RESTORE_COMMAND = (
     f"{_DROP_ASIDE}; "
+    f"if [ -s {NFT_PATH} ] && command -v nft >/dev/null 2>&1; then "
+    f"if grep -q '^table' {NFT_PATH}; then {_BOOTED}; fi; "
+    f"nft -f {NFT_PATH} || true; fi; "
     f"if [ -s {RULES_PATH} ] && command -v iptables-restore >/dev/null 2>&1; then "
     f"iptables-restore < {RULES_PATH} || true; fi"
 )

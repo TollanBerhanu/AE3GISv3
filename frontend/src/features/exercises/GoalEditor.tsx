@@ -47,7 +47,9 @@ export interface GoalEditorProps {
   topologyId: string;
   deployed: boolean;
   problem: string | null;
+  /** The last test's result, which a later "Try it now" takes the place of. */
   test: TestGoal | undefined;
+  onTry: () => void;
   onChange: (goal: ExerciseGoal) => void;
   onMove: (by: -1 | 1) => void;
   onDelete: (() => void) | null;
@@ -57,7 +59,7 @@ type Extra = 'hint' | 'explanation' | 'solution';
 
 /** One goal: what to reach and how it is found out. The rest (a hint, an
  *  explanation, a solution) is in its menu, and shows once it is there. */
-export function GoalEditor({ goal, number, first, last, nodes, nodeIds, topologyId, deployed, problem, test, onChange, onMove, onDelete }: GoalEditorProps) {
+export function GoalEditor({ goal, number, first, last, nodes, nodeIds, topologyId, deployed, problem, test, onTry, onChange, onMove, onDelete }: GoalEditorProps) {
   const set = (patch: Partial<ExerciseGoal>) => onChange({ ...goal, ...patch });
   const way = wayOf(goal);
   const check = goal.kind === 'check' ? goal.check ?? newCheck() : null;
@@ -70,9 +72,10 @@ export function GoalEditor({ goal, number, first, last, nodes, nodeIds, topology
   // A result belongs to the check it was made with: editing it takes it away.
   const [tried, setTried] = useState<{ of: string; result: CheckResult | null } | null>(null);
   const of = JSON.stringify(goal.check);
-  const shown = check && tried?.of === of ? tried : null;
+  const shown = check && !test && tried?.of === of ? tried : null;
   const blocked = !deployed ? 'Deploy the lab first' : check ? checkProblem(check, nodeIds) : null;
   const tryIt = async () => {
+    onTry();
     setTried({ of, result: null });
     try {
       // Only the check matters here: an unnamed goal can be tried too.
@@ -248,7 +251,7 @@ function CheckFields({ check, onChange, name, nodes }: { check: GoalCheck; onCha
         maxLength={500}
         onChange={(e) => onChange({ ...check, contains: e.target.value })}
         placeholder="Output contains (empty: it succeeds)"
-        title="Put what gives the answer away here, not in the command: a student could see the command on the device while it runs."
+        title="Put what gives the answer away here, not in the command: a student could see the command on the device while it runs. Error messages don’t count."
         aria-label={`${name}: output contains`}
       />
     </>
