@@ -394,6 +394,10 @@ def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = N
             return
         ended = True
         row.submitted_at = at or utcnow()
+        # As they count now: what is kept of the goals can't compare an answer again.
+        for g in ex.goals or []:
+            if g["id"] in progress:
+                progress[g["id"]] = domain.current(g, progress[g["id"]])
         row.goals = domain.snapshot(ex.goals or [])
         row.time_limit_min = ex.time_limit_min
 

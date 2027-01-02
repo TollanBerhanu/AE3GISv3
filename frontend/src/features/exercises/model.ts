@@ -96,6 +96,16 @@ export const unread = (s: StudentProgress) => toRead(s.first ?? null) + toRead(s
 
 // ── writing one ──
 
+/** Whether it names devices a topology doesn't have (one imported from another). */
+export function missesDevices(ex: ExerciseInput, known: { has(id: string): boolean }): boolean {
+  const used = [
+    ...ex.goals.flatMap((g) => [...(g.check ? [g.check.node, ...(g.check.type === 'reach' ? [g.check.to] : [])] : []), ...(g.solution ?? []).map((s) => s.node)]),
+    ...(ex.setup?.steps ?? []).map((s) => s.node),
+    ...(ex.setup?.traffic ?? []).flatMap((t) => [...t.senders, ...t.receivers]),
+  ];
+  return used.some((id) => id && !known.has(id));
+}
+
 /** How a goal is met: one of the lab checks, or a question. */
 export type Way = 'reach' | 'blocked' | 'command' | 'answer' | 'choice' | 'written';
 

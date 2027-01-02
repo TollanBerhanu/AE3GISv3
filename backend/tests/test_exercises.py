@@ -196,6 +196,41 @@ def test_only_what_decides_a_goal_changes_its_key():
     assert domain.goal_key(goal) != domain.goal_key(other)
 
 
+def test_an_answer_is_compared_again_when_what_is_accepted_changes(school):
+    """Adding a spelling takes nothing from who had it right, and credits who wrote that."""
+    ana, ben = school.opened_by("ana", deploy=False), school.opened_by("ben", deploy=False)
+    for who, text in ((ana, "23 secret"), (ben, "TCP 23")):
+        who.deploy()
+        who.do("/start")
+        who.post("/goals/g3/answer", {"answer": text})
+    met_at = ana.goals()["g3"]["met_at"]
+    assert met_at and ben.goals()["g3"]["outcome"] == "unmet"
+
+    school.edit(lambda e: e["goals"][2].update(answers=["23 SECRET", "tcp 23"]))
+    assert ana.goals()["g3"]["met_at"] == met_at and ana.goals()["g3"]["met"]
+    assert ben.goals()["g3"]["met"]
+    row = school.progress()["ana"]["first"]["goals"][2]
+    assert (row["met"], row["tries"]) == (True, 1)
+    # A submitted try keeps what it was worth, whatever is accepted later.
+    assert ben.submit()["goals"][2]["met"]
+    # Taken off the list, it is not right any more: it can be answered again.
+    school.edit(lambda e: e["goals"][2].update(answers=["telnet"]))
+    g3 = ana.goals()["g3"]
+    assert (g3["met"], g3["outcome"], g3["answer"]) == (False, "unmet", "23 secret")
+    assert ben.goals()["g3"]["met"]
+
+
+def test_an_answer_the_instructor_took_stays_when_what_is_accepted_changes():
+    goal = {"id": "g", "kind": "answer", "answers": ["22"]}
+    taken = {"key": domain.goal_key(goal), "answer": "ssh", "met_at": "t", "met_by": "instructor"}
+    assert domain.met({**goal, "answers": ["22", "tcp/22"]}, taken)
+    pick = {"id": "g", "kind": "choice", "choices": ["Telnet", "SSH"], "answers": ["SSH"]}
+    picked = {"key": domain.goal_key(pick), "answer": "SSH", "met_at": "t", "met_by": "answer"}
+    # Picked among other choices: neither right nor wrong now.
+    new = {**pick, "choices": ["Telnet", "SSH v2"], "answers": ["SSH v2"]}
+    assert not domain.met(new, picked) and "outcome" not in domain.current(new, picked)
+
+
 def test_time_per_goal_counts_from_the_one_before():
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
     at = lambda m: t0 + timedelta(minutes=m)  # noqa: E731
@@ -1305,6 +1340,53 @@ def test_try_it_now_shows_the_instructor_what_happened(school, fake_engine):
     fake_engine.no_answer.add(("10.0.1.5", 80))
     out = run(web)
     assert out["status"] == "met" and "does not answer on port 80" in out["detail"]
+
+
+def test_naming_what_was_not_found_does_not_meet_a_goal(school, fake_engine):
+    """`cat hmi.nft`, expecting `hmi`: "cat: hmi.nft: No such file" has it too."""
+    base = _deployed(school)
+    check = {"type": "command", "node": "hA", "command": "cat hmi.nft", "contains": "hmi"}
+    goal = {"id": "g", "title": "Open the HMI", "kind": "check", "check": check}
+
+    def run() -> dict:
+        r = school.client.post(f"{base}/exercise-check", json={"goal": goal}, headers=school.tess)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    fake_engine.exec_results["cat hmi.nft"] = (1, "", "cat: hmi.nft: No such file or directory")
+    out = run()
+    assert out["status"] == "unmet" and "No such file" in out["output"]
+    assert "2>&1" in out["detail"]
+    # How it ends says nothing about what it printed: ping fails when nobody answers.
+    fake_engine.exec_results["cat hmi.nft"] = (1, "tcp dport 80 # hmi")
+    assert run()["status"] == "met"
+
+
+def test_a_second_test_in_the_same_lab_proves_no_solution(school, fake_engine):
+    base = _deployed(school)
+    goal = {**plain()["goals"][0], "hold": True, "solution": [{"node": "hA", "command": "fix-it"}]}
+
+    def test(solution: str) -> tuple[bool, dict]:
+        goal["solution"][0]["command"] = solution
+        body = {"title": "T", "goals": [goal]}
+        r = school.client.post(f"{base}/exercise-test", json=body, headers=school.tess)
+        assert r.status_code == 202, r.text
+        school.room.wait()
+        out = school.client.get(f"{base}/exercise-test", headers=school.tess).json()
+        return out["again"], out["goals"][0]
+
+    fake_engine.exec_results["do-it"] = (1, "")
+    again, row = test("fix-it")
+    assert (again, row["status"]) == (False, "failed")
+    fake_engine.exec_results["do-it"] = (0, "")  # as a solution that worked leaves it
+    again, row = test("true")
+    assert (again, row["status"]) == (True, "already")
+    assert "maybe by your last test" in row["message"]
+    for action in ("destroy", "deploy"):
+        r = school.client.post(f"/api/v1/topologies/{school.lesson}/{action}", headers=school.tess)
+        assert r.status_code == 202, r.text
+        school.room.wait()
+    assert test("true")[0] is False
 
 
 def test_testing_an_exercise_proves_every_goal(school, fake_engine):

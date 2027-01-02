@@ -4293,6 +4293,11 @@ export interface components {
         };
         /** ExerciseTestOut */
         ExerciseTestOut: {
+            /**
+             * Again
+             * @default false
+             */
+            again: boolean;
             /** Finished At */
             finished_at?: string | null;
             /** Goals */

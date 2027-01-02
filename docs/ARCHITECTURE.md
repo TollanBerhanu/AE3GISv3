@@ -1017,10 +1017,13 @@ the way. `domain/exercises.py` is the pure part, `services/exercises.py` the
 records, `services/exercise_runs.py` what runs in a lab.
 
 - **A goal** is met by a *check* (can one device reach another, or not, by ping or
-  a TCP port; or a command's exit code or output), by a *short answer* that
+  a TCP port; or a command's exit code or what it prints, error messages left
+  out: those often repeat what wasn't found), by a *short answer* that
   matches one of the accepted ones, by a *choice* (every right one picked and no
   other; several right ones make it "pick all that apply"), or by a *person*
-  reading a written answer. Once met it stays met. Goals have no order: a student
+  reading a written answer. Once met it stays met; changing how a goal is checked
+  asks for a new check, and changing what is accepted compares the answers given
+  again. Goals have no order: a student
   works on any of them at any time.
 - **Behaviour or configuration.** A reach check sees what the lab does, whichever
   way the student got there. A command check can look at how, e.g. `iptables -S

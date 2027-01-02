@@ -3,10 +3,11 @@
 // and its goals survive a reload, and a setup or check is polled until it is done.
 import * as api from '@/api/client';
 import { startPolling } from '@/features/deployment/statusPolling';
+import { nodesOf } from '@/features/monitor/selection';
 import { useAppStore } from '@/store';
 import { toast } from '@/ui';
 import { forgetAnswers, saveAnswers } from './answers';
-import { cleaned, draftDirty, fromFile, inputOf, newExercise, phaseOf, runningExercise, toFile } from './model';
+import { cleaned, draftDirty, fromFile, inputOf, missesDevices, newExercise, phaseOf, runningExercise, toFile } from './model';
 
 const BUSY_MS = 700;
 
@@ -215,7 +216,15 @@ export async function importExercises(file: File): Promise<void> {
       await api.createExercise(topologyId, ex);
       done += 1;
     }
-    toast.success(`Added ${done} exercise${done === 1 ? '' : 's'}`);
+    const known = new Set(nodesOf(useAppStore.getState().topology).map((n) => n.id));
+    const broken = found.filter((ex) => missesDevices(ex, known)).length;
+    const added = `Added ${done} exercise${done === 1 ? '' : 's'}`;
+    if (broken) {
+      toast.warning(added, {
+        description: `${broken === done ? (done === 1 ? 'It uses' : 'They use') : `${broken} of them ${broken === 1 ? 'uses' : 'use'}`} devices this topology doesn’t have. Edit ${broken === 1 ? 'it' : 'them'} and pick others before students start.`,
+        duration: 12000,
+      });
+    } else toast.success(added);
   } catch (err) {
     toast.error("Couldn't import every exercise", { description: `${done} added. ${api.errorMessage(err)}` });
   }

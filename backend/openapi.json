@@ -4369,6 +4369,11 @@
       },
       "ExerciseTestOut": {
         "properties": {
+          "again": {
+            "default": false,
+            "title": "Again",
+            "type": "boolean"
+          },
           "finished_at": {
             "anyOf": [
               {

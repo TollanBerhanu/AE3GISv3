@@ -7,11 +7,11 @@ import { applyCatalog } from '@/catalog/catalog';
 import { setPulseSocket } from '@/features/pulse/pulse';
 import { useAppStore } from '@/store';
 import { CATALOG } from '@/test/catalogFixture';
-import { TooltipProvider } from '@/ui';
-import { openExercisesPanel } from '../actions';
+import { TooltipProvider, toast } from '@/ui';
+import { importExercises, openExercisesPanel } from '../actions';
 import { forgetAnswers } from '../answers';
 import { ExercisesSection } from '../ExercisesSection';
-import { withWay } from '../model';
+import { newExercise, toFile, withWay } from '../model';
 
 const S = () => useAppStore.getState();
 const INSTRUCTOR = { id: 'u1', username: 'teach', role: 'instructor' as const };
@@ -432,10 +432,44 @@ describe('the author', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
     await screen.findByLabelText('Title');
     act(() => S().editExerciseDraft((x) => { x.title = 'E'; x.goals = [{ ...x.goals[0], id: 'g1', title: 'A', kind: 'written' }]; }));
-    vi.spyOn(api, 'testExercise').mockResolvedValue({ running: false, started_at: NOW, finished_at: NOW, problem: null, goals: [{ id: 'g1', status: 'already', message: 'Met before the solution ran', output: '' }] });
+    vi.spyOn(api, 'testExercise').mockResolvedValue({ running: false, again: true, started_at: NOW, finished_at: NOW, problem: null, goals: [{ id: 'g1', status: 'already', message: 'Met before the solution ran', output: '' }] });
     fireEvent.click(screen.getByRole('button', { name: /Test this exercise/ }));
     expect(await screen.findByText('Already met')).toBeInTheDocument();
     expect(screen.getByText('Met before the solution ran')).toBeInTheDocument();
+    expect(screen.getByText(/still has what your last test did/)).toBeInTheDocument();
+  });
+
+  it('shows only the newest of a test’s result and a try’s', async () => {
+    show([]);
+    fireEvent.click(screen.getAllByRole('button', { name: /New exercise/ }).at(-1)!);
+    await screen.findByLabelText('Title');
+    const ws = S().topology.sites![0].subnets![0].containers![0].id;
+    act(() => S().editExerciseDraft((x) => { x.title = 'E'; x.goals = [{ ...x.goals[0], id: 'g1', title: 'A', check: { type: 'command', node: ws, command: 'true', contains: '' } }]; }));
+    vi.spyOn(api, 'tryGoal').mockResolvedValue({ status: 'unmet', output: '', detail: '', reason: '', exit_code: 1 });
+    vi.spyOn(api, 'testExercise').mockResolvedValue({ running: false, again: false, started_at: NOW, finished_at: NOW, problem: null, goals: [{ id: 'g1', status: 'ok', message: '', output: '' }] });
+    fireEvent.click(screen.getByRole('button', { name: /Try it now/ }));
+    expect(await screen.findByText('Not met right now')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Test this exercise/ }));
+    expect(await screen.findByText('Works')).toBeInTheDocument();
+    expect(screen.queryByText('Not met right now')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Try it now/ }));
+    expect(await screen.findByText('Not met right now')).toBeInTheDocument();
+    expect(screen.queryByText('Works')).not.toBeInTheDocument();
+  });
+
+  it('says when an imported exercise names devices that aren’t here', async () => {
+    const create = vi.spyOn(api, 'createExercise').mockResolvedValue({ id: 'e9' } as ExerciseDetail);
+    const [fine, warn] = [vi.spyOn(toast, 'success'), vi.spyOn(toast, 'warning')];
+    show([]);
+    const ws = S().topology.sites![0].subnets![0].containers![0].id;
+    const file = (node: string) => {
+      const ex = { ...newExercise(), title: 'E', goals: [{ ...newExercise().goals[0], title: 'A', check: { type: 'command' as const, node, command: 'true', contains: '' } }] };
+      return Object.assign(new File([], 'x.json'), { text: async () => toFile('T', [ex]) });
+    };
+    await importExercises(file(ws));
+    expect([create.mock.calls.length, fine.mock.calls.length, warn.mock.calls.length]).toEqual([1, 1, 0]);
+    await importExercises(file('elsewhere'));
+    expect(warn).toHaveBeenCalledWith('Added 1 exercise', expect.objectContaining({ description: expect.stringContaining('devices this topology doesn’t have') }));
   });
 
   it('asks before losing what was written', async () => {

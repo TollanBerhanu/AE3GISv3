@@ -28,8 +28,8 @@ looked at once, at Submit, as the lab is then (``fresh`` in
 ``services.exercises.record_checks``), so ``hold`` changes nothing there.
 
 ``key`` covers what decides the goal (its kind, check and accepted answers), so
-rewording a goal keeps what was met, and changing how it is checked asks for a
-new check.
+rewording a goal keeps what was met, changing how it is checked asks for a new
+check, and changing what is accepted compares the given answer again.
 """
 
 from __future__ import annotations
@@ -273,12 +273,26 @@ STALE = ("met_at", "met_by", "outcome", "reason", "checked_at", *HELD)
 
 
 def current(goal: Json, progress: Json | None) -> Json:
-    """A goal's progress as it counts for the goal as it is now: results
-    recorded for an older check or other accepted answers no longer do."""
+    """A goal's progress as it counts for the goal as it is now: what an older
+    check found no longer does, and an answer is compared again with what is
+    accepted now. What the instructor marked met for it stays."""
     p = dict(progress or {})
-    if p.get("key") != (goal.get("key") or goal_key(goal)):
-        for stale in STALE:
-            p.pop(stale, None)
+    key = goal.get("key") or goal_key(goal)
+    if p.get("key") == key:
+        return p
+    before = {k: p.pop(k) for k in STALE if k in p}
+    # A submitted try's goals hold no accepted answers: nothing left to compare.
+    if goal.get("kind") not in COMPARED or not p.get("answer") or "answers" not in goal:
+        return p
+    if goal["kind"] == "choice" and picked(goal, p["answer"]) is None:
+        return p  # picked among other choices than these
+    p["key"] = key
+    if before.get("met_by") == "instructor":
+        p.update(met_at=before["met_at"], met_by="instructor")
+    elif right(goal, p["answer"]):
+        p.update(met_at=before.get("met_at") or p.get("answered_at"), met_by="answer")
+    else:
+        p["outcome"] = "unmet"
     return p
 
 

@@ -2176,6 +2176,8 @@ class ExerciseTestGoal(BaseModel):
 
 class ExerciseTestOut(BaseModel):
     running: bool
+    # This lab still has what an earlier test's solutions did in it.
+    again: bool = False
     started_at: datetime
     finished_at: datetime | None = None
     problem: str | None = None
