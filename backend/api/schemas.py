@@ -670,6 +670,8 @@ class PacketSummaryOut(BaseModel):
     sport: int | None = None
     dport: int | None = None
     info: str = ""
+    # It tells an industrial device to do something (a Modbus write, an IEC-104 command).
+    command: bool = False
 
 
 class PacketPageOut(BaseModel):

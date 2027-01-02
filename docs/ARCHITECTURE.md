@@ -690,6 +690,15 @@ browser ──WS──► api/traffic  ◄── RunRecorder    ◄── ae3gis
   …/pcap?follow=true | wireshark -k -i -` to watch live. Packet summaries
   (`domain/packets.py`) go to the browser at most `capture_ui_max_pps`/s; the
   pcap has everything. Caps: size, time, packets.
+  `domain/process_values.py` reads what Modbus/TCP and IEC-104 packets say: a
+  `Watcher` sees *every* packet, puts these in words, and keeps the last value
+  of each point, what it was before and who set it (a write or command counts
+  once the device accepted it). Values travel with the packet messages, only
+  those seen since the last one; a view that opens later, or was too slow for a
+  message, gets them all. Commands get room of their own beside the
+  `capture_ui_max_pps` and stay listed however much follows them. A finished
+  capture is read again from its pcap, so the two always agree. It is no
+  dissector: a message split over two packets is skipped.
 - **Monitor** (`services/monitor.py`, kind `monitor`, one per topology):
   steps `images → prepare → run`. `MonitorSession` turns collector lines into
   rates (`domain/monitor.py` over `domain/telemetry.py`), classifies containers

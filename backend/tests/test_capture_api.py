@@ -1,5 +1,6 @@
 """Packet capture end to end on the fake engine (API, job, relay, pcap, WebSocket)."""
 
+import asyncio
 import threading
 import time
 
@@ -7,11 +8,15 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from domain.pcap import PcapSplitter
+from domain.pcap import PcapSplitter, global_header, record
 from engine.fake import FakeEngine
 from engine.fake_tools import icmp_echo_frame
 from main import create_app
+from services import capture
+from services.capture import PcapRelay
+from services.live import Channel
 from tests.conftest import TWO_SUBNETS, make_settings
+from tests.test_process_values import ATTACKER, PLC, modbus, packet
 
 FRAMES = [icmp_echo_frame("10.0.1.1", "10.0.2.1", i, reply=i % 2 == 0) for i in range(1, 6)]
 
@@ -294,3 +299,66 @@ def test_live_websocket_handler_exits_when_the_client_leaves(
     _until(client, lambda: channel.subscribers == 0)
     client.post(f"/api/v1/jobs/{cap['id']}/stop")
     wait_jobs()
+
+
+WRITE = modbus(1, b"\x06\x00\x04\x00\x5a")
+
+
+def test_what_modbus_packets_say_comes_with_the_capture(client, topology, wait_jobs, fake_engine):
+    after = capture.RECENT_KEPT  # so many packets later it is still listed
+    fake_engine.capture_packets = [
+        *FRAMES,
+        packet(ATTACKER, 40000, PLC, 502, WRITE),
+        packet(PLC, 502, ATTACKER, 40000, WRITE),
+        *FRAMES[:1] * after,
+    ]
+    _deploy(client, wait_jobs, topology)
+    cap = _start(client, topology["id"]).json()
+    _until(
+        client,
+        lambda: client.get(f"/api/v1/captures/{cap['id']}").json()["stats"]["packets"] == 7 + after,
+    )
+
+    def check(hello):
+        assert hello["commands"] == 1
+        (value,) = hello["values"]
+        assert (value["device"], value["kind"], value["number"]) == (PLC, "Holding register", 4)
+        assert (value["value"], value["set_by"]) == ("90", ATTACKER)
+        assert len(hello["recent"]) == after + 1
+        write = hello["recent"][0]
+        assert (write["n"], write["info"]) == (6, "Write holding register 4 = 90")
+        assert write["command"] and not any(p["command"] for p in hello["recent"][1:])
+
+    # Opened while it runs, and from the file once it ended.
+    with client.websocket_connect(cap["ws_path"]) as ws:
+        check(ws.receive_json())
+    client.post(f"/api/v1/jobs/{cap['id']}/stop")
+    wait_jobs()
+    with client.websocket_connect(cap["ws_path"]) as ws:
+        check(ws.receive_json())
+    page = client.get(f"/api/v1/captures/{cap['id']}/packets?after=5&limit=2").json()
+    assert [p["command"] for p in page["items"]] == [True, False]
+    assert page["items"][1]["info"] == "Written: holding register 4"
+
+
+def test_a_busy_link_does_not_hide_a_command(tmp_path):
+    async def run():
+        channel = Channel(asyncio.get_running_loop(), 50)
+        sub, _ = channel.subscribe()
+        relay = PcapRelay(
+            tmp_path / "c.pcap",
+            channel,
+            asyncio.get_running_loop(),
+            max_bytes=1 << 20,
+            max_packets=None,
+            ui_max_pps=5,
+        )
+        busy = [record(1.0, f) for f in FRAMES * 4]
+        command = record(1.0, packet(ATTACKER, 40000, PLC, 502, WRITE))
+        relay.on_stdout(global_header() + b"".join(busy) + command)
+        relay.close()
+        message = await asyncio.wait_for(sub.get(), 5)
+        assert [p["command"] for p in message["items"]] == [False] * 5 + [True]
+        assert message["undecoded"] == 15 and message["commands"] == 1
+
+    asyncio.run(run())

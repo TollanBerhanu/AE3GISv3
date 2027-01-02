@@ -31,11 +31,11 @@ describe('terminals after a page load', () => {
     window.dispatchEvent(new Event('pagehide'));
     S().closeAllDockTabs();
     // The backend may not have noticed yet that the page before is gone.
-    open(['h1', true], ['h2', false]);
+    open(['h3', false], ['h2', false], ['h1', true]);
     await restoreTerminals('t1');
-    expect(tabs()).toEqual(['term:h1', 'term:h2']);
+    expect(tabs()).toEqual(['term:h1', 'term:h2', 'term:h3']); // in the order they were in
     expect(S().activeDockTabId).toBe('term:h1');
-    expect(vi.mocked(acquireSession).mock.calls).toEqual([['term:h1', 'h1'], ['term:h2', 'h2']]);
+    expect(vi.mocked(acquireSession).mock.calls).toEqual([['term:h1', 'h1'], ['term:h2', 'h2'], ['term:h3', 'h3']]);
   });
 
   it('stay in the other tab that shows them, and without their device', async () => {

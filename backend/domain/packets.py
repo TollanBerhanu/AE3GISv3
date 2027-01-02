@@ -2,8 +2,8 @@
 
 Enough of Ethernet / 802.1Q / ARP / IPv4 / IPv6 / TCP / UDP / ICMP to show
 who talks to whom and how; full dissection is Wireshark's job (the pcap is
-always there). Well-known ports name the application protocol, so ICS traffic
-such as Modbus/TCP reads as such.
+always there). Well-known ports name the application protocol. What Modbus/TCP
+and IEC-104 packets say comes from ``domain/process_values.py``.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from domain.pcap import LINKTYPE_ETHERNET
+from domain.process_values import Said
 
 PORT_NAMES = {
     20: "FTP-DATA",
@@ -91,6 +92,8 @@ class PacketSummary:
     sport: int | None = None
     dport: int | None = None
     info: str = ""
+    # It tells an industrial device to do something.
+    command: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -196,7 +199,17 @@ def _arp(s: PacketSummary, pkt: bytes) -> None:
         s.info = f"Opcode {op}"
 
 
-def summarize(n: int, ts: float, data: bytes, origlen: int, linktype: int | None) -> PacketSummary:
+def summarize(
+    n: int, ts: float, data: bytes, origlen: int, linktype: int | None, said: Said | None = None
+) -> PacketSummary:
+    """``said``: what a ``Watcher`` that saw the packets before it makes of this one."""
+    s = _summarize(n, ts, data, origlen, linktype)
+    if said:
+        s.info, s.command = said.text, said.command
+    return s
+
+
+def _summarize(n: int, ts: float, data: bytes, origlen: int, linktype: int | None) -> PacketSummary:
     s = PacketSummary(n=n, ts=ts, len=origlen, caplen=len(data))
     try:
         if linktype != LINKTYPE_ETHERNET:
