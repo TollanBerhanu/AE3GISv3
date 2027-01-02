@@ -25,9 +25,9 @@ describe('the open topology stays current', () => {
     const { unmount } = renderHook(() => useStayCurrent('t1'));
     await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
     await act(async () => {});
-    ask.mockResolvedValue(runtime({ status: 'deployed', update_available: true }));
+    ask.mockResolvedValue(runtime({ status: 'deployed', update: { kind: 'text', parts: ['tutorials'], id: 'u1' } }));
     act(() => { window.dispatchEvent(new Event('focus')); });
-    await vi.waitFor(() => expect([S().deployStatus, S().updateAvailable]).toEqual(['deployed', true]));
+    await vi.waitFor(() => expect([S().deployStatus, S().lessonUpdate?.id]).toEqual(['deployed', 'u1']));
     unmount();
   });
 

@@ -1,7 +1,7 @@
 import type { StateCreator } from 'zustand';
 import type { AttackPhase, Connection, Container, DatasetRecipe, LinkConditions, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
 import type { Catalog } from '@/catalog/catalog';
-import type { Activity, DemoSignIn, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser, ExerciseInput, ExerciseView, SubmissionOf } from '@/api/client';
+import type { Activity, DemoSignIn, Diagnostic, ImagesReport, Job, LessonUpdate, Owner, SavedState, SessionUser, ExerciseInput, ExerciseView, SubmissionOf } from '@/api/client';
 import type { LayoutMode } from '@/canvas/layout';
 import type { Scope } from '@/lib/topology';
 import type { ThemePref } from '@/app/themes';
@@ -150,8 +150,8 @@ export interface DocumentSlice {
   published: boolean;
   /** The published topology this one is a student's copy of. */
   sourceId: string | null;
-  /** Its source changed since the copy was taken (or last reset). */
-  updateAvailable: boolean;
+  /** What there is to take from that one, which changed since. */
+  lessonUpdate: LessonUpdate | null;
   submission: SubmissionOf | null;
 
   setBackendInfo: (info: { id: string; name: string; status: string; version?: number }) => void;
@@ -176,7 +176,7 @@ export interface RecordMeta {
   owner: Owner | null;
   published: boolean;
   sourceId: string | null;
-  updateAvailable: boolean;
+  lessonUpdate: LessonUpdate | null;
   /** Whose submitted lab this is, when their instructor opened one. */
   submission: SubmissionOf | null;
 }

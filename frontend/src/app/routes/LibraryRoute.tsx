@@ -287,7 +287,6 @@ export function LibraryRoute() {
   const ownFlags = (t: api.TopologySummary) => (
     <>
       {canPublish && t.published ? <Flag tone="accent" title="Students see it and open their own copy">Published</Flag> : null}
-      {t.update_available ? <Flag tone="warning" title="Your instructor changed it since your copy was made">Updated</Flag> : null}
     </>
   );
 
@@ -382,7 +381,9 @@ export function LibraryRoute() {
       t,
       status: mineCopy?.status ?? 'idle',
       onOpen: () => openCopy(t),
-      flags: mineCopy?.update_available ? <Flag tone="warning" title="Changed since you started; reset it from the editor">Updated</Flag> : null,
+      flags: mineCopy?.update ? (
+        <Flag tone="accent" title={mineCopy.update.kind === 'text' ? 'Your instructor changed the text: open it to read the new one' : 'There is a new version: open it to get it. Yours stays as it is until you do'}>Updated</Flag>
+      ) : null,
       primary: <Button size="sm" variant="secondary" onClick={() => openCopy(t)} loading={busyId === t.id} disabled={busyId !== null}>Open</Button>,
       menu: (
         <>
@@ -464,6 +465,7 @@ export function LibraryRoute() {
     const runningStudents = inScope.filter((s) => s.running.length > 0).length;
     const maxLabs = cls.students?.max_labs ?? 0;
     const started = lesson ? inScope.filter((s) => lessonCopy(s, lesson.id)).length : 0;
+    const behind = lesson ? inScope.filter((s) => lessonCopy(s, lesson.id)?.update).length : 0;
     const lessonRunning = lesson ? lib.lessonStats.get(lesson.id)?.running ?? 0 : 0;
     const teachers = lib.staff.filter((m) => m.studentCount > 0 || m.id === loc.instructor || (loc.live && m.id === user?.id));
     return (
@@ -505,7 +507,7 @@ export function LibraryRoute() {
               className="w-auto max-w-80 min-w-44"
             />
           ) : null}
-          {lesson && !loc.live ? <span className="text-xs text-fg-muted">{started} of {inScope.length} started · {lessonRunning} running</span> : null}
+          {lesson && !loc.live ? <span className="text-xs text-fg-muted">{started} of {inScope.length} started · {lessonRunning} running{behind ? ` · ${behind} on an older version` : ''}</span> : null}
         </LibraryToolbar>
         {loc.live ? (
           <LiveClass
