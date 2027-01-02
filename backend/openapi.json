@@ -690,6 +690,273 @@
         "title": "AgentStepContext",
         "type": "object"
       },
+      "AiTryGoal": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "hint": {
+            "default": false,
+            "title": "Hint",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "check",
+              "answer",
+              "choice",
+              "written"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "met": {
+            "title": "Met",
+            "type": "boolean"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tries": {
+            "default": 0,
+            "title": "Tries",
+            "type": "integer"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "clear",
+                  "unclear",
+                  "stuck"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "met"
+        ],
+        "title": "AiTryGoal",
+        "type": "object"
+      },
+      "AiTryOut": {
+        "description": "An AI student's go at an exercise (``services.ai_student``).",
+        "properties": {
+          "ended": {
+            "anyOf": [
+              {
+                "enum": [
+                  "finished",
+                  "limit",
+                  "silent",
+                  "stopped",
+                  "problem"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended"
+          },
+          "exercise_version": {
+            "title": "Exercise Version",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "goals": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AiTryGoal"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
+          "met": {
+            "default": 0,
+            "title": "Met",
+            "type": "integer"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "outdated": {
+            "default": false,
+            "title": "Outdated",
+            "type": "boolean"
+          },
+          "overall": {
+            "default": "",
+            "title": "Overall",
+            "type": "string"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "stage": {
+            "enum": [
+              "deploy",
+              "setup",
+              "work",
+              "submit",
+              "done"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "steps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AiTryStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time S"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "usage": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "title": "Usage",
+            "type": "object"
+          }
+        },
+        "required": [
+          "running",
+          "stage",
+          "started_at",
+          "exercise_version",
+          "total"
+        ],
+        "title": "AiTryOut",
+        "type": "object"
+      },
+      "AiTryStep": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "say",
+              "command",
+              "read",
+              "check",
+              "answer",
+              "hint"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ok"
+          },
+          "output": {
+            "default": "",
+            "title": "Output",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "where": {
+            "default": "",
+            "title": "Where",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "text"
+        ],
+        "title": "AiTryStep",
+        "type": "object"
+      },
       "ApiTokenCreated": {
         "properties": {
           "info": {
@@ -13924,6 +14191,197 @@
           }
         },
         "summary": "Update Exercise",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/exercises/{exercise_id}/ai-try": {
+      "get": {
+        "description": "The AI student at work on it, else the last one's report (null: none yet).",
+        "operationId": "get_ai_try_api_v1_exercises__exercise_id__ai_try_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AiTryOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Ai Try Api V1 Exercises  Exercise Id  Ai Try Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ai Try",
+        "tags": [
+          "exercises"
+        ]
+      },
+      "post": {
+        "description": "Let an AI with a student's view of the saved exercise try it, in a lab of its own\nthat is deployed for this and removed afterwards. Read it back with GET until\n``running`` is false. While one is at it, this returns that one. 409 ``agent_off``\nwithout a model, ``ai_student_busy`` when enough are at work on this host.",
+        "operationId": "start_ai_try_api_v1_exercises__exercise_id__ai_try_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Ai Try",
+        "tags": [
+          "exercises"
+        ]
+      }
+    },
+    "/api/v1/exercises/{exercise_id}/ai-try/stop": {
+      "post": {
+        "description": "Stop it where it is; what it did so far stays readable, and its lab goes.",
+        "operationId": "stop_ai_try_api_v1_exercises__exercise_id__ai_try_stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "exercise_id",
+            "required": true,
+            "schema": {
+              "title": "Exercise Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/AiTryOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Stop Ai Try Api V1 Exercises  Exercise Id  Ai Try Stop Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Ai Try",
         "tags": [
           "exercises"
         ]

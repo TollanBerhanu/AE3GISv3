@@ -2438,6 +2438,57 @@ class ExerciseTestOut(BaseModel):
     goals: list[ExerciseTestGoal]
 
 
+class AiTryStep(BaseModel):
+    at: datetime
+    # say: what it told itself between tools.
+    kind: Literal["say", "command", "read", "check", "answer", "hint"]
+    text: str
+    # The device, or the goal answered.
+    where: str = ""
+    output: str = ""
+    # None: nothing tells (a written answer, results shown at Submit only).
+    ok: bool | None = None
+
+
+class AiTryGoal(BaseModel):
+    id: str
+    title: str
+    kind: GoalKind
+    met: bool
+    tries: int = 0
+    hint: bool = False
+    answer: str | None = None
+    # What the AI student says about it (None: it never got to its report).
+    verdict: Literal["clear", "unclear", "stuck"] | None = None
+    note: str = ""
+
+
+class AiTryOut(BaseModel):
+    """An AI student's go at an exercise (``services.ai_student``)."""
+
+    running: bool
+    stage: Literal["deploy", "setup", "work", "submit", "done"]
+    started_at: datetime
+    finished_at: datetime | None = None
+    # The exercise it tried, and whether that was changed since.
+    exercise_version: int
+    outdated: bool = False
+    model: str = ""
+    # finished: handed in with a report. limit: out of time or steps. silent: it
+    # stopped doing anything. problem: see ``problem``.
+    ended: Literal["finished", "limit", "silent", "stopped", "problem"] | None = None
+    problem: str | None = None
+    overall: str = ""
+    met: int = 0
+    total: int
+    # From the clock's start to handing in.
+    time_s: int | None = None
+    goals: list[AiTryGoal] = []
+    steps: list[AiTryStep] = []
+    # Tokens, by kind.
+    usage: dict[str, int] = {}
+
+
 class ProgressGoal(BaseModel):
     id: str
     title: str

@@ -271,6 +271,26 @@ class ExerciseRuns:
                 return Result("error", "down", f"{lab.name(node)} is not running")
         return None
 
+    async def run_in(self, topology_id: str, node: str, command: str, limit: float) -> Result:
+        """A command in a device, for someone who works in the lab from here (the AI
+        student): how it ended and what it printed."""
+        lab = await self._lab(topology_id)
+        if lab is None:
+            return Result("error", "changed", "The lab isn't up")
+        bad = self._unusable(lab, {"type": "command", "node": node})
+        return bad or (await self._run(lab, node, command, limit))[0]
+
+    async def start_in(self, topology_id: str, node: str, command: str) -> str | None:
+        """Start something there that keeps running; why it couldn't be, else None."""
+        lab = await self._lab(topology_id)
+        if lab is None:
+            return "The lab isn't up"
+        bad = self._unusable(lab, {"type": "command", "node": node})
+        if bad is not None:
+            return bad.detail
+        argv = marked.argv_for(command)
+        return (await self.runner.engine.exec_detached(lab.state, [(node, argv)]))[0]
+
     async def _command_check(self, lab: Lab, check: Json) -> Result:
         limit = self.runner.settings.exercise_check_max_seconds
         async with self.gate:

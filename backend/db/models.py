@@ -334,6 +334,8 @@ class Exercise(Base):
     tutor_allowed = Column(Boolean, default=False, server_default=false(), nullable=False)
     # Students learn what they met only once they submit.
     results_at_submit = Column(Boolean, default=False, server_default=false(), nullable=False)
+    # How the last AI student got on with it (``services.ai_student``).
+    ai_try = Column(JSON, nullable=True)
     version = Column(Integer, default=1, nullable=False)
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
     updated_at = Column(UtcDateTime, default=utcnow, onupdate=utcnow, nullable=False)

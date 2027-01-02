@@ -82,6 +82,8 @@ class FakeProvider:
             return reply(
                 f"That is about `{command.group(1)}` (a demo answer: no model is connected)."
             )
+        if "finish" in tools:
+            return self._demo_student(history)
         words = text.split("</context>")[-1].lower()
         open_id = re.search(r"open topology: .*?\[([A-Za-z0-9_-]+)\]", text)
         tid = open_id.group(1) if open_id else None
@@ -127,3 +129,36 @@ class FakeProvider:
         if "list_topologies" in tools:
             return reply("Let me see which topologies you have.", call("list_topologies"))
         return reply("I'm the fake agent: set AE3GIS_AGENT_PROVIDER to talk to a real model.")
+
+    @staticmethod
+    def _demo_student(history: list[Message]) -> Turn:
+        """An AI student (``services.ai_student``) that looks around, answers what it is
+        asked with a guess, and hands in."""
+        brief = str(history[0].content.get("text") or "")
+        goals = [(int(n), kind) for n, kind in re.findall(r"^(\d+)\. .*\((\w+)\)", brief, re.M)]
+        turns = sum(m.role == "assistant" for m in history)
+        if turns == 0:
+            lab = brief.split("Your lab, deployed:")[-1]
+            device = re.search(r"^\s*(?:Device )?\S.*? \[([A-Za-z0-9_-]+)\] .*\(", lab, re.M)
+            look = {"device": device.group(1) if device else "", "command": "ip -brief address"}
+            return reply("Looking at what is there.", call("run_command", **look))
+        if turns == 1:
+            return reply("Seeing where I am.", call("check_my_work"))
+        asked = [n for n, kind in goals if kind != "check"]
+        if turns == 2 and asked:
+            return reply("", *(call("answer", goal=n, answer="A guess") for n in asked))
+        return reply(
+            "",
+            call(
+                "finish",
+                overall="A demo report: no model is connected, so nobody really tried this.",
+                goals=[
+                    {
+                        "goal": n,
+                        "verdict": "clear" if n % 2 else "unclear",
+                        "note": "" if n % 2 else "A demo remark on this goal's wording.",
+                    }
+                    for n, _ in goals
+                ],
+            ),
+        )

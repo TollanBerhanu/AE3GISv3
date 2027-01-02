@@ -62,14 +62,17 @@ async def get_exercises(ctx: ToolContext, args: TopologyArg) -> ToolResult:
         box = {True: "[x] ", False: "[ ] ", None: ""}
         for g in ex["goals"]:
             lines.append(f"- {box[g['met']]}{g['title']} ({g['kind']})")
-            lines += [f"  {line}" for line in _goal_lines(g)]
+            lines += [f"  {line}" for line in goal_lines(g)]
         parts.append("\n".join(line for line in lines if line))
     return ToolResult("\n\n".join(parts))
 
 
-def _goal_lines(g: dict) -> list[str]:
+def goal_lines(g: dict) -> list[str]:
     """What the student has in front of them for one goal."""
     lines = []
+    if g["choices"]:
+        which = "pick all that apply" if g["pick_many"] else "pick one"
+        lines.append(f"{which}: " + " | ".join(g["choices"]))
     if g["answer"]:
         lines.append("they answered: " + clip(" ".join(g["answer"].split()), 1500))
     if g["waits"]:

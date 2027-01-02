@@ -192,15 +192,17 @@ def copy_all(db: Session, source_id: str, target_id: str) -> None:
     for ex in db.scalars(
         select(Exercise).where(Exercise.topology_id == source_id).order_by(Exercise.created_at)
     ):
-        db.add(
-            Exercise(
-                topology_id=target_id,
-                version=1,
-                created_at=ex.created_at,  # their order
-                **{k: copy.deepcopy(getattr(ex, k)) for k in FIELDS},
-            )
-        )
+        db.add(copy_one(ex, target_id))
     db.commit()
+
+
+def copy_one(ex: Exercise, target_id: str) -> Exercise:
+    return Exercise(
+        topology_id=target_id,
+        version=1,
+        created_at=ex.created_at,  # their order
+        **{k: copy.deepcopy(getattr(ex, k)) for k in FIELDS},
+    )
 
 
 # ── tries ───────────────────────────────────────────────────────────
@@ -840,7 +842,7 @@ def agent_view(views: list[Json]) -> list[Json]:
             "goals": [
                 {
                     **{k: g[k] for k in ("title", "kind", "hint", "explanation", "answer")},
-                    **{k: g[k] for k in ("comment", "problem", "lost")},
+                    **{k: g[k] for k in ("comment", "problem", "lost", "choices", "pick_many")},
                     "met": g["met"] if _told(v) else None,
                     "unopened_hint": g["has_hint"] and g["hint"] is None,
                     "waits": bool(
