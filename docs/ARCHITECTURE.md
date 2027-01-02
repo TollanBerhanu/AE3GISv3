@@ -300,7 +300,7 @@ rather than matching message text.
 | Endpoint | Purpose |
 |---|---|
 | `POST /auth/login`, `/auth/signup`, `/auth/logout`, `GET /auth/me`, `POST /auth/password`, `/auth/webui-cookie` | Accounts (§5.10) |
-| `GET/PUT /class`, `GET /class/students`, `POST /class/students/{id}/reset-password`, `DELETE /class/students/{id}` | The caller's class: sign-up, join code, students (an admin: every student) (§5.10) |
+| `GET/PUT /class[?instructor=]`, `GET /class/students`, `POST /class/students/{id}/reset-password`, `DELETE /class/students/{id}` | The caller's class: sign-up, join code, students (an admin: any class, every student) (§5.10) |
 | `GET/POST /users`, `PATCH/DELETE /users/{id}`, `POST /users/{id}/reset-password` | Staff accounts (admins): create with a temporary password, role, reset, remove handing their work on (§5.10) |
 | `GET/POST /topologies`, `GET/PUT/DELETE /topologies/{id}` | CRUD. `PUT` takes `version` for optimistic concurrency |
 | `POST /topologies/{id}/copy`, `PUT .../lesson-text`, `POST .../reset`, `PUT .../published` | A student's copy of a published topology (or a duplicate), take its source's new text, reset it to its source, publish (§5.10) |
@@ -430,11 +430,13 @@ the engine reports:
 
 | Class | Meaning | Action |
 |---|---|---|
-| `tracked` | Lab hash matches a topology's `engine_state` | Nothing |
+| `tracked` | Lab hash matches a topology's `engine_state` | Destroyed like any other lab; a purge is refused (409 `lab_in_use`) |
 | `stale` | Topology says deployed, no such lab exists | Reset to `idle` (automatic at startup) |
 | `orphan` | Lab exists, no topology references it | Listed; purged only on request |
 
-Exposed as **Labs on this host** in the library UI, and run once at startup.
+Exposed as **Labs on this host** in the library UI, and run once at startup. The
+words on screen are plainer: an orphan is a "leftover" with **Remove…**, and resetting
+the stale ones is **Mark as not running**.
 
 ### 5.5 Persistence
 
@@ -1181,6 +1183,10 @@ class at a time (`?instructor=`), since a message and a pause are for one.
   anything that talks to the outside may give up in a long pause.
 - **Stop labs** saves (if asked) and destroys every lab of the class, three at a time,
   as ordinary destroy jobs.
+- **A lab somebody else stopped.** A destroy job says who asked for it (`params.by`), so
+  `/class/now` can list a student's labs that are down now and that somebody else took
+  down in the last 12 hours, and whether each was saved. What they did themselves is
+  never news, in whichever of their tabs.
 
 ### 5.8 Benchmarks
 
@@ -1294,7 +1300,7 @@ browsers. **Accounts are off by default**: every caller is an admin
   is shaped for several). Students sign themselves up with the code while that
   class has sign-up open (library → Students → `PUT /class`), which sets their
   `users.class_id`. An instructor sees and manages their own students; an admin
-  every student.
+  every student, and any class's sign-up (`/class?instructor=`).
 - **How a request authenticates** (`auth.py`): `Authorization: Bearer`, or
   `?token=` on GET only (download links, the pcap stream) and on WebSockets,
   or the web-UI cookie on the relay only. `current_identity` is the dependency;
@@ -1352,7 +1358,8 @@ browsers. **Accounts are off by default**: every caller is an admin
   (`DELETE /users/{id}?transfer_to=`, default the caller) moves their
   topologies (running labs keep running) and their class's students to another
   staff member's class, so their lessons and the students' copies stay linked.
-  Nobody removes themselves or the environment's admin, and there is always an
+  Their join code goes along with its sign-up state if that class has none yet;
+  otherwise it stops working, and the dialog says so before. Nobody removes themselves or the environment's admin, and there is always an
   admin.
 - **Capacity.** Every lab runs on this host's Docker.
   `AE3GIS_STUDENT_MAX_LABS` (default 1) caps a student's labs that hold
@@ -1506,6 +1513,9 @@ store.topology + store.expanded + containerStatus + selection
   A student's lab of up to `SMALL_LAB` devices opens that way by itself: their tasks
   name devices, which a new student can't know are inside the subnets.
 
+- **The keyboard's place** on a device or link is a neutral ring (`styles/reactflow.css`),
+  apart from the accent of what is selected and the colour of what is busy.
+
 Because `project()` is pure, canvas behaviour is unit-tested without rendering
 anything (`canvas/__tests__/projection.test.ts`).
 
@@ -1548,6 +1558,11 @@ shows a stopped device on the status badge, and buttons for the tutorials and
 exercises a topology has while their panel is closed. Opening a topology also
 opens what there is to do in it (`features/exercises/useLessonStart.ts`): the
 exercise whose clock is running; for a student, else, its tutorials or exercises.
+
+Who opens a section from a menu or ⌘K wants to work in it, so the keyboard goes there
+too (`shell/goToSection.ts`; the agent panel: its question box). The side columns keep
+the width they were given: where there is no room for it, beside the agent panel or in
+a small window, they are narrower only while that lasts (`useColumnWidths`).
 
 `features/` holds the vertical slices: `deployment` (actions, runtime polling,
 validation and plan hooks, deployed interfaces, link conditions sent as they
@@ -1887,8 +1902,9 @@ each open a new chat with the request written out (`askAgent`), to change or sen
 (`model.doing`), a message box for the class or one student, Pause and Stop labs. A
 click on an exercise opens its results at that student. `features/class/now` is the
 student's side on every page, mounted in `RequireAuth`: `listen.ts` is the one poller,
-new messages stay over the page until they are read (remembered per user in this
-browser), and so does a word on their work, which leads to the exercise; a paused class covers everything, and `InstructorButton` raises a hand. When
+new messages, and labs somebody else stopped, stay over the page until they are read
+(remembered per user in this browser), and so does a word on their work, which leads to
+the exercise; a paused class covers everything, and `InstructorButton` raises a hand. When
 a pause begins or ends the open topology's exercises are loaded again, so their clocks
 stop and go on with it (`model.tryClock`).
 

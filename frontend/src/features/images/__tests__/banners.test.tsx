@@ -21,6 +21,13 @@ it('a registry is missing only once the server said so, and only until the lab r
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   act(() => S().setImagesReport(report()));
   expect(screen.getByRole('status')).toHaveTextContent('tollan');
+  // Only an admin can add it.
+  const as = (role: 'instructor' | 'student') => act(() => useAppStore.setState({ user: { id: role, username: role, role, must_change_password: false, env_managed: false } }));
+  as('instructor');
+  expect(screen.getByRole('status')).toHaveTextContent('Ask an admin to add it.');
+  as('student');
+  expect(screen.getByRole('status')).toHaveTextContent('Ask your instructor to add it.');
+  act(() => useAppStore.setState({ user: null }));
   act(() => useAppStore.setState({ deployStatus: 'deployed' }));
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });

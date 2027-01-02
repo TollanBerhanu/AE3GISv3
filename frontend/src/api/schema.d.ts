@@ -619,8 +619,8 @@ export interface paths {
         put?: never;
         /**
          * Stop Labs
-         * @description Stop every lab of your students, a few at a time, in the background. 409
-         *     ``already_stopping``.
+         * @description Stop every lab of your students, a few at a time, in the background. They are
+         *     told (``/class/now``). 409 ``already_stopping``.
          */
         post: operations["stop_labs_api_v1_class_live_stop_labs_post"];
         delete?: never;
@@ -639,7 +639,8 @@ export interface paths {
         /**
          * Get Now
          * @description For a student: what their instructor said, to them and about what they handed
-         *     in, and whether the class is paused (empty for anyone else).
+         *     in, whether the class is paused, and their labs somebody else stopped (empty for
+         *     anyone else).
          */
         get: operations["get_now_api_v1_class_now_get"];
         put?: never;
@@ -1501,7 +1502,8 @@ export interface paths {
         put?: never;
         /**
          * Purge Lab
-         * @description Remove a lab's containers and networks whatever user prefix they carry.
+         * @description Remove a lab's containers and networks whatever user prefix they carry. For
+         *     leftovers: 409 ``lab_in_use`` while it is a topology's running lab.
          */
         post: operations["purge_lab_api_v1_system_labs__lab_hash__purge_post"];
         delete?: never;
@@ -2603,7 +2605,8 @@ export interface paths {
         /**
          * Delete Staff
          * @description Remove a staff member. Their topologies and students go to
-         *     ``transfer_to`` (default: you). 409 ``cannot_delete_self``,
+         *     ``transfer_to`` (default: you), and so does their join code with its sign-up
+         *     state, unless that class has a code of its own. 409 ``cannot_delete_self``,
          *     ``managed_by_env``, ``last_admin``; 422 ``bad_transfer``.
          */
         delete: operations["delete_staff_api_v1_users__user_id__delete"];
@@ -3746,6 +3749,8 @@ export interface components {
             messages: components["schemas"]["StudentMessageOut"][];
             /** Paused At */
             paused_at?: string | null;
+            /** Stopped */
+            stopped: components["schemas"]["StoppedLabOut"][];
         };
         /** ClassPauseIn */
         ClassPauseIn: {
@@ -5558,6 +5563,8 @@ export interface components {
             topology_id?: string | null;
             /** Topology Name */
             topology_name?: string | null;
+            /** Topology Status */
+            topology_status?: string | null;
             /** Total */
             total: number;
             /** User Prefix */
@@ -6707,6 +6714,8 @@ export interface components {
             env_managed: boolean;
             /** Id */
             id: string;
+            /** Join Code */
+            join_code?: string | null;
             /** Labs */
             labs: components["schemas"]["StudentLabOut"][];
             /** Last Seen At */
@@ -6749,6 +6758,22 @@ export interface components {
             /** Stopping */
             stopping: number;
         };
+        /** StoppedLabOut */
+        StoppedLabOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** By Instructor */
+            by_instructor: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Saved */
+            saved: boolean;
+        };
         /** StudentLabOut */
         StudentLabOut: {
             /** Id */
@@ -6786,6 +6811,8 @@ export interface components {
             labs: components["schemas"]["StudentLabOut"][];
             /** Last Seen At */
             last_seen_at?: string | null;
+            /** Submitted */
+            submitted: number;
             /** Topology Count */
             topology_count: number;
             /** Username */
@@ -8178,7 +8205,10 @@ export interface operations {
     };
     get_class_api_v1_class_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -8209,7 +8239,10 @@ export interface operations {
     };
     update_class_api_v1_class_put: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
             header?: {
                 authorization?: string | null;
             };

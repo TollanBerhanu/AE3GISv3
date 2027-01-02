@@ -13,7 +13,7 @@ const topo = (id: string, extra: Partial<TopologySummary> = {}): TopologySummary
 const owner = (id: string, role: 'admin' | 'instructor' | 'student' = 'student') => ({ id, username: id, role });
 const tess = { id: 'tess', username: 'tess' };
 const student = (id: string, extra: Partial<Student> = {}): Student => ({
-  id, username: id, created_at: '2026-11-01T00:00:00Z', labs: [], topology_count: 0, last_seen_at: null, instructor: tess, ...extra,
+  id, username: id, created_at: '2026-11-01T00:00:00Z', labs: [], topology_count: 0, submitted: 0, last_seen_at: null, instructor: tess, ...extra,
 });
 const staffMember = (id: string, extra: Partial<StaffMember> = {}): StaffMember => ({
   id, username: id, role: 'instructor', env_managed: false, must_change_password: false,

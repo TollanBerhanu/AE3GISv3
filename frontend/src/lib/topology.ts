@@ -181,6 +181,15 @@ export function subnetGateway(t: TopologyData, subnet: Subnet): { id: string; na
   return routers.find((r) => r.ip === subnet.gateway) ?? routers[0];
 }
 
+/** The router a link between sites or subnets starts or ends at: the one it names, else
+ *  that side's gateway, which is what a deploy connects. */
+export function linkRouter(t: TopologyData, endId: string, containerId?: string): { id: string; name: string } | undefined {
+  const named = containerId ? locate(t, containerId) : null;
+  if (named?.kind === 'container') return named.container;
+  const end = locate(t, endId);
+  return end?.kind === 'subnet' ? subnetGateway(t, end.subnet) : end?.kind === 'site' ? siteRouter(end.site) : undefined;
+}
+
 /** Devices on a subnet's segment: its own members plus devices attached to it
  *  through an interface leg (with the address they hold there). */
 export function membersOfSubnet(t: TopologyData, subnetId: string): { id: string; name: string; ip: string }[] {

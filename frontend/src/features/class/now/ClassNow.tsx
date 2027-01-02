@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { Dialog as RDialog } from 'radix-ui';
-import { ClipboardCheck, Megaphone, Pause } from 'lucide-react';
-import type { Feedback } from '@/api/client';
+import { CircleStop, ClipboardCheck, Megaphone, Pause } from 'lucide-react';
+import type { ClassNow as Now, Feedback } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { useIsStudent } from '@/lib/permissions';
 import { ago } from '@/lib/time';
@@ -11,7 +11,7 @@ import { LAYER } from '@/ui/layers';
 import { signOut } from '@/features/auth/actions';
 import { loadExercises, openExercisesPanel } from '@/features/exercises/actions';
 import { useAppStore } from '@/store';
-import { feedbackRead, followClass, messagesRead, useClassNow } from './listen';
+import { feedbackRead, followClass, messagesRead, stopsRead, useClassNow } from './listen';
 
 const WHY_MS = 5 * 60_000;
 
@@ -24,6 +24,7 @@ export function ClassNow() {
     <>
       <div role="status" className={cn('pointer-events-none fixed inset-x-0 top-14 flex flex-col items-center gap-2 px-4', LAYER.palette)}>
         <NewMessages />
+        <StoppedLabs />
         <NewFeedback />
       </div>
       <PausedScreen />
@@ -54,6 +55,31 @@ function NewMessages() {
         <div key={m.id} className="min-w-0">
           <p className="whitespace-pre-wrap break-words text-[13px] text-fg">{m.text}</p>
           <p className="mt-0.5 text-2xs text-fg-muted">Your instructor{m.to_you ? ', to you' : ''} · {ago(m.at)}</p>
+        </div>
+      ))}
+    </News>
+  );
+}
+
+/** Who stopped their lab, and what became of their work in it. */
+function stoppedText({ name, saved, by_instructor }: Now['stopped'][number]): string {
+  return `${by_instructor ? 'Your instructor' : 'An admin'} stopped your lab “${name}”. ${saved
+    ? 'It was saved first: Resume goes on where you were.'
+    : 'It was not saved, so what you did inside its devices since you started it is gone.'}`;
+}
+
+/** Their labs that somebody else stopped. */
+function StoppedLabs() {
+  const stopped = useClassNow((s) => s.stopped);
+  const seen = useClassNow((s) => s.stopsSeen);
+  const fresh = stopped.filter((s) => s.at > seen).reverse();
+  if (!fresh.length) return null;
+  return (
+    <News icon={<CircleStop aria-hidden />} onRead={stopsRead}>
+      {fresh.map((s) => (
+        <div key={s.id} className="min-w-0">
+          <p className="break-words text-[13px] text-fg">{stoppedText(s)}</p>
+          <p className="mt-0.5 text-2xs text-fg-muted">{ago(s.at)}</p>
         </div>
       ))}
     </News>

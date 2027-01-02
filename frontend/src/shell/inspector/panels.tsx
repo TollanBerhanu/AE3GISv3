@@ -4,7 +4,7 @@ import { useAppStore, undo } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { colorFor, displayNameFor, effectiveImage, imageSpecFor, labelFor, typeWebUiPorts, variantsFor } from '@/catalog/catalog';
 import { NodeGlyph } from '@/catalog/icons';
-import { canTakeInterfaceLegs, countContainers, countSubnets, gatewayOf, locate, locateConnection, membersOfSubnet, routersForSubnet, usedIpsInSubnet, type Scope } from '@/lib/topology';
+import { canTakeInterfaceLegs, countContainers, countSubnets, gatewayOf, linkRouter, locate, locateConnection, membersOfSubnet, routersForSubnet, usedIpsInSubnet, type Scope } from '@/lib/topology';
 import { saveTopology } from '@/features/deployment/actions';
 import { planNodeFor, usePlan } from '@/features/deployment/usePlan';
 import { isIpInCidr, isValidCidr, isValidIp } from '@/utils/validation';
@@ -403,15 +403,14 @@ export function ConnectionPanel({ id }: { id: string }) {
   const { connection, kind } = hit;
   const nameOf = (nid?: string) => { if (!nid) return '—'; const h = locate(topology, nid); return h ? (h.kind === 'site' ? h.site.name : h.kind === 'subnet' ? h.subnet.name : h.container.name) : nid; };
   const KIND = { site: 'Site link', subnet: 'Subnet link', container: 'Device link' } as const;
+  const [fromRouter, toRouter] = [linkRouter(topology, connection.from, connection.fromContainer), linkRouter(topology, connection.to, connection.toContainer)];
   return (
     <>
       <Section title={KIND[kind]}>
         <Stat label="From" value={nameOf(connection.from)} />
         <Stat label="To" value={nameOf(connection.to)} />
-        {kind !== 'container' ? (
-          <>
-            <Stat label="Via" value={<span className="font-mono text-2xs">{nameOf(connection.fromContainer)} ↔ {nameOf(connection.toContainer)}</span>} />
-          </>
+        {kind !== 'container' && (fromRouter || toRouter) ? (
+          <Stat label="Via" value={`${fromRouter?.name ?? 'no router'} ↔ ${toRouter?.name ?? 'no router'}`} />
         ) : null}
         <Row label="Label">{(field) => <CommitInput id={field} value={connection.label ?? ''} placeholder="Optional label" onCommit={(v) => updateConnection(id, { label: v || undefined })} />}</Row>
       </Section>

@@ -328,6 +328,9 @@ def test_starting_over_keeps_every_try(school):
         (2, 1, True),  # Submit looked at the lab
         (3, 0, False),
     ]
+    # Two tries handed in, of one exercise.
+    (student,) = school.client.get("/api/v1/class/students", headers=school.tess).json()["students"]
+    assert student["submitted"] == 1
     # What they handed in stays theirs to read, and what was said about it. Without what
     # starting over closed again: the hints and explanations.
     assert review(school, ana, 2, "g4", met=True, comment="Exactly") == 204

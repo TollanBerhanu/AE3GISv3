@@ -2,8 +2,9 @@
 
 An admin creates an account with a role; it gets a temporary password, shown
 once, which its owner replaces at their first sign-in. Removing a staff member
-hands their topologies (running labs included) and their students to another
-staff member, the caller by default; nothing is destroyed.
+hands their topologies (running labs included), their students and, if it has none,
+their class's join code to another staff member, the caller by default; nothing is
+destroyed.
 """
 
 from __future__ import annotations
@@ -76,7 +77,8 @@ async def delete_staff(
     identity: Identity = Depends(require_admin),
 ):
     """Remove a staff member. Their topologies and students go to
-    ``transfer_to`` (default: you). 409 ``cannot_delete_self``,
+    ``transfer_to`` (default: you), and so does their join code with its sign-up
+    state, unless that class has a code of its own. 409 ``cannot_delete_self``,
     ``managed_by_env``, ``last_admin``; 422 ``bad_transfer``."""
     paused = db.scalar(
         select(Class.id).where(Class.instructor_id == user_id, Class.paused_at.is_not(None))

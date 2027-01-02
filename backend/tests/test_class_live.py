@@ -276,6 +276,42 @@ def test_stopping_the_labs_saves_them_also_during_a_pause(school, fake_engine):
     assert call(school, "POST", "/live/stop-labs", {}, status=202) == {"stopping": 0}
 
 
+def test_a_student_hears_who_stopped_their_lab_and_if_it_was_saved(school):
+    ana = school.opened_by("ana")
+    url = f"/api/v1/topologies/{ana.id}"
+
+    def stop(who, save: bool = False) -> None:
+        r = school.client.post(f"{url}/destroy", params={"save": save}, headers=who)
+        assert r.status_code == 202, r.text
+        school.room.wait()
+
+    def deploy() -> None:
+        assert school.client.post(f"{url}/deploy", headers=ana.headers).status_code == 202
+        school.room.wait()
+
+    def hears() -> list[tuple]:
+        found = call(school, "GET", "/now", who=ana.headers)["stopped"]
+        return [(s["name"], s["saved"], s["by_instructor"]) for s in found]
+
+    stop(ana.headers)
+    assert hears() == []  # that was ana
+    deploy()
+    stop(school.room.admin, save=True)
+    assert hears() == [("Lesson", True, False)]
+    deploy()
+    assert hears() == []  # it runs again
+    call(school, "POST", "/live/stop-labs", {"save": False}, status=202)
+    school.room.wait()
+    assert hears() == [("Lesson", False, True)]
+    deploy()
+    stop(ana.headers)
+    assert hears() == []
+    # Nobody else's labs, and nothing for staff.
+    bob = school.room.student("bob", teacher="tess")
+    assert call(school, "GET", "/now", who=bob)["stopped"] == []
+    assert call(school, "GET", "/now")["stopped"] == []
+
+
 def test_a_lab_that_cant_be_frozen_is_named(school, fake_engine, monkeypatch):
     monkeypatch.setattr("services.class_live.FREEZE_RETRY_S", 0)
     school.opened_by("ana")
@@ -323,5 +359,6 @@ def test_there_is_no_class_with_accounts_off(client):
         "paused_at": None,
         "help_at": None,
         "messages": [],
+        "stopped": [],
         "feedback": [],
     }

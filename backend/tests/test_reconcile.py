@@ -16,12 +16,18 @@ def test_reconcile_classifies_and_purges(client, topology, wait_jobs, fake_engin
     report = client.get("/api/v1/system/labs").json()
     by_class = {lab["classification"]: lab for lab in report["labs"]}
     assert by_class["tracked"]["topology_id"] == tid and by_class["tracked"]["running"] == 6
+    assert by_class["tracked"]["topology_status"] == "deployed"
     assert by_class["orphan"]["topology_id"] is None
     assert report["stale"] == []
 
     r = client.post(f"/api/v1/system/labs/{by_class['orphan']['lab_hash']}/purge")
     assert r.status_code == 200 and r.json()["topology_id"] is None
     assert len(client.get("/api/v1/system/labs").json()["labs"]) == 1
+
+    # Purging is for leftovers: somebody's running lab is destroyed instead.
+    r = client.post(f"/api/v1/system/labs/{by_class['tracked']['lab_hash']}/purge")
+    assert r.status_code == 409 and r.json()["code"] == "lab_in_use"
+    assert client.get(f"/api/v1/topologies/{tid}/runtime").json()["status"] == "deployed"
 
     # the engine loses the tracked lab (e.g. containers removed by hand) -> stale -> reset
     fake_engine.labs.clear()

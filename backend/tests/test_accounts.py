@@ -308,6 +308,33 @@ def test_removing_staff_hands_their_work_on(classroom):
     assert r.json()["code"] == "cannot_delete_self"
 
 
+@pytest.mark.parametrize("signup_open", [True, False])
+def test_a_join_code_goes_to_who_takes_the_class_over(classroom, signup_open):
+    c = classroom.client
+    code = classroom.open_signup("tess")
+    classroom.teacher("uma")
+    c.put("/api/v1/class", json={"signup_open": signup_open}, headers=classroom.teacher("tess"))
+    url = f"/api/v1/users/{classroom.ids['tess']}?transfer_to={classroom.ids['uma']}"
+    assert c.delete(url, headers=classroom.admin).status_code == 204
+    settings = c.get("/api/v1/class", headers=classroom.teacher("uma")).json()
+    assert (settings["join_code"], settings["signup_open"]) == (code, signup_open)
+    r = _signup(c, "late", code)
+    assert r.status_code == (201 if signup_open else 403)
+
+
+def test_a_class_with_a_join_code_keeps_its_own_when_it_takes_another_over(classroom):
+    c = classroom.client
+    tess_code, uma_code = classroom.open_signup("tess"), classroom.open_signup("uma")
+    staff = c.get("/api/v1/users", headers=classroom.admin).json()["staff"]
+    codes = {s["username"]: s["join_code"] for s in staff}
+    assert codes == {"admin": None, "tess": tess_code, "uma": uma_code}
+    url = f"/api/v1/users/{classroom.ids['tess']}?transfer_to={classroom.ids['uma']}"
+    assert c.delete(url, headers=classroom.admin).status_code == 204
+    settings = c.get("/api/v1/class", headers=classroom.teacher("uma")).json()
+    assert (settings["join_code"], settings["signup_open"]) == (uma_code, True)
+    assert _signup(c, "late", tess_code).json()["code"] == "bad_join_code"
+
+
 # ── students ────────────────────────────────────────────────────────
 
 
@@ -344,6 +371,21 @@ def test_sign_up_is_closed_until_the_instructor_opens_it(classroom):
     assert _signup(c, "carol", new).status_code == 201
     # Signed-up students can still sign in.
     assert _login(c, "alice", STUDENT_PASSWORD).status_code == 200
+
+
+def test_an_admin_manages_any_class_an_instructor_only_their_own(classroom):
+    c = classroom.client
+    tess, uma = classroom.teacher("tess"), classroom.teacher("uma")
+    of_tess = f"/api/v1/class?instructor={classroom.ids['tess']}"
+    code = c.put(of_tess, json={"signup_open": True}, headers=classroom.admin).json()["join_code"]
+    assert c.get(of_tess, headers=classroom.admin).json()["join_code"] == code
+    assert c.get("/api/v1/class", headers=tess).json()["join_code"] == code
+    assert c.get("/api/v1/class", headers=classroom.admin).json()["join_code"] is None
+    for method in ("get", "put"):
+        r = c.request(method, of_tess, json={"signup_open": False}, headers=uma)
+        assert r.status_code == 403 and r.json()["code"] == "admin_only"
+    r = c.get(f"/api/v1/class?instructor={classroom.ids['admin']}x", headers=classroom.admin)
+    assert r.status_code == 404
 
 
 def test_students_cannot_manage_the_class(classroom):

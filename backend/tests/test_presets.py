@@ -103,6 +103,15 @@ def test_a_preset_made_into_a_lesson_can_be_worked_on(classroom):
     assert all(g["hint"] is None for g in ex["goals"])
 
 
+def test_a_beginner_learns_how_from_the_hints_and_not_what(client):
+    (exercise,) = json.loads((PRESETS_DIR / "two-subnet-demo.json").read_text())["exercises"]
+    hints = {g["id"]: g.get("hint", "") for g in exercise["goals"]}
+    assert "echo" in hints["hello"] and "ls /srv" in hints["code"]
+    for goal in exercise["goals"]:
+        answers = [goal.get("check", {}).get("contains", ""), *goal.get("answers", [])]
+        assert not any(a and a in hints[goal["id"]] for a in answers)
+
+
 def test_the_list_starts_with_the_place_to_start(client):
     presets = client.get(f"{V1}/presets").json()["presets"]
     assert presets[0]["id"] == "two-subnet-demo"
