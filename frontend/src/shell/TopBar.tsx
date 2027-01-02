@@ -91,7 +91,7 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
         {dirty ? (
           <Tooltip content="Unsaved changes"><span className="size-1.5 shrink-0 rounded-full bg-warning" /></Tooltip>
         ) : null}
-        <RecordChips />
+        <span className="hidden shrink-0 items-center gap-1 @2xl:flex"><RecordChips /></span>
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
@@ -149,8 +149,8 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
         ) : null}
         <CheckpointsButton readOnly={readOnly} />
         {deployStatus === 'deployed' || deployStatus === 'destroying' ? (
-          <Button size="sm" variant="danger-soft" onClick={onDestroy} disabled={busy || transitioning} loading={deployStatus === 'destroying'}>
-            <Square /> Destroy
+          <Button size="sm" variant="danger-soft" aria-label="Destroy" onClick={onDestroy} disabled={busy || transitioning} loading={deployStatus === 'destroying'}>
+            <Square /> <span className="hidden @md:inline">Destroy</span>
           </Button>
         ) : (
           <div className="flex items-center">
@@ -158,7 +158,7 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
               {/* A disabled button shows no tooltip: the span does, and says why. */}
               <span>
                 <Button size="sm" variant="primary" aria-label={savedState ? 'Resume' : 'Deploy'} onClick={onDeploy} disabled={busy || transitioning || empty || readOnly || errorCount > 0} loading={deployStatus === 'deploying'} className={cn(deployStatus !== 'deploying' && 'bg-success hover:bg-success/90', savedState && onDeployFresh && 'rounded-r-none')}>
-                  <Play /> {savedState ? 'Resume' : 'Deploy'}
+                  <Play /> <span className="hidden @md:inline">{savedState ? 'Resume' : 'Deploy'}</span>
                 </Button>
               </span>
             </Tooltip>
