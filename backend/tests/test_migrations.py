@@ -254,7 +254,11 @@ def test_0011_adds_exercises_and_can_be_taken_back(tmp_path):
 
     command.upgrade(cfg, "head")
     command.upgrade(cfg, "head")  # a no-op
-    assert set(sa.inspect(engine).get_table_names()) - before == {"exercises", "exercise_tries"}
+    assert set(sa.inspect(engine).get_table_names()) - before == {
+        "exercises",
+        "exercise_tries",
+        "class_messages",  # 0014
+    }
     with engine.connect() as c:
         c.exec_driver_sql("PRAGMA foreign_keys=ON")
         c.execute(

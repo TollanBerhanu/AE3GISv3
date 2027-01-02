@@ -377,8 +377,10 @@ class FakeEngine:
         # Saved state: snapshots committed (ref -> node id), images removed, and
         # a failure to raise from ``snapshot_nodes``.
         self.snapshots: dict[str, str] = {}
-        # Lab hash -> nodes a save left paused (as when the backend died during it).
+        # Lab hash -> nodes that stand still: their class is paused, or a save left
+        # them so (as when the backend died during it).
         self.paused: dict[str, set[str]] = {}
+        self.fail_pause: Exception | None = None
         self.removed_images: list[str] = []
         self.fail_snapshot: Exception | None = None
 
@@ -414,15 +416,18 @@ class FakeEngine:
         self.calls.append(("destroy", self._hash(state)))
         self.qdiscs = {k: v for k, v in self.qdiscs.items() if k[0] not in state.nodes}
         self.labs.pop(self._hash(state), None)
+        self.paused.pop(self._hash(state), None)
 
     async def status(self, state: EngineState) -> list[NodeStatus]:
         lab = self.labs.get(self._hash(state))
-        return [
-            NodeStatus(
-                node_id=nid, name=m, state="running" if lab and nid in lab.running else "stopped"
-            )
-            for nid, m in state.nodes.items()
-        ]
+        frozen = self.paused.get(self._hash(state), set())
+
+        def seen(nid: str) -> str:
+            if not lab or nid not in lab.running:
+                return "stopped"
+            return "paused" if nid in frozen else "running"
+
+        return [NodeStatus(node_id=nid, name=m, state=seen(nid)) for nid, m in state.nodes.items()]
 
     async def resolve_container(self, state: EngineState, node_id: str) -> str:
         lab = self.labs.get(self._hash(state))
@@ -535,6 +540,20 @@ class FakeEngine:
         return out
 
     async def end_interrupted_save(self, state: EngineState) -> int:
+        return len(self.paused.pop(self._hash(state), ()))
+
+    async def pause_nodes(self, state: EngineState) -> int:
+        if self.fail_pause:
+            raise self.fail_pause
+        lab = self.labs.get(self._hash(state))
+        frozen = self.paused.setdefault(self._hash(state), set())
+        new = (lab.running if lab else set()) - frozen
+        frozen |= new
+        return len(new)
+
+    async def unpause_nodes(self, state: EngineState) -> int:
+        if self.fail_pause:
+            raise self.fail_pause
         return len(self.paused.pop(self._hash(state), ()))
 
     async def snapshot_refs(self, repository: str) -> list[str]:
@@ -766,7 +785,9 @@ class FakeEngine:
         h = lab.state.lab_hash
         for nid in sorted(lab.running):
             self._pids.setdefault((h, nid), 10_000 + len(self._pids))
-        return {nid: self._pids[(h, nid)] for nid in sorted(lab.running)}
+        return {
+            nid: self._pids[(h, nid)] for nid in sorted(lab.running - self.paused.get(h, set()))
+        }
 
     def node_address(self, pid: int) -> str | None:
         """The first planned IP of the node a fake pid belongs to."""

@@ -471,6 +471,11 @@ class KatharaEngine:
             def one(item: tuple[str, str, dict[str, Any]]) -> tuple[str, str]:
                 nid, mname, summary = item
                 c = client.containers.get(summary["Id"])
+                # Frozen with its class: saving needs it to run for a moment.
+                frozen = c.status == "paused"
+                if frozen:
+                    c.unpause()
+                    c.reload()
                 volumes = volume_paths(c.attrs)
                 empty: set[str] = set()
                 if c.status == "running":
@@ -506,6 +511,9 @@ class KatharaEngine:
                     if c.status == "running":
                         with contextlib.suppress(Exception):
                             c.exec_run(["sh", "-c", FINISH_SCRIPT])
+                    if frozen:
+                        with contextlib.suppress(Exception):
+                            c.pause()
                 on_progress(f"Saved {mname}")
                 return nid, f"{repository}:{tag}"
 
@@ -548,6 +556,37 @@ class KatharaEngine:
                 return sum(pool.map(one, nodes))
 
         return await asyncio.to_thread(_end)
+
+    async def pause_nodes(self, state: EngineState) -> int:
+        return await asyncio.to_thread(self._freeze_sync, self._hash(state), True)
+
+    async def unpause_nodes(self, state: EngineState) -> int:
+        return await asyncio.to_thread(self._freeze_sync, self._hash(state), False)
+
+    def _freeze_sync(self, lab_hash: str, freeze: bool) -> int:
+        """Nodes only: sidecars and helpers carry no ``app=kathara`` and go on."""
+        api = self._docker().api
+        wanted = "running" if freeze else "paused"
+        ids = [c["Id"] for c in self._lab_summaries(lab_hash) if c.get("State") == wanted]
+        if not ids:
+            return 0
+
+        def one(cid: str) -> Exception | None:
+            try:
+                (api.pause if freeze else api.unpause)(cid)
+            except Exception as exc:  # the others still follow
+                return exc
+            return None
+
+        with ThreadPoolExecutor(max_workers=min(16, len(ids))) as pool:
+            errors = [e for e in pool.map(one, ids) if e is not None]
+        if errors:
+            # Stopped or frozen by somebody else meanwhile is what the next look says.
+            left = [c for c in self._lab_summaries(lab_hash) if c.get("State") == wanted]
+            if left:
+                what = "freeze" if freeze else "let go on"
+                raise RuntimeError(f"Could not {what} {len(left)} node(s): {errors[0]}")
+        return len(ids)
 
     async def snapshot_refs(self, repository: str) -> list[str]:
         def _list() -> list[str]:
