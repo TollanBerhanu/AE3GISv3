@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import json
-
 from pydantic import BaseModel, Field
 
-from api import presets as presets_api
 from api.errors import Forbidden, NotFound
 from config import BASE_DIR
 from domain.agent_views import _dicts, clip, node_names, tutorial_text
-from services import exercises, lessons, topologies
+from services import exercises, lessons, presets, topologies
 from services.agent.tools.base import ToolContext, ToolResult, tool
 from services.agent.tools.common import TopologyArg, own_topology, view_topology
 
@@ -94,15 +91,10 @@ async def read_docs(ctx: ToolContext, args: DocsIn) -> ToolResult:
     if not topic:
         return ToolResult("Topics: " + ", ".join(doc_topics()))
     if topic == "presets":
-        rows = []
-        for f in sorted(presets_api.PRESETS_DIR.glob("*.json")):
-            try:
-                preset = json.loads(f.read_text())
-            except (OSError, json.JSONDecodeError):
-                continue
-            rows.append(
-                f"- {f.stem}: {preset.get('name')} — {clip(str(preset.get('description') or ''), 300)}"
-            )
+        rows = [
+            f"- {p['id']}: {p['name']} — {clip(p['description'], 300)}"
+            for p in presets.summaries(ctx.identity)
+        ]
         return ToolResult("Presets (create_topology preset=<id>):\n" + "\n".join(rows))
     path = (DOCS_DIR / f"{topic}.md").resolve()
     if path.parent != DOCS_DIR.resolve() or not path.is_file():

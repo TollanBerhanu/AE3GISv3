@@ -1007,7 +1007,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Preset */
+        /**
+         * Get Preset
+         * @description The preset file; its exercises, which hold the answers, for staff only.
+         */
         get: operations["get_preset_api_v1_presets__preset_id__get"];
         put?: never;
         post?: never;
@@ -1028,7 +1031,8 @@ export interface paths {
         put?: never;
         /**
          * Load Preset
-         * @description Create a new topology (the caller's) from a preset template.
+         * @description Create a new topology (the caller's) from a preset template; for staff, with
+         *     its exercises.
          */
         post: operations["load_preset_api_v1_presets__preset_id__load_post"];
         delete?: never;
@@ -5388,6 +5392,13 @@ export interface components {
              * @default
              */
             description: string;
+            /**
+             * Exercise Count
+             * @default 0
+             */
+            exercise_count: number;
+            /** Guide Url */
+            guide_url?: string | null;
             /** Id */
             id: string;
             /** Name */
@@ -5402,6 +5413,11 @@ export interface components {
              * @default 0
              */
             site_count: number;
+            /**
+             * Tutorial Count
+             * @default 0
+             */
+            tutorial_count: number;
         };
         /** ProgressGoal */
         ProgressGoal: {
@@ -8262,7 +8278,9 @@ export interface operations {
     list_presets_api_v1_presets_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8277,12 +8295,23 @@ export interface operations {
                     "application/json": components["schemas"]["PresetList"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     get_preset_api_v1_presets__preset_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 preset_id: string;
             };

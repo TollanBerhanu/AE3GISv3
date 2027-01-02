@@ -458,6 +458,11 @@ class PresetSummary(BaseModel):
     description: str = ""
     scenario_count: int = 0
     site_count: int = 0
+    tutorial_count: int = 0
+    # Staff only: a student who starts from it gets none.
+    exercise_count: int = 0
+    # A guide for the instructor (staff only).
+    guide_url: str | None = None
 
 
 class PresetList(BaseModel):

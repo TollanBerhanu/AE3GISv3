@@ -115,8 +115,8 @@ describe('library search and sort', () => {
   it('counts what matches per section, students by name or topology', () => {
     const lib = buildLibrary({ topologies: ALL, students: [student('carol')], userId: 'tess', mode: 'instructor' });
     const presets: PresetSummary[] = [
-      { id: 'p1', name: 'ICS Scenario B', description: 'IEC-104', scenario_count: 1, site_count: 2 },
-      { id: 'p2', name: 'Two-Subnet Demo', description: '', scenario_count: 0, site_count: 1 },
+      { id: 'p1', name: 'ICS Scenario B', description: 'IEC-104', scenario_count: 1, site_count: 2, tutorial_count: 2, exercise_count: 1 },
+      { id: 'p2', name: 'Two-Subnet Demo', description: '', scenario_count: 0, site_count: 1, tutorial_count: 0, exercise_count: 0 },
     ];
     expect(sectionCounts(lib, presets, '')).toEqual({ running: 3, mine: 3, lessons: 1, students: 3, staff: 0, presets: 2 });
     // "firewall" is alice's own topology: she matches, and nothing else does.
