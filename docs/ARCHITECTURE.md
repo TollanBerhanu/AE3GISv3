@@ -469,8 +469,8 @@ is what keeps a human and an agent from silently overwriting each other.
 So a student can stop a lab and pick up later without keeping it running,
 `POST /topologies/{id}/destroy?save=true` adds a `save` step before `undeploy`:
 `engine.snapshot_nodes` runs `saved_state.PREPARE_SCRIPT` in every node (dumps
-`iptables-save` to `/etc/ae3gis/iptables.rules`, renames `*.pid` files so the
-image has none) and `docker commit`s it to `ae3gis.local/snapshot/<topology id[:12]>:<machine>-<time>`,
+`iptables-save` to `/etc/ae3gis/iptables.rules` and every other nft table to
+`nft.rules` beside it, renames `*.pid` files so the image has none) and `docker commit`s it to `ae3gis.local/snapshot/<topology id[:12]>:<machine>-<time>`,
 keeping the *base image's* config (CMD, entrypoint, env, labels), not
 Kathara's runtime container config; `FINISH_SCRIPT` then puts the pid files
 back, since a node may keep running (§5.5b, or a save that failed).
@@ -487,7 +487,8 @@ The next deploy's `plan` step swaps each node's image for its snapshot
 unchanged (`EngineState.base_images` records what a deploy planned, before the
 swap) and the snapshot is present locally; others start fresh with a
 `deploy.saved_state_skipped` warning. Resumed nodes get `RESTORE_COMMAND`
-(`iptables-restore`) appended to their startup. Addressing and routes still come
+(`nft -f`, which replaces whatever ruleset the image loaded at boot, then
+`iptables-restore`) appended to their startup. Addressing and routes still come
 from the plan.
 
 **Volumes.** An image can declare Docker volumes, which sit outside the container's
@@ -503,7 +504,7 @@ is saved as a power cut would leave it, which it recovers from when it starts. E
 are skipped. A volume that cannot be copied fails the save, which leaves the lab up.
 
 **What is kept:** the node's filesystem (edited configs, files, installed
-packages), its volumes, and iptables rules. **Not kept:** processes, shells, and other
+packages), its volumes, and iptables and nft rules. **Not kept:** processes, shells, and other
 kernel state typed by hand (`ip addr/route`, sysctls): Docker has no portable
 checkpoint (CRIU is experimental and unavailable on Docker Desktop). A snapshot
 costs only its diff layer (~100 kB for a lightly edited node) plus a whole copy of its

@@ -335,7 +335,7 @@ reintroduce a Pydantic mirror of the topology.
 **DB:** SQLite via Alembic. `Topology.data` (JSON) holds the topology,
 `Topology.engine_state` the engine's bookkeeping, `Topology.version` the
 revision, `Topology.saved_state` the per-node snapshot images of a "save &
-destroy" (filesystem, Docker volumes + iptables rules; never processes or hand-typed `ip` state), and the
+destroy" (filesystem, Docker volumes + iptables and nft rules; never processes or hand-typed `ip` state), and the
 account columns `owner_id` (the owning user; NULL only with accounts off),
 `published`, `source_id`/`source_version` (a student's copy); `User.role`,
 `class_id`, `env_managed`, `must_change_password`, and `Class` (a staff

@@ -295,6 +295,7 @@ def test_a_live_nodes_pid_files_are_only_out_of_the_way_during_the_commit(tmp_pa
         for d in ("/run", "/var/run", "/usr/local/apache2/logs"):
             script = script.replace(f" {d}", f" {tmp_path}{d}")
         script = script.replace(saved_state.RULES_PATH, f"{tmp_path}/rules")
+        script = script.replace(saved_state.NFT_PATH, f"{tmp_path}/nft-rules")
         subprocess.run(["sh", "-c", script], check=True)
 
     run = tmp_path / "run"
