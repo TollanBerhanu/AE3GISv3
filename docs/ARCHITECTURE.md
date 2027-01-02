@@ -522,7 +522,7 @@ keeps the older copies underneath until its save is discarded. Saves are per
 topology; in classroom mode each student deploys their own copy (§5.10), so
 in practice they are per student. `DELETE /topologies/{id}/saved-state` (idle/error
 only) and deleting the topology remove the images. The UI's Destroy opens a
-dialog (Save & destroy / Don't save; closing it keeps the lab running); Deploy becomes
+dialog (Save & destroy / Destroy without saving / Cancel); Deploy becomes
 **Resume** with a "Deploy fresh" option while a save exists.
 
 ### 5.5b Named checkpoints
@@ -1044,7 +1044,8 @@ records, `services/exercise_runs.py` what runs in a lab.
   out: those often repeat what wasn't found), by a *short answer* that
   matches one of the accepted ones, by a *choice* (every right one picked and no
   other; several right ones make it "pick all that apply"), or by a *person*
-  reading a written answer. Once met it stays met; changing how a goal is checked
+  reading a written answer. Once met it stays met (unless it has to
+  hold until Submit, see `hold` below); changing how a goal is checked
   asks for a new check, and changing what is accepted compares the answers given
   again. Goals have no order: a student
   works on any of them at any time.
@@ -1063,10 +1064,9 @@ records, `services/exercise_runs.py` what runs in a lab.
   that has the name, and nobody can work it out. `services.exercises.theirs` is the one
   place that fills them in, and everything a student, the tutor or a check sees goes through
   it. "Try it now" and "Test this exercise" use the author's own, the AI student has its
-  own. Changing a value's range gives everyone a new one, also in the middle of a try: what
-  the setup already planted in a lab is then the old one. A submitted try keeps the
-  values it had (`exercise_tries.own_values`), which the instructor sees beside the answers
-  and in the CSV.
+  own. A try keeps the values it began with (`exercise_tries.own_values`), since the setup
+  has planted them in the lab: changing a value's range is for who starts after that. The
+  instructor sees them beside the answers and in the CSV.
 - **Results only after Submit** (`results_at_submit`, off by default). Until then
   no goal says whether it is met, not even to the tutor: an answer can be changed
   or taken back, `check` is refused (409 `results_at_submit`), and Submit looks at
@@ -1132,8 +1132,9 @@ records, `services/exercise_runs.py` what runs in a lab.
 - **The student hears that somebody looked.** A review stamps the goal (`reviewed_at`),
   reading it stamps what was read (`seen_at`, `PUT /class/now/feedback`), and what lies
   between is new: `GET /class/now` lists those tries once the instructor has been quiet
-  for a minute (they go goal by goal), the view marks the goals, and the lesson's card
-  says so (`TopologySummary.work`, which also tells how far the student is).
+  for 20 seconds (they go goal by goal), the view marks the goals, and the lesson's card
+  says so (`TopologySummary.work`, which also tells how far the student is: with their
+  first try, the one the instructor goes by, and "in progress" only before it is handed in).
 - **What is left to grade** shows on the lesson: the topology list gives staff, for
   each topology whose exercises somebody started, how many students handed in and how
   many written answers nobody has read (`results`, `exercises.results_by_topology`).
@@ -1187,11 +1188,17 @@ class at a time (`?instructor=`), since a message and a pause are for one.
 - **Who needs somebody** (`attention`) is one reason per student, the most urgent: they
   asked for help, their lab failed, a check can't run, three or more tries at one goal,
   over time, nothing new for ten minutes, or gone with an exercise open. It is meant
-  for somebody in the room, so nothing is called stuck for being slow.
+  for somebody in the room, so nothing is called stuck for being slow. Beside it, `to_read`
+  is the last thing they handed in that has answers nobody read, wherever they went since.
+- **Raised hands** reach the instructor outside Live too: staff get them from `/class/now`
+  (`hands`).
+- **Somebody in their lab.** A student's `/class/now` lists the devices of their lab that
+  somebody else has a terminal on (`visits`, from `services/terminals`), and the editor says so.
 - **How far in a tutorial** is known in the student's browser only (`PUT
   /class/now/tutorial` after each step; `users.tutorial`, the last one they ran).
 - **A message** goes to the class or to one student, whose raised hand it answers. Who
-  comes in later still reads it, for 12 hours.
+  comes in later still reads it, for 12 hours; who only signs up now, what was said in the
+  last 2.
 - **A pause** freezes the class's labs (`engine.pause_nodes`: Docker's cgroup freezer,
   so memory and processes stay), stops the clocks of open tries, and refuses a
   student's changes to a lab or an exercise (409 `class_paused`, in
@@ -1581,7 +1588,11 @@ app's <kbd>⌘K</kbd>, <kbd>⌘S</kbd>, <kbd>⌘B</kbd> and <kbd>⌘I</kbd>, whi
 and everywhere <kbd>Ctrl+Shift+E</kbd>, which goes back to the dock's tabs; the dock and
 the terminal's accessible description say so. A terminal one opens takes the keyboard
 (`terminalToFocus`), one a tutorial or the agent opens doesn't. The minimap is hidden
-while the canvas is low, as with the dock open on a laptop.
+while the canvas is low, as with the dock open on a laptop. A click on a note or a card in the
+right column or the dock leaves the focus on the page, where plain keys are the canvas's (`V`,
+`L`, Delete): those panels carry `data-own-keys`, and after a click in one the canvas leaves
+the keys alone until it is clicked itself. What a dialog was opened from gets the keyboard back
+(`ui/returnFocus.ts`), or the nearest `FOCUS_HOME` when that button is gone.
 
 The top bar is a CSS *container*: what it folds away (names of buttons, undo,
 search) depends on the room left beside the agent panel, not on the window. It
@@ -1597,7 +1608,8 @@ a small window, they are narrower only while that lasts (`useColumnWidths`).
 
 `features/` holds the vertical slices: `deployment` (actions, runtime polling,
 validation and plan hooks, deployed interfaces, link conditions sent as they
-change: `linkSync.ts`), `topology` (dialogs,
+change: `linkSync.ts`, and `NotInLabBanner`: what was drawn or deleted since the deploy, which the
+running lab doesn't know), `topology` (dialogs,
 add-entity flow), `terminal`, `capture` (start dialog, live packet table,
 Wireshark commands), `traffic` (flows, a pattern or everyday traffic, live totals and per-flow
 charts via `ui/charts/TimeSeriesChart` on uPlot, run summary), `monitor`
@@ -1754,10 +1766,13 @@ when a step fails); the author edits it in the notebook's Edit mode.
   whose tutorial differs from the last save (identity check against
   `savedTopology` — immer copies only what an edit touches).
 - **Progress** (which steps ran, when, and each cell's status) is in the `tutorial`
-  slice. Which steps ran is also kept in the browser as long as the same lab is up
-  (§6.10); a cell's status isn't, though the terminal it ran in is still there after a
-  reload (§7.3) and knows whether a command holds it. It resets when another topology is
-  opened.
+  slice. Which steps ran and how they ended is also kept in the browser as long as the same
+  lab is up (§6.10), and which tutorials are open for as long as the tab is. It resets when
+  another topology is opened. A step clicked gives its terminal the keyboard, one run with a
+  key doesn't.
+- **New text.** Taking what the instructor rewrote (`showNewText`) opens the tutorial at its
+  first change, with each note and step that is new or changed marked until it is closed
+  (`model.rewritten`).
 
 ### 6.7 The agent sidebar
 
@@ -2059,6 +2074,10 @@ view only attaches and detaches it. Closing its dock tab ends the shell;
 tried again by itself. Sessions are also what tutorials type
 into (§6.6). PTY output is written to xterm as bytes, so UTF-8 split across
 chunks decodes correctly.
+
+**Names.** A device's hostname is its id, which says nothing to anybody, so the shell gets the
+device's name in `AE3GIS_DEVICE` and bash's prompt shows it (`root@host-a`,
+`terminal.prompt_name`). BusyBox ash keeps the hostname.
 
 **Prompt markers.** The shell is started with the OSC 133 sequences terminals
 share for shell integration: bash gets `PROMPT_COMMAND` (prints `D;<exit>` when

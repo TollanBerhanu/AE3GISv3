@@ -18798,7 +18798,7 @@
     },
     "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/check": {
       "post": {
-        "description": "Check every lab goal that isn't met yet (``busy`` until done; another click\njoins it). A goal once met stays met. One that could not be checked says so\n(``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``\nwhen the exercise shows its results only then.",
+        "description": "Check every lab goal that isn't met yet, and those met that have to hold until\nSubmit (``busy`` until done; another click joins it). Any other goal once met stays met. One that could not be checked says so\n(``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``\nwhen the exercise shows its results only then.",
         "operationId": "check_exercise_api_v1_topologies__topology_id__exercises__exercise_id__check_post",
         "parameters": [
           {
