@@ -94,6 +94,7 @@ export type LiveStudent = S['LiveStudentOut'];
 export type LiveExercise = S['LiveExerciseOut'];
 /** What a student's instructor says: messages, a pause. */
 export type ClassNow = S['ClassNowOut'];
+export type Feedback = S['FeedbackOut'];
 export type Student = S['StudentOut'];
 export type Students = S['StudentsOut'];
 export type Role = SessionUser['role'];
@@ -271,6 +272,10 @@ export function getClassNow(): Promise<ClassNow> {
 }
 export function askForHelp(asking: boolean): Promise<ClassNow> {
   return request(`${V1}/class/now/help`, json({ asking }, 'PUT'));
+}
+/** They read what their instructor said about a try. */
+export function readFeedback({ exercise_id, number, at }: Feedback): Promise<ClassNow> {
+  return request(`${V1}/class/now/feedback`, json({ exercise_id, number, until: at }, 'PUT'));
 }
 /** How far this student is in a tutorial, for their instructor. */
 export function followTutorial(title: string, run: number, total: number): Promise<void> {
@@ -497,7 +502,7 @@ export function testExercise(topologyId: string, exercise: ExerciseInput): Promi
 export function getExerciseTest(topologyId: string): Promise<ExerciseTest | null> {
   return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-test`);
 }
-/** Every student of the class: their first try and their latest. */
+/** Every student of the class with their tries, the first one first. */
 export function getExerciseProgress(id: string): Promise<ExerciseProgress> {
   return request(`${V1}/exercises/${encodeURIComponent(id)}/progress`);
 }

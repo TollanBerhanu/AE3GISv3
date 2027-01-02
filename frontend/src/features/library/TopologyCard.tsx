@@ -13,9 +13,11 @@ export function StatusBadge({ status }: { status: string }) {
 }
 
 /** A quiet state on a card's date line: a dot and a word (Published, Updated). */
-export function Flag({ tone, title, children }: { tone: 'accent' | 'warning'; title?: string; children: React.ReactNode }) {
+const TONES = { accent: 'text-accent', warning: 'text-warning', success: 'text-success', muted: 'text-fg-muted' };
+
+export function Flag({ tone, title, children }: { tone: keyof typeof TONES; title?: string; children: React.ReactNode }) {
   return (
-    <span title={title} className={cn('flex min-w-0 items-center gap-1', tone === 'accent' ? 'text-accent' : 'text-warning')}>
+    <span title={title} className={cn('flex min-w-0 items-center gap-1', TONES[tone])}>
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
       <span className="truncate">{children}</span>
     </span>
@@ -67,6 +69,15 @@ export function OwnerLabel({ name }: { name: string }) {
       <UserRound className="size-3 shrink-0" /> <span className="truncate">{name}</span>
     </span>
   );
+}
+
+/** How far a student is with a lesson's exercises, and that there is a word on them. */
+export function WorkFlag({ work, exercises }: { work: TopologySummary['work']; exercises: number }) {
+  if (!work) return null;
+  if (work.feedback) return <Flag tone="accent" title="Your instructor looked at what you handed in">New feedback</Flag>;
+  if (work.in_progress) return <Flag tone="accent" title="The clock of an exercise is running">In progress</Flag>;
+  const met = `${work.met} of ${work.total} goals met`;
+  return <Flag tone={work.handed_in < exercises ? 'muted' : 'success'} title={met}>{exercises > 1 ? `${work.handed_in} of ${exercises} submitted` : `Submitted, ${work.met}/${work.total} met`}</Flag>;
 }
 
 /** One topology: name, when, status, one primary action and a "⋯" menu.

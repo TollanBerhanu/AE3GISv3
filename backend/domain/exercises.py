@@ -325,6 +325,19 @@ def to_read(goal: Json, progress: Json | None, *, handed_in: bool) -> bool:
     )
 
 
+def reviewed(progress: Json) -> bool:
+    """Whether the instructor looked at the goal since it was last answered."""
+    return bool(progress.get("reviewed_at")) and (
+        progress["reviewed_at"] >= (progress.get("answered_at") or "")
+    )
+
+
+def unseen(progress: Json) -> bool:
+    """Whether the instructor looked at the goal since the student last read what
+    they said (``seen_at``: the review they read)."""
+    return (progress.get("reviewed_at") or "") > (progress.get("seen_at") or "")
+
+
 def at_submit(goals: list[Json], progress: Json, *, hidden: bool = False) -> list[Json]:
     """The goals Submit looks at in the lab first: those not met, and the met ones
     that have to hold; all of them when results are ``hidden`` until then."""

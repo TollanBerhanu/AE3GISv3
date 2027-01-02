@@ -1073,8 +1073,9 @@ records, `services/exercise_runs.py` what runs in a lab.
   untouched. A lab that has just come up is given `exercise_settle_seconds` first:
   while a web server is still starting, "can't reach" would be met by itself.
 - **A try** runs from Start to Submit on the server's clock. Going over the time
-  limit is recorded and locks nothing. The first try and the latest are kept;
-  they belong to the student and the exercise, not to the lesson copy, so resetting or
+  limit is recorded and locks nothing. Starting over makes another try and keeps the
+  ones before (the first and the newest 19), which the student reads under "Earlier
+  tries" and the instructor picks from; they belong to the student and the exercise, not to the lesson copy, so resetting or
   unpublishing a lesson keeps them for the instructor. Deleting the
   exercise, the topology or the account deletes them.
 - **The lab is kept at Submit**, for the instructor to open
@@ -1087,10 +1088,10 @@ records, `services/exercise_runs.py` what runs in a lab.
   says so. At most two labs are saved at once on the host. Only students' tries have a
   copy: nobody could open another.
   - *It belongs to the try.* Its images are in a repository named after the try, its
-    record is `data/submissions/<try>.json`, so there are at most two per student and
-    exercise (first and latest), and they outlive a reset, a destroy and an
-    unpublished lesson. Whatever deletes tries calls `schedule_prune`, which removes
-    the copies whose try is gone.
+    record is `data/submissions/<try>.json`, and they outlive a reset, a destroy and an
+    unpublished lesson. At most two per student and exercise stay: `schedule_prune`,
+    called once a lab is saved and by whatever deletes tries, removes the copies whose
+    try is gone and those between the first and the latest one saved (`dropped`).
   - *Opening one* (`POST /exercises/{eid}/progress/{user}/tries/{n}/lab`) makes a topology
     of the caller's own, with the design, a saved state that Resume starts from, and
     a checkpoint "As submitted". It has its own tags on the images
@@ -1101,6 +1102,11 @@ records, `services/exercise_runs.py` what runs in a lab.
     summaries say whose lab it is (`submission`): a column rather than something in
     `data`, which a published topology's students read and a duplicate carries along.
     Once it is published nobody is told.
+- **The student hears that somebody looked.** A review stamps the goal (`reviewed_at`),
+  reading it stamps what was read (`seen_at`, `PUT /class/now/feedback`), and what lies
+  between is new: `GET /class/now` lists those tries once the instructor has been quiet
+  for a minute (they go goal by goal), the view marks the goals, and the lesson's card
+  says so (`TopologySummary.work`, which also tells how far the student is).
 - **What is left to grade** shows on the lesson: the topology list gives staff, for
   each topology whose exercises somebody started, how many students handed in and how
   many written answers nobody has read (`results`, `exercises.results_by_topology`).
@@ -1833,7 +1839,9 @@ it holds something newer, so two tabs agree.
 `ProgressSheet` is the class, where a student's
 row opens to their answers and **Open lab**, the lab as they submitted it. The whole
 table shows the first try (what they could do by themselves) or the latest, and says
-which; **Download** writes both to a CSV (`results.ts`). Comments not saved yet are kept
+which; an opened student has every try to pick from, and **Download** writes them all to
+a CSV (`results.ts`). What is new from the instructor stays marked for as long as the
+exercise is open (`useNews`), since opening it is what makes it read. Comments not saved yet are kept
 outside React until they are. It opens from the exercise, from the lesson's card in the
 library ("2 to read", or "4 submitted") and from an opened lab, whose `SubmissionBanner`
 says whose it is and that their programs aren't running. Exercises
@@ -1850,7 +1858,7 @@ More options.
 click on an exercise opens its results at that student. `features/class/now` is the
 student's side on every page, mounted in `RequireAuth`: `listen.ts` is the one poller,
 new messages stay over the page until they are read (remembered per user in this
-browser), a paused class covers everything, and `InstructorButton` raises a hand. When
+browser), and so does a word on their work, which leads to the exercise; a paused class covers everything, and `InstructorButton` raises a hand. When
 a pause begins or ends the open topology's exercises are loaded again, so their clocks
 stop and go on with it (`model.tryClock`).
 

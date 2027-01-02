@@ -78,9 +78,15 @@ def list_topologies(db: Session = Depends(get_db), identity: Identity = Depends(
     topos = topologies.list_visible(db, identity)
     meta = topologies.summary_meta(db, topos)
     lessons = {t.id for t in topos if not t.source_id and meta[t.id]["exercises"]}
-    results = exercises.results_by_topology(db, lessons) if identity.is_staff else {}
+    results, work = {}, {}
+    if identity.is_staff:
+        results = exercises.results_by_topology(db, lessons)
+    elif identity.user_id:
+        work = exercises.work_by_topology(db, lessons, identity.user_id)
     return [
-        TopologySummary.model_validate({**_columns(t), **meta[t.id], "results": results.get(t.id)})
+        TopologySummary.model_validate(
+            {**_columns(t), **meta[t.id], "results": results.get(t.id), "work": work.get(t.id)}
+        )
         for t in topos
     ]
 

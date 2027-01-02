@@ -10,11 +10,13 @@ kept by "save & destroy" is handed in as it was saved.
 
 **The copy belongs to the try,** not to the student's topology: its images have a
 repository of their own, so it outlives a reset or an unpublished lesson and goes
-with the try (``prune``, after anything that deletes tries). Only students' tries
+with the try (``prune``, after anything that deletes tries). Of the tries of one
+student at one exercise, the first and the latest keep theirs: every try is kept, but
+a lab takes far more room than what was written about it. Only students' tries
 have one, since only those can be opened. Each is a file,
 ``<data_dir>/submissions/<try id>.json``::
 
-    {"try_id", "status": "saving" | "saved" | "none" | "failed", "error": str | None,
+    {"try_id", "status": "saving" | "saved" | "none" | "failed" | "dropped", "error": str | None,
      "design": {checkpoints.DESIGN_KEYS}, "saved": a saved-state record | None,
      "opened": {staff user id: topology id}}
 
@@ -33,6 +35,7 @@ import asyncio
 import json
 import logging
 import os
+from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -192,33 +195,47 @@ class Submissions:
 
     async def _settle(self, try_id: str) -> None:
         """The save is over: from here on the copy goes with its try, which may be
-        gone already (``prune`` left it alone meanwhile)."""
+        gone already (``prune`` left it alone meanwhile), and the one between it and
+        the first isn't kept any longer."""
         self._active.pop(try_id, None)
-        with self.runner.session_factory() as db:
-            gone = db.get(ExerciseTry, try_id) is None
-        if gone:
-            await self._remove(try_id)
+        self.schedule_prune()
 
     # ── going ──
-    async def _remove(self, try_id: str) -> None:
+    async def _remove_images(self, try_id: str) -> bool:
         engine = self.runner.engine
         try:
             # All it has, whatever the record names: a save cut short names none.
             await engine.remove_images(await engine.snapshot_refs(saved_state.repository(try_id)))
         except Exception as exc:
             log.warning("Submission %s: images left for the next clean-up: %s", try_id, exc)
-            return
-        self._path(try_id).unlink(missing_ok=True)
+            return False
+        return True
 
     async def prune(self) -> None:
-        """Remove the copies of tries that no longer exist."""
+        """Remove the copies of tries that no longer exist, and the labs of those
+        between a student's first and latest."""
         ids = {p.stem for p in self.directory.glob("*.json")}
         if not ids:
             return
+        kept: dict[tuple[str, str], list[str]] = defaultdict(list)
         with self.runner.session_factory() as db:
-            gone = ids - set(db.scalars(select(ExerciseTry.id)))
-        for try_id in gone - set(self._active):
-            await self._remove(try_id)
+            for try_id, *whose in db.execute(
+                select(ExerciseTry.id, ExerciseTry.exercise_id, ExerciseTry.user_id).order_by(
+                    ExerciseTry.number
+                )
+            ):
+                kept[tuple(whose)].append(try_id)
+        gone = ids - {try_id for tries in kept.values() for try_id in tries} - set(self._active)
+        for try_id in gone:
+            if await self._remove_images(try_id):
+                self._path(try_id).unlink(missing_ok=True)
+        async with self._one_at_a_time():  # not while one of them is being opened
+            for tries in kept.values():
+                records = {t: self.get(t) for t in tries if t in ids} if len(tries) > 2 else {}
+                saved = [t for t, r in records.items() if r and r["status"] == "saved"]
+                for try_id in saved[1:-1]:
+                    if await self._remove_images(try_id):
+                        self._write(try_id, status="dropped")
 
     def schedule_prune(self) -> None:
         """After anything that may have deleted tries (call on the app loop)."""
@@ -230,14 +247,17 @@ class Submissions:
         except Exception:  # pragma: no cover - defensive: the next one tries again
             log.exception("Cleaning up submitted labs failed")
 
+    def _one_at_a_time(self) -> asyncio.Lock:
+        if self._opening is None:
+            self._opening = asyncio.Lock()
+        return self._opening
+
     # ── opening ──
     async def open(self, db: Session, identity: Identity, ex: Exercise, t: ExerciseTry) -> Topology:
         """The caller's own topology with the lab as it was handed in: the one they
         opened before, if it is still there. Unless that one has a lab or a save of
         its own, Resume starts from what was submitted."""
-        if self._opening is None:
-            self._opening = asyncio.Lock()
-        async with self._opening:  # two clicks: one topology
+        async with self._one_at_a_time():  # two clicks: one topology
             record = self.get(t.id)
             if record is None or record["status"] != "saved":
                 raise Conflict("There is no saved lab for this try", code="lab_not_saved")

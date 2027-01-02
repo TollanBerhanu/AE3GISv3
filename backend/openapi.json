@@ -2244,6 +2244,13 @@
       "ClassNowOut": {
         "description": "What a student's instructor says, asked for every few seconds.",
         "properties": {
+          "feedback": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackOut"
+            },
+            "title": "Feedback",
+            "type": "array"
+          },
           "help_at": {
             "anyOf": [
               {
@@ -2277,7 +2284,8 @@
           }
         },
         "required": [
-          "messages"
+          "messages",
+          "feedback"
         ],
         "title": "ClassNowOut",
         "type": "object"
@@ -3943,6 +3951,111 @@
         "title": "DiagnosticsSummary",
         "type": "object"
       },
+      "EarlierGoal": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "check",
+              "answer",
+              "choice",
+              "written"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "met": {
+            "title": "Met",
+            "type": "boolean"
+          },
+          "new": {
+            "default": false,
+            "title": "New",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "met"
+        ],
+        "title": "EarlierGoal",
+        "type": "object"
+      },
+      "EarlierTry": {
+        "description": "A try handed in before the one on screen, to read.",
+        "properties": {
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/EarlierGoal"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
+          "met": {
+            "title": "Met",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "started_at",
+          "submitted_at",
+          "met",
+          "total",
+          "goals"
+        ],
+        "title": "EarlierTry",
+        "type": "object"
+      },
       "EventOut": {
         "properties": {
           "data": {
@@ -4795,6 +4908,13 @@
               }
             ]
           },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/EarlierTry"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
           "goals": {
             "items": {
               "$ref": "#/components/schemas/GoalView"
@@ -4875,6 +4995,87 @@
           "now"
         ],
         "title": "ExerciseView",
+        "type": "object"
+      },
+      "FeedbackOut": {
+        "description": "A try the student's instructor looked at since they last read what was said.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "comments": {
+            "title": "Comments",
+            "type": "integer"
+          },
+          "exercise_id": {
+            "title": "Exercise Id",
+            "type": "string"
+          },
+          "met": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Met"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "topology_id": {
+            "title": "Topology Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "exercise_id",
+          "title",
+          "topology_id",
+          "number",
+          "at",
+          "total",
+          "comments"
+        ],
+        "title": "FeedbackOut",
+        "type": "object"
+      },
+      "FeedbackReadIn": {
+        "properties": {
+          "exercise_id": {
+            "title": "Exercise Id",
+            "type": "string"
+          },
+          "number": {
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exercise_id",
+          "number",
+          "until"
+        ],
+        "title": "FeedbackReadIn",
         "type": "object"
       },
       "FlowSampleOut": {
@@ -5462,6 +5663,11 @@
             ],
             "title": "Met At"
           },
+          "new": {
+            "default": false,
+            "title": "New",
+            "type": "boolean"
+          },
           "outcome": {
             "anyOf": [
               {
@@ -5492,6 +5698,11 @@
               }
             ],
             "title": "Problem"
+          },
+          "reviewed": {
+            "default": false,
+            "title": "Reviewed",
+            "type": "boolean"
           },
           "title": {
             "title": "Title",
@@ -6479,6 +6690,40 @@
           "id"
         ],
         "title": "LessonUpdate",
+        "type": "object"
+      },
+      "LessonWork": {
+        "description": "A student's own, over the exercises of a lesson: how many they handed in and\nare at, the goals met in what they handed in last of each, and how many tries\ntheir instructor said something new about.",
+        "properties": {
+          "feedback": {
+            "title": "Feedback",
+            "type": "integer"
+          },
+          "handed_in": {
+            "title": "Handed In",
+            "type": "integer"
+          },
+          "in_progress": {
+            "title": "In Progress",
+            "type": "integer"
+          },
+          "met": {
+            "title": "Met",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "handed_in",
+          "in_progress",
+          "met",
+          "total",
+          "feedback"
+        ],
+        "title": "LessonWork",
         "type": "object"
       },
       "LinkConditionsIn": {
@@ -9572,29 +9817,16 @@
       },
       "StudentProgress": {
         "properties": {
-          "first": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProgressTry"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "id": {
             "title": "Id",
             "type": "string"
           },
-          "latest": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProgressTry"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "tries": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressTry"
+            },
+            "title": "Tries",
+            "type": "array"
           },
           "username": {
             "title": "Username",
@@ -9603,7 +9835,8 @@
         },
         "required": [
           "id",
-          "username"
+          "username",
+          "tries"
         ],
         "title": "StudentProgress",
         "type": "object"
@@ -9669,7 +9902,7 @@
         "type": "object"
       },
       "SubmittedLab": {
-        "description": "The copy of a student's lab kept at Submit (``none``: there was no lab).",
+        "description": "The copy of a student's lab kept at Submit (``none``: there was no lab;\n``dropped``: the first and the latest try keep theirs, this was one between).",
         "properties": {
           "error": {
             "anyOf": [
@@ -9699,7 +9932,8 @@
               "saving",
               "saved",
               "none",
-              "failed"
+              "failed",
+              "dropped"
             ],
             "title": "Status",
             "type": "string"
@@ -9892,6 +10126,16 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "work": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LessonWork"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10009,6 +10253,16 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "work": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LessonWork"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12862,7 +13116,7 @@
     },
     "/api/v1/class/now": {
       "get": {
-        "description": "For a student: what their instructor said, and whether the class is paused\n(empty for anyone else).",
+        "description": "For a student: what their instructor said, to them and about what they handed\nin, and whether the class is paused (empty for anyone else).",
         "operationId": "get_now_api_v1_class_now_get",
         "parameters": [
           {
@@ -12905,6 +13159,66 @@
           }
         },
         "summary": "Get Now",
+        "tags": [
+          "class"
+        ]
+      }
+    },
+    "/api/v1/class/now/feedback": {
+      "put": {
+        "description": "A student read what their instructor said about one of their tries.",
+        "operationId": "read_feedback_api_v1_class_now_feedback_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackReadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassNowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Feedback",
         "tags": [
           "class"
         ]
@@ -17822,7 +18136,7 @@
     },
     "/api/v1/topologies/{topology_id}/exercises/{exercise_id}/start": {
       "post": {
-        "description": "Start the clock, or, after submitting, a new try (the first one is kept). An\nexercise with a lab setup runs that first (``busy``), and runs it again when the\nlab was deployed since; when only what it had running there ended, that starts\nagain (``needs_setup_again`` says when either is due). 409 ``bad_state`` when it\nneeds a lab that isn't up, ``traffic_active`` when the setup has traffic and\nsomeone's own run is on, ``job_active`` while another exercise prepares the lab.",
+        "description": "Start the clock, or, after submitting, a new try (the ones before are kept). An\nexercise with a lab setup runs that first (``busy``), and runs it again when the\nlab was deployed since; when only what it had running there ended, that starts\nagain (``needs_setup_again`` says when either is due). 409 ``bad_state`` when it\nneeds a lab that isn't up, ``traffic_active`` when the setup has traffic and\nsomeone's own run is on, ``job_active`` while another exercise prepares the lab.",
         "operationId": "start_exercise_api_v1_topologies__topology_id__exercises__exercise_id__start_post",
         "parameters": [
           {
