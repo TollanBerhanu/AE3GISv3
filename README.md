@@ -113,8 +113,9 @@ AE3GIS_ADMIN_PASSWORD='choose-one' ./start.sh
   admins see every class and topology.
 - **Publish** a topology from the library: its tutorials and scenarios go with
   it. Your students see it under *Lessons*; opening it gives each student their
-  own copy to deploy and edit (and to reset when you update it). Unpublishing
-  or deleting it removes those copies (running labs are destroyed);
+  own copy to deploy and edit. When you change it, they are told: new text comes
+  with one click while their lab runs, a changed lab when they are ready for it.
+  Unpublishing or deleting it removes those copies (running labs are destroyed);
   republishing starts students afresh. Students keep what they *Duplicate to
   My topologies*.
 - Add **exercises** to a lesson (More → Exercises…): goals students reach in their

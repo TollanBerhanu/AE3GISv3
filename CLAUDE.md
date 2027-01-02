@@ -77,7 +77,8 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   node draws a type with equal odds, then an image),
   `benchmark.py` (step metrics, stop criteria, adaptive next scale and
   retries, census table, matrix cells, report per kind),
-  `environment.py` (run environment + fingerprint), `topology_edit.py` (the
+  `environment.py` (run environment + fingerprint), `lesson_update.py` (what a lesson
+  changed since a student's copy: text or the lab; putting new text into a copy), `topology_edit.py` (the
   agent's typed edit operations, mirroring the editor's store actions; all or
   nothing; `$N` names what op N made), `agent_views.py` (bounded text views a
   tool hands a model: an outline with ids in `[brackets]`, job/runtime digests),
@@ -101,12 +102,13 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   staff accounts, classes and student sign-up with a class's join code,
   sessions, temporary passwords, the per-student lab cap), `topologies` (CRUD, `version` bump, optimistic
   concurrency → 409 `version_conflict`; visibility, a student's copy of a
-  published topology and its reset, publishing), `deployment` (deploy/destroy as
+  published topology, its new text and its reset, publishing; ARCHITECTURE §5.10), `deployment` (deploy/destroy as
   **jobs** with steps validate → images → plan → deploy → verify; a provisional
   `engine_state` is saved before the engine runs so failures clean up and leave
   `status=error`; `destroy?save=true` first commits every node to
   `ae3gis.local/snapshot/…` (`domain/saved_state.py`, `Topology.saved_state`) and
-  the next deploy resumes nodes from those images, see ARCHITECTURE §5.5a),
+  the next deploy resumes nodes from those images, see ARCHITECTURE §5.5a; `destroy?reset=true`
+  then starts a student's copy again from its lesson),
   `checkpoints` (named saves of a running lab as files in `data/checkpoints/`; going
   back = the checkpoint becomes the `saved_state` and its devices and links the
   design's, then an ordinary deploy; an image goes when no record names it,
@@ -353,7 +355,7 @@ reintroduce a Pydantic mirror of the topology.
 revision, `Topology.saved_state` the per-node snapshot images of a "save &
 destroy" (filesystem, Docker volumes + iptables and nft rules; never processes or hand-typed `ip` state), and the
 account columns `owner_id` (the owning user; NULL only with accounts off),
-`published`, `source_id`/`source_version` (a student's copy), `submission_of` (a
+`published`, `source_id`/`source_version`/`source_fingerprint` (a student's copy, and what its lesson was then), `submission_of` (a
 submitted lab its instructor opened: the try); `User.role`,
 `class_id`, `env_managed`, `must_change_password`, `help_at`, `tutorial`, and `Class` (a staff
 member's join code, sign-up switch and `paused_at`) with its `ClassMessage`s. Status lifecycle: `idle → deploying → deployed → destroying → idle`,
@@ -399,7 +401,7 @@ accepted answer or an unopened hint).
   `openTerminal` wraps it), `auth` (accounts on/off, sign-up open, the signed-in
   user, status; flows in `features/auth/actions.ts`, the token per tab in
   `api/session.ts`; `document` also holds the record's owner / published /
-  source / update_available), `tutorial` (Tutorials section open, open tabs, Edit
+  source / `lessonUpdate`), `tutorial` (Tutorials section open, open tabs, Edit
   toggles, steps run this session and each cell's status, which terminals are
   busy; not saved, not undoable), `pulse` (the live lab view: `linkTraffic`,
   `nodeProcesses`, fed by `features/pulse/pulse.ts` while the Tutorials,
@@ -570,7 +572,9 @@ accepted answer or an unopened hint).
   `features/class/live` (the Students section's Live tab: the class at work, messages,
   pause, stop labs), `features/class/now` (a student's side on every page: messages, the
   pause, "Ask for help"; ARCHITECTURE §6.10), `features/topology/SourceBanner`
-  (a copy's "reset to latest", whose topology staff are viewing).
+  (a copy whose lesson changed: "Show the new text" under a running lab (`takeText` in the
+  store), or the new version in one dialog; closed ones in `closedUpdates.ts`; whose topology
+  staff are viewing).
   The canvas badges captured links / busy nodes from the `activity` slice via
   `project({… activity})`.
 - **Data model** (`types/topology.ts`) is frontend-owned; keep the index
@@ -591,10 +595,11 @@ accepted answer or an unopened hint).
   `plan`, `export?format=labspec|kathara|containerlab`, `runtime`, `events`,
   `context` (everything in one call: record, diagnostics, plan, runtime, events);
   `{id}/copy` (a student's copy of a published topology, else a duplicate),
-  `{id}/reset` (copy ← its source's latest), `PUT {id}/published`. Summaries carry
-  `owner`, `published`, `source_id`, `update_available`, `submission`, and for staff a lesson's
+  `PUT {id}/lesson-text` (copy ← its source's new text, lab and design kept), `{id}/reset`
+  (copy ← its source's latest), `PUT {id}/published`. Summaries carry
+  `owner`, `published`, `source_id`, `update` (+ `update_available`), `submission`, and for staff a lesson's
   `results` (handed in, answers to read).
-- `topologies/{id}/deploy|destroy[?save=true]` → 202 with a job;
+- `topologies/{id}/deploy|destroy[?save=true|?reset=true]` → 202 with a job;
   `DELETE topologies/{id}/saved-state`;
   `topologies/{id}/checkpoints` (GET, POST `{name}` → 202 + a job), `…/{cid}/restore[?save=true]`
   (202 + a job), `DELETE …/{cid}`; `jobs/{id}`,
