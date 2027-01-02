@@ -25,18 +25,20 @@ log = logging.getLogger(__name__)
 
 
 # Prompt markers (OSC 133, the "shell integration" sequences terminals share):
-# ``C`` when a command starts, ``D;<exit>`` when the prompt is back. The browser's
+# ``C`` when a command starts, ``D;<exit>`` when the prompt is back, ``P;k=s`` when
+# the shell asks for the rest of an unfinished command (a loop, a heredoc). The browser's
 # terminal consumes them (never drawn) to tell whether a typed command is still
-# running. bash takes both from its environment; BusyBox ash only has a prompt,
-# so it reports ``D`` (through ``ENV``, read by interactive shells). An image
+# running. bash takes them from its environment; BusyBox ash only has prompts,
+# so it reports ``D`` and ``P`` (through ``ENV``, read by interactive shells). An image
 # whose rc files replace these just reports nothing.
 _BASH_MARKERS = (
     r"""export PROMPT_COMMAND='printf "\033]133;D;%s\007" "$?"'"""
     r""""${PROMPT_COMMAND:+;$PROMPT_COMMAND}"; """
-    r"""export PS0='\e]133;C\a'; """
+    r"""export PS0='\e]133;C\a' PS2='> \[\e]133;P;k=s\a\]'; """
 )
 _ASH_MARKERS = (
     r"""printf '%s\n' 'PS1="\\[\\033]133;D\\007\\]${PS1:-\\w \\\$ }"' """
+    r"""'PS2="> \\[\\033]133;P;k=s\\007\\]"' """
     r""">/tmp/ae3gis.shrc 2>/dev/null && export ENV=/tmp/ae3gis.shrc; """
 )
 

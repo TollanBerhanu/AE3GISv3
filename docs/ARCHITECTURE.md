@@ -1530,8 +1530,9 @@ session knows when a typed command starts and when the prompt is back. A cell
 shows *running* (with a Stop that sends Ctrl-C), then ✓ or `exit N`. A command
 typed into something that already holds the shell (the `ls` after an `ssh`), or
 on an image that prints no markers, is only *sent*: nothing is claimed about how
-it went. BusyBox ash has no start marker, so a multi-line cell there counts as
-done at its first prompt.
+it went. A cell of several lines is typed one line at a time, each when the shell
+asks for it: typed together, a program that reads its input (`nmap`, `ssh`) would
+swallow the lines after its own. Stop drops the lines not typed yet.
 
 **Explain.** A command cell can carry an `explanation` (Markdown: a sentence, then a
 line per option), opened under the command by one icon beside Run; nothing takes
@@ -1832,9 +1833,10 @@ chunks decodes correctly.
 
 **Prompt markers.** The shell is started with the OSC 133 sequences terminals
 share for shell integration: bash gets `PROMPT_COMMAND` (prints `D;<exit>` when
-the prompt is back) and `PS0` (prints `C` when a command starts) from its
-environment; BusyBox ash gets a `PS1` prefix (`D`, no exit code, no start)
-through `ENV`. The session consumes them (`registerOscHandler`, never drawn)
+the prompt is back), `PS0` (prints `C` when a command starts) and `PS2` (prints
+`P;k=s` when it waits for the rest of a loop or heredoc) from its
+environment; BusyBox ash gets `PS1` and `PS2` (`D` without an exit code, `P`; no
+start) through `ENV`. The session consumes them (`registerOscHandler`, never drawn)
 and tracks whether a command holds the shell; a prompt counts as "over" only
 when no next command starts within 150 ms, which keeps a multi-line paste one
 run. An image whose rc files replace these prints nothing and nothing is

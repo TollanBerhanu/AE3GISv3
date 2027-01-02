@@ -190,25 +190,6 @@ describe('prompt markers', () => {
     expect(s.isBusy()).toBe(false);
   });
 
-  it('keeps a multi-line command running until its last line is back at the prompt', async () => {
-    vi.useFakeTimers();
-    const s = open();
-    terms[0].marker('D;0');
-    await vi.advanceTimersByTimeAsync(200);
-    const ends: unknown[] = [];
-    s.runTracked('a\nb', (end) => ends.push(end));
-    terms[0].marker('C');
-    terms[0].marker('D;0');
-    await vi.advanceTimersByTimeAsync(50);
-    terms[0].marker('C'); // the next line starts right away
-    await vi.advanceTimersByTimeAsync(500);
-    expect(ends).toEqual([]);
-    expect(busy()).toBe(true);
-    terms[0].marker('D;0');
-    await vi.advanceTimersByTimeAsync(200);
-    expect(ends).toEqual([{ exit: 0 }]);
-  });
-
   it('only sends when the shell prints no markers, or something already holds it', async () => {
     vi.useFakeTimers();
     const s = open();
@@ -250,3 +231,53 @@ describe('prompt markers', () => {
   });
 });
 
+describe('a step of several lines', () => {
+  const start = async (text: string) => {
+    vi.useFakeTimers();
+    const s = acquireSession('term:h1', 'h1');
+    last().accept();
+    terms[0].marker('D;0'); // the first prompt
+    await vi.advanceTimersByTimeAsync(400);
+    const ends: unknown[] = [];
+    expect(s.runTracked(text, (end) => ends.push(end))).toBe('tracked');
+    return { s, ends, typed: () => last().sent.filter((m) => !m.startsWith('{')) };
+  };
+  const promptBack = async (exit = 0) => {
+    terms[0].marker(`D;${exit}`);
+    await vi.advanceTimersByTimeAsync(200);
+  };
+
+  it('types each line once the prompt is back, and ends with the last one', async () => {
+    const { ends, typed } = await start('nmap 10.0.0.0/24\r\necho done\n');
+    terms[0].marker('C');
+    await vi.advanceTimersByTimeAsync(60_000); // however long it takes
+    expect(typed()).toEqual(['nmap 10.0.0.0/24\r']);
+    await promptBack();
+    expect(typed()).toEqual(['nmap 10.0.0.0/24\r', 'echo done\r']);
+    expect(ends).toEqual([]);
+    terms[0].marker('C');
+    await promptBack(3);
+    expect(ends).toEqual([{ exit: 3 }]);
+  });
+
+  it('types the rest of a loop as the shell asks for it', async () => {
+    const { ends, typed } = await start('for i in 1 2; do\n  echo $i\ndone');
+    terms[0].marker('P;k=s');
+    terms[0].marker('P;k=s');
+    expect(typed()).toEqual(['for i in 1 2; do\r', '  echo $i\r', 'done\r']);
+    terms[0].marker('C');
+    await promptBack();
+    expect(ends).toEqual([{ exit: 0 }]);
+  });
+
+  it.each(['Stop', 'Ctrl-C in the terminal', 'the shell closing'])('drops the lines left on %s', async (how) => {
+    const { s, ends, typed } = await start('sleep 100\necho never');
+    terms[0].marker('C');
+    if (how === 'Stop') s.interrupt();
+    if (how === 'the shell closing') last().drop();
+    else await promptBack(130);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(typed().join('')).not.toContain('never');
+    expect(ends).toEqual([how === 'the shell closing' ? null : { exit: 130 }]);
+  });
+});
