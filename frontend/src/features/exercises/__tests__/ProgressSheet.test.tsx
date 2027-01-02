@@ -55,6 +55,24 @@ describe('the class’s results', () => {
     expect(screen.getByText(/^Try 3 of 3 · started/)).toBeInTheDocument();
   });
 
+  it('open someone on the try that has an answer to read, and leave it there', async () => {
+    const waiting = { ...progress(), students: [
+      { id: 'u1', username: 'dana', first: aTry(1, [g('g1'), g('g2')]), latest: aTry(2, [g('g1'), g('g2', { answer: 'It looks it up', to_read: true })]) },
+    ] };
+    vi.mocked(api.getExerciseProgress).mockResolvedValue(waiting);
+    const first = sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} onClose={vi.fn()} />);
+    await screen.findByText('The table shows everyone’s first try.');
+    open('dana');
+    expect(screen.getByText(/^Try 2 of 2 · started/)).toBeInTheDocument();
+    expect(screen.getByText('It looks it up')).toBeInTheDocument();
+    first.unmount();
+    // Opened for this student: the same, and their pick is kept.
+    sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} student="u1" onClose={vi.fn()} />);
+    expect(await screen.findByText(/^Try 2 of 2 · started/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'First try' }));
+    expect(screen.getByText(/^Try 1 of 2 · started/)).toBeInTheDocument();
+  });
+
   it('keep a comment that isn’t saved yet when looking at another try or student', async () => {
     const review = vi.spyOn(api, 'reviewGoal').mockResolvedValue(undefined);
     sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} student="u1" onClose={vi.fn()} />);
