@@ -113,10 +113,12 @@ async def exec_terminal(
         await websocket.close(code=WS_UNAUTHORIZED, reason="Forbidden")
         return
     engine: DeploymentEngine = websocket.app.state.engine
-    db: Session = websocket.app.state.session_factory()
-    try:
+    # Only to read the topology: a terminal stays open for hours, and would keep
+    # the connection as long.
+    with websocket.app.state.session_factory() as db:
         # Someone else's topology reads as missing (as on the REST routes).
         topo = db.get(Topology, topology_id) if access != WS_NOT_FOUND else None
+    try:
         await websocket.accept()
         if not topo:
             await websocket.send_text("Error: topology not found\r\n")
@@ -143,5 +145,3 @@ async def exec_terminal(
             await websocket.close()
     except WebSocketDisconnect:
         pass
-    finally:
-        db.close()

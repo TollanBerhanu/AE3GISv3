@@ -18,6 +18,11 @@ def make_engine(database_url: str) -> Engine:
     is_sqlite = database_url.startswith("sqlite")
     engine = create_engine(
         database_url,
+        # No upper limit. Requests hold a connection while they wait on Docker or
+        # stream a download, and jobs ask for one on the event loop: at a limit
+        # that wait stops the very requests that would give one back.
+        pool_size=20,
+        max_overflow=-1,
         connect_args={"check_same_thread": False} if is_sqlite else {},
     )
     if is_sqlite:
