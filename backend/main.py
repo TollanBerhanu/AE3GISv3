@@ -42,6 +42,7 @@ from api import (
 )
 from api import pulse as pulse_api
 from api.errors import install_error_handlers
+from api.request_log import hide_tokens
 from config import API_VERSION, Settings, get_settings
 from db.migrations import head_revision, run_migrations
 from db.models import Job
@@ -102,6 +103,7 @@ log = logging.getLogger(__name__)
 def create_app(settings: Settings | None = None, engine: DeploymentEngine | None = None) -> FastAPI:
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level.upper())
+    hide_tokens()
     settings.ensure_dirs()
     settings.ensure_instance_id()
 
