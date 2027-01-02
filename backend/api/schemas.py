@@ -468,6 +468,13 @@ class PurgeResult(BaseModel):
     topology_id: str | None = None
 
 
+class DemoSignIn(BaseModel):
+    role: Role
+    username: str
+    password: str
+    about: str
+
+
 class HealthOut(BaseModel):
     status: str
     version: str
@@ -477,6 +484,8 @@ class HealthOut(BaseModel):
     auth_required: bool
     # Whether students can sign up now (classroom mode, instructor opened it).
     signup_open: bool = False
+    # The demo: labs are simulated, and who a visitor can sign in as. None: not a demo.
+    demo: list[DemoSignIn] | None = None
     topologies: int
 
 

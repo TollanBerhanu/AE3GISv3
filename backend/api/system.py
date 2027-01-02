@@ -14,7 +14,7 @@ from auth import current_identity, require_admin
 from config import Settings
 from db.models import Topology
 from engine.base import DeploymentEngine
-from services import accounts, environment, reconcile
+from services import accounts, demo, environment, reconcile
 from services.accounts import Identity
 
 router = APIRouter(prefix="/api/v1/system", tags=["system"])
@@ -36,6 +36,7 @@ async def health(
         engine_detail=detail,
         auth_required=settings.auth_required,
         signup_open=settings.auth_required and accounts.any_signup_open(db),
+        demo=demo.sign_ins(settings) if settings.demo else None,
         topologies=db.scalar(select(func.count(Topology.id))) or 0,
     )
 
