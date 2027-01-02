@@ -7,7 +7,8 @@ stream is relayed into ``artifacts/<job>/capture.pcap`` one whole record at a
 time, so the file is a valid capture at every moment (downloads and the live
 Wireshark stream read only up to ``committed``). Packet summaries go to the
 job's live channel for the browser, rate-limited; the pcap always has
-everything.
+everything. What Modbus and IEC-104 packets say, and the last value of every point they
+name, come along (``domain/process_values.py``), from all packets and not only the listed.
 
 Jobs: kind ``capture``, subject ``capture:<topology>:<node>:<interface>`` (a
 second request for the same interface returns the running job), stoppable:
@@ -37,7 +38,8 @@ from api.errors import Conflict
 from db.models import Job, Topology
 from domain.links import TargetError, resolve_target
 from domain.packets import summarize
-from domain.pcap import PcapError, PcapSplitter
+from domain.pcap import PcapError, PcapSplitter, Record
+from domain.process_values import Said, Watcher
 from engine.base import EngineState, SidecarSpec
 from services import deployment, environment, events, jobs
 from services.jobs import JobRunner
@@ -53,6 +55,7 @@ STDERR_KEEP = 16_384
 PUBLISH_EVERY_S = 0.25
 BATCH_MAX = 200
 RECENT_KEPT = 200
+COMMANDS_KEPT = 200  # of the commands before those
 
 # Relays of running captures, by job id: downloads and the live Wireshark
 # stream read the pcap only up to what a relay has committed.
@@ -65,6 +68,35 @@ def subject(topology_id: str, node_id: str, interface: str) -> str:
 
 def active_relay(job_id: str) -> PcapRelay | None:
     return _ACTIVE.get(job_id)
+
+
+class Shown:
+    """What a view that opens now starts from: the last packets, the commands before them,
+    and every value."""
+
+    def __init__(self) -> None:
+        self.watcher = Watcher()
+        self._recent: deque[tuple[int, Record, Said | None]] = deque(maxlen=RECENT_KEPT)
+        self._commands: deque[tuple[int, Record, Said | None]] = deque(maxlen=COMMANDS_KEPT)
+
+    def add(self, n: int, rec: Record, linktype: int | None) -> Said | None:
+        said = self.watcher.look(rec.ts, rec.data, linktype)
+        self._recent.append((n, rec, said))
+        if said and said.command:
+            self._commands.append((n, rec, said))
+        return said
+
+    def packets(self) -> list[tuple[int, Record, Said | None]]:
+        first = self._recent[0][0] if self._recent else 0
+        return [c for c in self._commands if c[0] < first] + list(self._recent)
+
+
+def listed(
+    packets: list[tuple[int, Record, Said | None]], linktype: int | None
+) -> list[dict[str, Any]]:
+    return [
+        summarize(n, r.ts, r.data, r.origlen, linktype, said).to_dict() for n, r, said in packets
+    ]
 
 
 # ── the relay (runs on the sidecar's pump thread) ─────────────────────
@@ -106,9 +138,8 @@ class PcapRelay:
         self.ready = asyncio.Event()
         self._stderr = bytearray()
         self._batch: list[dict[str, Any]] = []
-        # The last records, whether or not anyone watches: a live view opened
-        # mid-capture starts from these.
-        self._recent: deque[tuple[int, float, bytes, int]] = deque(maxlen=RECENT_KEPT)
+        # Kept whether or not anyone watches, for a live view opened mid-capture.
+        self._shown = Shown() if channel else None
         self._window = (0.0, 0)  # (second started, packets decoded in it)
         self._last_publish = 0.0
 
@@ -150,15 +181,17 @@ class PcapRelay:
                 self.committed += len(rec.raw)
                 self.packets += 1
                 self.wire_bytes += rec.origlen
-                self._recent.append((self.packets, rec.ts, rec.data, rec.origlen))
+                said = self._shown and self._shown.add(self.packets, rec, self.linktype)
                 if watching:
                     start, count = self._window
                     if now - start >= 1.0:
                         start, count = now, 0
-                    if count < self.ui_max_pps:
+                    # A command is what one watches for: a busy link must not hide it.
+                    most = self.ui_max_pps * (2 if said and said.command else 1)
+                    if count < most:
                         self._batch.append(
                             summarize(
-                                self.packets, rec.ts, rec.data, rec.origlen, self.linktype
+                                self.packets, rec.ts, rec.data, rec.origlen, self.linktype, said
                             ).to_dict()
                         )
                         count += 1
@@ -187,21 +220,25 @@ class PcapRelay:
         self._last_publish = now
         if self._channel is None:
             return
+        news = self._shown.watcher.take_news() if self._shown else {}
         self._channel.publish_threadsafe(
-            {"type": "packets", "items": batch, "undecoded": self.undecoded}
+            {"type": "packets", "items": batch, "undecoded": self.undecoded, **news}
         )
 
-    def recent_summaries(self) -> list[dict[str, Any]]:
+    def so_far(self) -> dict[str, Any]:
         with self._lock:
-            recent = list(self._recent)
-        return [
-            summarize(n, ts, data, origlen, self.linktype).to_dict()
-            for n, ts, data, origlen in recent
-        ]
+            packets = self._shown.packets() if self._shown else []
+        return {"recent": listed(packets, self.linktype), **self.process()}
+
+    def process(self) -> dict[str, Any]:
+        """Every value so far and how many commands."""
+        with self._lock:
+            return self._shown.watcher.everything() if self._shown else {}
 
     def flush_live(self) -> None:
         with self._lock:
-            if self._batch:
+            watching = self._channel is not None and self._channel.subscribers > 0
+            if self._batch or (watching and self._shown and self._shown.watcher.news):
                 self._publish_locked(time.monotonic())
 
     @property
