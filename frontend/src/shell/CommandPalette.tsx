@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Dialog as RDialog } from 'radix-ui';
 import { useCommandState } from 'cmdk';
 import { useNavigate } from 'react-router';
@@ -87,6 +88,8 @@ export function CommandPalette({ scope, onNavigate, onSave, onDeploy }: CommandP
   const navigate = useNavigate();
   const { requestAdd } = useAddEntity();
   const st = useAppStore.getState;
+  /** What had the keyboard before, a terminal for one: it gets it back. */
+  const from = useRef<HTMLElement | null>(null);
 
   const close = () => st().setCommandPaletteOpen(false);
   const run = (fn: () => void) => () => { close(); fn(); };
@@ -112,7 +115,15 @@ export function CommandPalette({ scope, onNavigate, onSave, onDeploy }: CommandP
     <RDialog.Root open={open} onOpenChange={(o) => st().setCommandPaletteOpen(o)}>
       <RDialog.Portal>
         <RDialog.Overlay className={cn('fixed inset-0 bg-black/40 animate-fade', LAYER.overlay)} />
-        <RDialog.Content className={cn('fixed left-1/2 top-[12vh] w-[calc(100vw-32px)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-elevated shadow-lg outline-none animate-pop', LAYER.palette)}>
+        <RDialog.Content
+          className={cn('fixed left-1/2 top-[12vh] w-[calc(100vw-32px)] max-w-xl -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-elevated shadow-lg outline-none animate-pop', LAYER.palette)}
+          onOpenAutoFocus={() => { from.current = document.activeElement as HTMLElement | null; }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            // Unless the chosen action has taken it, as a dialog does.
+            if (document.activeElement === document.body) from.current?.focus();
+          }}
+        >
           <RDialog.Title className="sr-only">Command palette</RDialog.Title>
           <RDialog.Description className="sr-only">Search entities and actions</RDialog.Description>
           <Command loop>

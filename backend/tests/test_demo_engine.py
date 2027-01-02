@@ -220,7 +220,11 @@ class Typing:
         for _ in range(200):
             if end in self.seen:
                 break
-            self.seen += self.ws.receive_text()
+            message = self.ws.receive()
+            if message["type"] == "websocket.close":
+                assert end == "<closed>", self.seen
+                return self.seen
+            self.seen += message.get("text") or message["bytes"].decode()
         at = self.seen.index(end) + len(end)
         shown, self.seen = self.seen[:at], self.seen[at:]
         return shown
@@ -251,7 +255,7 @@ def test_a_terminal_like_a_real_one(client, demo):
         t.type("cd /s\t\r")
         t.until("root@host_a:/srv# ")
         t.type("exit\r")
-        t.until("[session ended]")
+        t.until("<closed>")
 
 
 def test_a_destroyed_lab_ends_its_terminals(client, demo, wait_jobs):
@@ -259,7 +263,7 @@ def test_a_destroyed_lab_ends_its_terminals(client, demo, wait_jobs):
         t = Typing(ws)
         t.until("# ")
         client.post(f"/api/v1/topologies/{demo}/destroy")
-        t.until("[session ended]")
+        t.until("<closed>")
     wait_jobs()
 
 

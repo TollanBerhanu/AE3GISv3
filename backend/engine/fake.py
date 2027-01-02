@@ -48,7 +48,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from domain.pcap import global_header, record
 from domain.plan import LabPlan
@@ -67,6 +67,7 @@ from engine.base import (
     NodeRuntimeInfo,
     NodeStatus,
     Progress,
+    Shell,
     SidecarInfo,
     SidecarSpec,
     normalize_ref,
@@ -80,9 +81,6 @@ from engine.fake_helpers import (
     fake_container_id,
 )
 from engine.kathara.naming import lab_hash as hash_for_name
-
-if TYPE_CHECKING:
-    from fastapi import WebSocket
 
 LOCAL_PREFIX = "ae3gis.local/"
 
@@ -627,10 +625,8 @@ class FakeEngine:
         sidecar.start()
         return sidecar
 
-    async def open_terminal(
-        self, websocket: WebSocket, state: EngineState, node_id: str, container: str
-    ) -> None:
-        await websocket.send_text("Terminals need a real lab.\r\n")
+    async def open_shell(self, state: EngineState, node_id: str, container: str) -> Shell:
+        raise LookupError("Terminals need a real lab.")
 
     async def exec_stream(self, state: EngineState, node_id: str, argv: list[str]) -> FakeExec:
         lab = self._lab_for(state)

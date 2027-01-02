@@ -12,7 +12,7 @@ import asyncio
 import time
 from collections.abc import Callable
 from ipaddress import IPv4Address
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from domain.images import LABEL_FINGERPRINT
 from domain.pcap import global_header, record
@@ -25,9 +25,6 @@ from engine.demo.node import Files, Node
 from engine.demo.shell import Shell, Streams
 from engine.demo.terminal import Terminal
 from engine.fake import LOCAL_PREFIX, FakeEngine, FakeExec, FakeSidecar, _Lab
-
-if TYPE_CHECKING:
-    from fastapi import WebSocket
 
 MARKERS = ("AE3GIS_BG", "AE3GIS_EX")
 START_S = 0.25  # one device; a large lab takes START_MAX_S in all
@@ -180,11 +177,8 @@ class DemoEngine(FakeEngine):
     async def resolve_container(self, state: EngineState, node_id: str) -> str:
         return self._device(state, node_id)[1].plan.machine_name
 
-    async def open_terminal(
-        self, websocket: WebSocket, state: EngineState, node_id: str, container: str
-    ) -> None:
-        _, node = self._device(state, node_id)
-        await Terminal(websocket, node).run()
+    async def open_shell(self, state: EngineState, node_id: str, container: str) -> Terminal:
+        return Terminal(self._device(state, node_id)[1])
 
     async def exec_stream(self, state: EngineState, node_id: str, argv: list[str]) -> FakeExec:
         lab, node = self._device(state, node_id)

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useReactFlow } from '@xyflow/react';
-import { hasMod, isEditableTarget } from '@/lib/keyboard';
+import { hasMod, isEditableTarget, passesTerminal } from '@/lib/keyboard';
 import { FIT } from '../constants';
 
 export interface CanvasHotkeyHandlers {
@@ -19,12 +19,13 @@ export interface CanvasHotkeyHandlers {
   toggleInspector?: () => void;
 }
 
-/** Global editor shortcuts, ignored while typing in inputs or inside overlays. */
+/** Global editor shortcuts, ignored while typing in inputs or inside overlays (in a
+ *  terminal some go on working, on a Mac: `passesTerminal`). */
 export function useCanvasHotkeys(h: CanvasHotkeyHandlers) {
   const { fitView, zoomIn, zoomOut } = useReactFlow();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isEditableTarget(e)) return;
+      if (isEditableTarget(e) && !passesTerminal(e)) return;
       const mod = hasMod(e);
       const key = e.key.toLowerCase();
 

@@ -282,8 +282,8 @@ main.py           create_app(settings, engine) — the only entry point
 | Directory | Contains | Depends on |
 |---|---|---|
 | `api/` | `accounts` (/auth), `classroom` (/class), `users` (/users: staff accounts), `access` (who may touch what), `topologies`, `deployment`, `jobs`, `images`, `captures`, `traffic`, `monitors`, `benchmarks`, `system`, `catalog`, `presets`, `deps`, `errors`, `schemas` | services, domain |
-| `services/` | `accounts`, `topologies`, `deployment`, `link_conditions`, `jobs` (+ `joblogs`), `images`, `sources`, `reconcile`, `events`, `capture`, `traffic`, `monitor`, `netns_driver`, `benchmark` | domain, engine, db |
-| `domain/` | `topology` (read helpers), `selectors`, `validation`, `plan`, `images` (fingerprints, statuses), `export/`, `monitor`, `telemetry`, `traffic/` (iperf3, patterns, summary), `generator`, `benchmark` | catalog only |
+| `services/` | `accounts`, `topologies`, `deployment`, `link_conditions`, `jobs` (+ `joblogs`), `images`, `sources`, `reconcile`, `events`, `capture`, `traffic`, `monitor`, `netns_driver`, `terminals`, `benchmark` | domain, engine, db |
+| `domain/` | `topology` (read helpers), `selectors`, `validation`, `plan`, `images` (fingerprints, statuses), `export/`, `monitor`, `telemetry`, `traffic/` (iperf3, patterns, summary), `scrollback` (what a terminal printed), `generator`, `benchmark` | catalog only |
 | `engine/` | `base` (protocol), `kathara/`, `fake` (+ `fake_helpers`), `demo/` (simulated labs), `docker_sidecar`, `docker_build`, `terminal` | domain |
 | `db/` | `models`, `session`, `migrations/` | — |
 
@@ -337,7 +337,8 @@ rather than matching message text.
 | `POST /topologies/generate` | A topology from a few numbers (the benchmarks' generator) |
 | `POST/GET /benchmarks`, `GET /benchmarks/{id}[/report.md\|/export]` | Sweeps, climbs, image censuses, traffic matrices (§5.8) |
 | `GET /system/health`, `/system/labs`, `/system/environment`, `POST /system/reconcile`, `/system/labs/{hash}/purge` | Operations |
-| `WS /topologies/ws/{id}/exec/{container_id}` | Interactive shell |
+| `WS /topologies/ws/{id}/exec/{container_id}?browser=` | Interactive shell: this browser's from before, or a new one (§7.3) |
+| `GET /topologies/{id}/terminals?browser=` | The shells this browser still has on the lab |
 | `WS /topologies/ws/{id}/captures/{job}`, `…/traffic/{job}`, `…/monitors/{job}`, `…/scenario/{job}`, `…/datasets/{job}` | Live packets / flow samples / monitor sweeps / scenario step output / a recording or build |
 | `GET\|POST /topologies/{id}/webui/{node}/{path}` | Relay a node's own web UI to the browser (§5.9) |
 | `GET /agent/status`, `GET/POST /agent/chats`, `GET/PATCH/DELETE /agent/chats/{id}` | The agent: what the caller gets, their chats (§5.11) |
@@ -1564,7 +1565,14 @@ inspector and, while open, the Tutorials section stacked above it (each
 closable on its own; one structure for every combination, so toggling one never
 remounts the other). The dock (`features/dock/Dock.tsx`) holds typed tabs
 (terminal, capture, traffic, monitor) that stay mounted, so live streams keep
-buffering while another tab is shown.
+buffering while another tab is shown. Its tabs are a tab list: <kbd>Tab</kbd> reaches
+the one shown, arrows move, <kbd>Delete</kbd> closes, <kbd>Enter</kbd> goes into a
+terminal. A terminal takes every key but two kinds (`lib/keyboard.ts`): on a Mac the
+app's <kbd>⌘K</kbd>, <kbd>⌘S</kbd>, <kbd>⌘B</kbd> and <kbd>⌘I</kbd>, which no shell sees,
+and everywhere <kbd>Ctrl+Shift+E</kbd>, which goes back to the dock's tabs; the dock and
+the terminal's accessible description say so. A terminal one opens takes the keyboard
+(`terminalToFocus`), one a tutorial or the agent opens doesn't. The minimap is hidden
+while the canvas is low, as with the dock open on a laptop.
 
 The top bar is a CSS *container*: what it folds away (names of buttons, undo,
 search) depends on the room left beside the agent panel, not on the window. It
@@ -1738,8 +1746,9 @@ when a step fails); the author edits it in the notebook's Edit mode.
   `savedTopology` — immer copies only what an edit touches).
 - **Progress** (which steps ran, when, and each cell's status) is in the `tutorial`
   slice. Which steps ran is also kept in the browser as long as the same lab is up
-  (§6.10); a cell's status isn't, since terminals don't survive a reload either. It
-  resets when another topology is opened.
+  (§6.10); a cell's status isn't, though the terminal it ran in is still there after a
+  reload (§7.3) and knows whether a command holds it. It resets when another topology is
+  opened.
 
 ### 6.7 The agent sidebar
 
@@ -1998,18 +2007,47 @@ anyway. **Do not remove that line.**
 
 ### 7.3 Terminals
 
-A terminal is the engine's (`DeploymentEngine.open_terminal`). For Kathará,
-`engine/terminal.py` bridges a browser xterm.js WebSocket to `docker exec -it`
-through a PTY, with window-size messages forwarded as `SIGWINCH`; the demo's
-engine has a shell of its own (§7.4).
-Terminals require a deployed topology — there is otherwise nothing to attach to.
+A shell is the engine's (`DeploymentEngine.open_shell` → `Shell`: read, write, resize,
+hang up). For Kathará, `engine/terminal.py` is `docker exec -it` behind a PTY, read and
+written by the event loop, without a thread; the demo's engine has a shell of its own
+(§7.4). Terminals require a deployed topology — there is otherwise nothing to attach to.
+
+**A shell outlives its WebSocket** (`services/terminals.py`). It belongs to a person in
+their browser on one node: the key is the user plus a random id the browser keeps in its
+`localStorage` (`browserId()`), always both, so that people who share an account, or have
+none, don't end up in each other's. When the WebSocket goes, the shell stays and is read
+on; the last 256 KB it printed are kept (`domain/scrollback.py`), and whoever comes back
+with the same key gets them again, in an editor followed by a resize, on which it draws
+its screen. `GET /topologies/{id}/terminals` lists them, and the editor opens those no
+other tab shows when a topology is opened (`features/terminal/restore.ts`). One browser
+tab shows a shell at a time: the next takes it over, and the first says so (close code
+4009) until someone presses Enter in it.
+
+How a shell ends:
+
+- Its terminal is closed in the dock (the message `end`): the shell and what runs in the
+  foreground end. **What runs in the background keeps its terminal**, read on by the
+  backend. Otherwise a web server started with `&` still shows in `ps` but answers
+  nobody, since it fails to write its log. So the process Docker made the terminal for
+  isn't the shell but a *keeper* that starts it and then waits until no program uses the
+  terminal: Docker closes a terminal when that process ends, and no sooner.
+- Nobody came back to it for `LEFT_ALONE_S` (30 minutes), unless something runs in its
+  background.
+- Its lab goes, or the backend stops. Programs in the background survive the latter
+  (Docker reads on what they print), but a new backend doesn't know the old shells.
+  After a crash they stay in their node until the lab is destroyed.
+- One person has at most `MAX_PER_PERSON`; the one left alone longest makes room first.
+
+Nobody looking, a shell is read at 256 KB a second once it printed a megabyte, so a `yes`
+left behind waits instead of keeping a CPU core busy. Once it is over it is read
+quickly to its end: dockerd holds up every other `docker exec` in a container while one
+that ended still has output to hand over.
 
 In the browser a terminal **session** (xterm instance + WebSocket) lives in
 `features/terminal/sessions.ts`, not in the component that shows it: the dock
-view only attaches and detaches it. So minimizing the dock, clicking the active
-tab or leaving the editor keeps the shell — and whatever runs in it — alive; a
-session ends when its dock tab closes, and reconnects to a fresh shell when the
-topology or its deploy status changes. Sessions are also what tutorials type
+view only attaches and detaches it. Closing its dock tab ends the shell;
+`disposeAllSessions` (signing out, another topology) only lets go. A lost connection is
+tried again by itself. Sessions are also what tutorials type
 into (§6.6). PTY output is written to xterm as bytes, so UTF-8 split across
 chunks decodes correctly.
 
@@ -2021,7 +2059,10 @@ environment; BusyBox ash gets `PS1` and `PS2` (`D` without an exit code, `P`; no
 start) through `ENV`. The session consumes them (`registerOscHandler`, never drawn)
 and tracks whether a command holds the shell; a prompt counts as "over" only
 when no next command starts within 150 ms, which keeps a multi-line paste one
-run. An image whose rc files replace these prints nothing and nothing is
+run. The backend reads them too: coming back, the browser ignores every marker in what was
+printed before (and doesn't answer what programs asked the terminal then), and takes from
+the first message whether a command holds the shell now. An image whose rc files replace
+these prints nothing and nothing is
 claimed. A shell reached from inside (`ssh`) prints none either, so the outer
 command stays "running" for as long as the session is open, which is true.
 
@@ -2041,8 +2082,8 @@ prints is canned where a lesson could tell; it follows from the lab:
 - `shell.py` reads a command line (quotes, pipes, redirections, `&&`, `&`, `$(…)`);
   `commands.py` has the programs. What isn't there says so: an unknown program, an
   option or a loop is refused, never half done.
-- `terminal.py` is the line editor behind the WebSocket. It prints the prompt markers
-  of §7.3, so tutorials work unchanged.
+- `terminal.py` is the line editor behind the WebSocket, a `Shell` like a real one. It
+  prints the prompt markers of §7.3, so tutorials work unchanged.
 - `frames.py` makes the packets that cross a link, for captures and recordings.
 
 CPU, memory and throughput are made up. The fake helpers ask the engine how the

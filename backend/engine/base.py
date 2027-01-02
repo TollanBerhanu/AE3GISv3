@@ -10,12 +10,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from domain.plan import LabPlan
-
-if TYPE_CHECKING:
-    from fastapi import WebSocket
 
 Progress = Callable[[str], None]
 
@@ -214,6 +211,32 @@ class ExecStream(Protocol):
 
     async def remove(self) -> None:
         """Stop reading and release the stream (idempotent)."""
+        ...
+
+
+class Shell(Protocol):
+    """An interactive shell in a node and its terminal, whoever looks at it
+    (``services/terminals.py``). It prints prompt markers (``engine/terminal.py``),
+    ``SHELL_OVER`` once it has ended. Its terminal stays open after that for as long as
+    programs it left in the background use it: closed, every line they print fails."""
+
+    async def read(self) -> bytes:
+        """What was printed next, or nothing once the terminal is closed. What isn't
+        read makes the programs wait."""
+        ...
+
+    def write(self, data: bytes) -> None: ...
+
+    def resize(self, cols: int, rows: int) -> None: ...
+
+    async def hang_up(self, *, if_idle: bool = False) -> bool:
+        """End the shell and what runs in the foreground; the background goes on.
+        ``if_idle``: not while there is anything in the background. False when it wasn't
+        done (that, or the node can't be reached now)."""
+        ...
+
+    async def close(self) -> None:
+        """Free what this process holds for it. The last call."""
         ...
 
 
@@ -429,11 +452,9 @@ class DeploymentEngine(Protocol):
         """
         ...
 
-    async def open_terminal(
-        self, websocket: WebSocket, state: EngineState, node_id: str, container: str
-    ) -> None:
-        """Bridge an accepted WebSocket to an interactive shell in a node, until
-        either side ends. ``container`` is what ``resolve_container`` gave."""
+    async def open_shell(self, state: EngineState, node_id: str, container: str) -> Shell:
+        """Start an interactive shell in a node. ``container`` is what
+        ``resolve_container`` gave."""
         ...
 
     async def exec_output(

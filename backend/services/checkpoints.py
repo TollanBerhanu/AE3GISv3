@@ -296,6 +296,7 @@ class Checkpoints:
         runner.set_result(job_id, {"checkpoint_id": record["id"]})
 
     async def run_restore(self, runner: JobRunner, job_id: str) -> None:
+        assert runner.terminals is not None
         with runner.session_factory() as db:
             job = db.get(Job, job_id)
             topology_id, params = job.topology_id, job.params
@@ -316,6 +317,7 @@ class Checkpoints:
             try:
                 async with runner.step(job_id, "undeploy"):
                     await runner.engine.destroy(state)
+                    runner.terminals.lab_gone(topology_id)
                     await deployment.check_gone(runner, job_id, state, step="undeploy")
             except Exception:
                 self._set_status(topology_id, "error")

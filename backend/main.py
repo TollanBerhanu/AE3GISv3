@@ -74,6 +74,7 @@ from services.live import LiveHub
 from services.registries import RegistryManager
 from services.sources import Sources
 from services.submissions import Submissions
+from services.terminals import Terminals
 
 # Job kinds whose artifacts are kept until deleted, never garbage-collected
 # (datasets: a recording's pcaps and ledger, a build's tables).
@@ -146,6 +147,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     runner.exercises = ExerciseRuns(runner)
     runner.ai_student = AiStudent(runner)
     runner.classes = ClassLive(runner)
+    runner.terminals = Terminals()
     image_manager = ImageManager(settings, runner, Sources(settings, node_catalog.sources()))
     image_manager.register()
     runner.images = image_manager
@@ -219,6 +221,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
             task.cancel()
         runner.exercises.cancel_all()
         runner.ai_student.cancel_all()
+        await runner.terminals.shutdown()
         # Long builds are cancelled rather than awaited, so a restart (or a dev
         # reload) does not hang on them; everything else finishes.
         await runner.shutdown(cancel_kinds=SHUTDOWN_CANCEL_KINDS, stop_kinds=SHUTDOWN_STOP_KINDS)
@@ -240,6 +243,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     app.state.artifacts = artifacts
     app.state.live = runner.live
     app.state.pulse = pulse
+    app.state.terminals = runner.terminals
     app.state.login_limiter = accounts.LoginLimiter()
 
     app.add_middleware(

@@ -1,12 +1,14 @@
 // Terminal sessions live here, not in the component that shows them. A dock
 // remount (minimize, restore, leaving the editor) only detaches the view, so
 // the shell — and whatever was started in it, e.g. an ssh — keeps running.
-// A session ends when its dock tab closes; it reconnects (a fresh shell) when
-// the topology or its deploy status changes, as the terminal always has.
+// The shell itself is the backend's (`services/terminals.py`): it outlives the
+// connection, so a page reload, a lost connection or another browser tab finds it
+// again, with what it printed. It ends when its dock tab is closed.
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { execWsPath, wsUrl } from '@/api/client';
 import { useAppStore } from '@/store';
+import { disposeSession, sessions } from './registry';
 
 /** A new shell counts as ready once its first output has gone quiet for this long… */
 const READY_QUIET_MS = 300;
@@ -21,6 +23,22 @@ const IDLE_SETTLE_MS = 150;
 const OSC_SHELL = 133;
 /** What a shell reports for a command ended with Ctrl-C. */
 const CTRL_C = 130;
+
+/** Why the backend closed a terminal (`services/terminals.py`). */
+const SHELL_ENDED = 4000;
+const TAKEN_OVER = 4009;
+/** A lost connection is tried again after 1, 2, 4… seconds, at most this long apart. */
+const RETRY_MAX_MS = 15000;
+
+/** What the backend says first: whether the shell was there already. If so, the next
+ *  bytes are what it printed before, and the rest says how it stands after them. */
+interface ShellHello {
+  type: 'shell';
+  resumed: boolean;
+  markers: boolean;
+  busy: boolean;
+  exit: number | null;
+}
 
 /** How a command typed by `runTracked` ended: its exit code (null when the shell
  *  doesn't report one), or null when the session lost track of it (it closed). */
@@ -87,6 +105,16 @@ export class TerminalSessionHandle {
   private waiters = new Set<(ok: boolean) => void>();
   private lookToken = 0;
   private disposed = false;
+  /** What a shell found again printed comes next. */
+  private hello: ShellHello | null = null;
+  /** It is being written to the screen: none of it happens now. */
+  private replaying = false;
+  /** The connection was lost, and is tried again. */
+  private lost = false;
+  private retries = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private name = '';
+  private hintId: string | undefined;
   /** The shell prints prompt markers (seen at least one). */
   private integrated = false;
   /** A command holds the shell (between a start and the prompt coming back). */
@@ -108,7 +136,7 @@ export class TerminalSessionHandle {
     this.wrapper = document.createElement('div');
     this.wrapper.style.height = '100%';
     this.wrapper.style.width = '100%';
-    this.term.onData((d) => { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(d); });
+    this.term.onData((d) => this.onInput(d));
     this.term.onResize(() => this.sendResize());
     // Consumed here, so the markers are never drawn.
     this.term.parser?.registerOscHandler(OSC_SHELL, (data) => { this.onMarker(data); return true; });
@@ -122,8 +150,30 @@ export class TerminalSessionHandle {
     if (!this.opened) {
       this.term.open(this.wrapper);
       this.opened = true;
+      this.labelInput();
     }
     this.fit();
+  }
+
+  /** What a screen reader says on entering it: its device, and how to leave. */
+  describe(name: string, hintId?: string): void {
+    this.name = name;
+    this.hintId = hintId;
+    this.labelInput();
+  }
+
+  private labelInput(): void {
+    const input = this.term.textarea;
+    if (!input) return;
+    // Not on the way of Tab, which would end in here: one goes in from its dock tab.
+    input.tabIndex = -1;
+    if (this.name) input.setAttribute('aria-label', `Terminal on ${this.name}`);
+    if (this.hintId) input.setAttribute('aria-describedby', this.hintId);
+  }
+
+  /** Put the keyboard in it. */
+  focus(): void {
+    this.term.focus();
   }
 
   /** Take the terminal off screen; the shell keeps running. */
@@ -199,12 +249,13 @@ export class TerminalSessionHandle {
   }
 
   /** Resolves true once the shell can take input: immediately for a running
-   *  session, after its first output settles for a new one. A closed session
-   *  (e.g. after `exit`) is reopened first. False when there is no shell to reach. */
+   *  session, after its first output settles for a new one. A closed session (after
+   *  `exit`, or taken over by another tab) is reopened first. False when there is no
+   *  shell to reach. */
   whenReady(): Promise<boolean> {
     if (this.disposed || !this.deployedKey()) return Promise.resolve(false);
     const state = this.ws?.readyState;
-    if (state !== WebSocket.OPEN && state !== WebSocket.CONNECTING) this.connect(false);
+    if (state !== WebSocket.OPEN && state !== WebSocket.CONNECTING) this.connect();
     if (this.ready) return Promise.resolve(true);
     return new Promise((resolve) => this.waiters.add(resolve));
   }
@@ -220,18 +271,21 @@ export class TerminalSessionHandle {
       this.term.writeln('\x1b[33mTopology is not deployed. Deploy it to open a shell.\x1b[0m');
       return;
     }
-    this.connect(true);
+    this.connect();
   }
 
-  dispose(): void {
+  /** `end`: the terminal was closed, so its shell ends too; else only this page lets go. */
+  dispose(end = false): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (end) this.endShell();
     this.close();
     this.wrapper.remove();
     this.term.dispose();
   }
 
   private onMarker(data: string): void {
+    if (this.replaying) return; // a command of back then: the backend says how it ended
     const [kind, code] = data.split(';');
     if (kind === 'C') {
       this.integrated = true;
@@ -278,11 +332,10 @@ export class TerminalSessionHandle {
     return backendId && deployStatus === 'deployed' ? `${backendId}|deployed` : null;
   }
 
-  private connect(fresh: boolean): void {
+  private connect(): void {
     const backendId = useAppStore.getState().backendId;
     if (!this.deployedKey() || !backendId) return;
     this.close();
-    if (!fresh) this.term.write('\r\n');
     const ws = deps.createSocket(wsUrl(execWsPath(backendId, this.containerId)));
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
@@ -291,17 +344,8 @@ export class TerminalSessionHandle {
       this.maxTimer = setTimeout(() => this.markReady(), READY_MAX_MS);
     };
     ws.onmessage = (ev: MessageEvent<string | ArrayBuffer>) => {
-      if (typeof ev.data === 'string') {
-        // Status lines from the bridge ("Connecting to …", errors), not the shell.
-        if (ev.data !== '{"type":"ping"}') this.term.write(ev.data);
-        return;
-      }
-      // Raw PTY bytes: xterm decodes UTF-8 across chunk boundaries.
-      this.term.write(new Uint8Array(ev.data));
-      if (!this.ready) {
-        if (this.quietTimer) clearTimeout(this.quietTimer);
-        this.quietTimer = setTimeout(() => this.markReady(), READY_QUIET_MS);
-      }
+      if (typeof ev.data === 'string') this.onText(ev.data);
+      else this.onOutput(new Uint8Array(ev.data));
     };
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
@@ -309,23 +353,100 @@ export class TerminalSessionHandle {
       this.clearTimers();
       this.ready = false;
       this.shellGone();
-      this.term.writeln(`\r\n\x1b[90m[connection closed] code=${ev.code}\x1b[0m`);
+      this.onClosed(ev.code);
       this.settle(false);
     };
-    ws.onerror = () => { if (this.ws === ws) this.term.writeln('\r\n\x1b[31m[websocket error]\x1b[0m'); };
+  }
+
+  private onInput(data: string): void {
+    // The terminal answers what programs ask it (where the cursor is). In a replay they
+    // asked long ago, and the answer would be typed into the shell.
+    if (this.replaying) return;
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(data);
+    else if (!this.ws && data.includes('\r')) this.connect();
+  }
+
+  private onText(text: string): void {
+    const hello = parseHello(text);
+    if (!hello) {
+      // A line from the backend ("Connecting to …", errors), not the shell.
+      if (text !== '{"type":"ping"}') this.term.write(text);
+      return;
+    }
+    if (hello.resumed) {
+      this.term.reset(); // all of it comes again
+      this.hello = hello;
+    } else if (this.lost) this.notice('The shell from before has ended. This is a new one.');
+    this.lost = false;
+    this.retries = 0;
+  }
+
+  /** Raw PTY bytes: xterm decodes UTF-8 across chunk boundaries. */
+  private onOutput(data: Uint8Array): void {
+    const { hello, ws } = this;
+    this.hello = null;
+    if (hello) {
+      this.replaying = true;
+      this.term.write(data, () => {
+        this.replaying = false;
+        if (this.ws !== ws) return;
+        this.integrated = hello.markers;
+        this.lastExit = hello.exit;
+        this.setBusy(hello.busy);
+        this.markReady();
+      });
+      return;
+    }
+    this.term.write(data);
+    if (!this.ready) {
+      if (this.quietTimer) clearTimeout(this.quietTimer);
+      this.quietTimer = setTimeout(() => this.markReady(), READY_QUIET_MS);
+    }
+  }
+
+  private onClosed(code: number): void {
+    if (code === SHELL_ENDED) this.notice('The shell ended. Press Enter for a new one.');
+    else if (code === TAKEN_OVER) this.notice('This terminal is open in another tab now. Press Enter to bring it back here.');
+    else if (code >= 4000) this.notice('Press Enter to try again.'); // why was said before
+    else {
+      if (!this.lost) this.notice('Connection lost. Trying again…');
+      this.lost = true;
+      this.retryTimer = setTimeout(() => this.connect(), Math.min(1000 * 2 ** this.retries++, RETRY_MAX_MS));
+    }
+  }
+
+  /** A line of ours under what the shell printed (not on an editor's screen). */
+  private notice(text: string): void {
+    const leave = this.term.buffer?.active.type === 'alternate' ? '\x1b[?1049l' : '';
+    this.term.write(`${leave}\x1b[0m\x1b[?25h\r\n\x1b[90m${text}\x1b[0m\r\n`);
   }
 
   private close(): void {
     const ws = this.ws;
     this.ws = null;
+    this.hello = null;
     this.clearTimers();
     this.ready = false;
     this.shellGone();
     if (ws) {
-      ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+      ws.onopen = ws.onmessage = ws.onclose = null;
       ws.close();
     }
     this.settle(false);
+  }
+
+  /** Tell the backend that nobody will come back to it. */
+  private endShell(): void {
+    const ws = this.ws;
+    if (!ws) return; // another tab has it, or it is out of reach
+    this.ws = null;
+    ws.onmessage = ws.onclose = null;
+    const end = () => {
+      ws.send('{"type":"end"}');
+      ws.close();
+    };
+    if (ws.readyState === WebSocket.OPEN) end();
+    else ws.onopen = end;
   }
 
   /** The shell ended: nothing runs in it any more, and a tracked run is lost. */
@@ -354,7 +475,8 @@ export class TerminalSessionHandle {
   private clearTimers(): void {
     if (this.quietTimer) clearTimeout(this.quietTimer);
     if (this.maxTimer) clearTimeout(this.maxTimer);
-    this.quietTimer = this.maxTimer = null;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.quietTimer = this.maxTimer = this.retryTimer = null;
   }
 
   private sendResize(): void {
@@ -364,18 +486,21 @@ export class TerminalSessionHandle {
   }
 }
 
-const sessions = new Map<string, TerminalSessionHandle>();
+function parseHello(text: string): ShellHello | null {
+  return /^\{"type":\s*"shell"/.test(text) ? (JSON.parse(text) as ShellHello) : null;
+}
+
 let installed = false;
 
-/** Follow the store once: closed dock tabs end their session; a topology or
- *  deploy-status change reconnects every session. */
+/** Follow the store once: a closed dock tab ends its session and its shell; a topology
+ *  or deploy-status change reconnects every session. */
 function install(): void {
   if (installed) return;
   installed = true;
   useAppStore.subscribe((s, prev) => {
     if (s.dockTabs !== prev.dockTabs) {
       const open = new Set(s.dockTabs.map((t) => t.id));
-      for (const id of [...sessions.keys()]) if (!open.has(id)) disposeSession(id);
+      for (const id of [...sessions.keys()]) if (!open.has(id)) disposeSession(id, true);
     }
     if (s.backendId !== prev.backendId || s.deployStatus !== prev.deployStatus) {
       for (const session of sessions.values()) session.sync();
@@ -396,14 +521,4 @@ export function acquireSession(tabId: string, containerId: string): TerminalSess
 
 export function getSession(tabId: string): TerminalSessionHandle | undefined {
   return sessions.get(tabId);
-}
-
-export function disposeSession(tabId: string): void {
-  sessions.get(tabId)?.dispose();
-  sessions.delete(tabId);
-}
-
-/** Tests: end every session. */
-export function disposeAllSessions(): void {
-  for (const id of [...sessions.keys()]) disposeSession(id);
 }
