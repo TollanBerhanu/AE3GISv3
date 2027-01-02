@@ -1043,6 +1043,20 @@ records, `services/exercise_runs.py` what runs in a lab.
   FORWARD` on the firewall and a text in what it prints, but it knows one device
   and one tool: the same rule written differently, with `nft`, or on another
   device isn't found. Use it with a reach check, for a goal that names the device.
+- **Different for each student** (`per_student`,
+  [`domain/exercise_values.py`](../backend/domain/exercise_values.py)). The author names a
+  value (a number in a range, a random code, or one of a list) and writes `{{name}}` in
+  the instructions, goals, checks, accepted answers, solutions and setup commands; the
+  title is everyone's. A student's value is an HMAC of this server's secret
+  (`app_settings`), the topology, the person and the name, so nothing is stored per
+  student, it is the same each time they start over and in every exercise of the topology
+  that has the name, and nobody can work it out. `services.exercises.theirs` is the one
+  place that fills them in, and everything a student, the tutor or a check sees goes through
+  it. "Try it now" and "Test this exercise" use the author's own, the AI student has its
+  own. Changing a value's range gives everyone a new one, also in the middle of a try: what
+  the setup already planted in a lab is then the old one. A submitted try keeps the
+  values it had (`exercise_tries.own_values`), which the instructor sees beside the answers
+  and in the CSV.
 - **Results only after Submit** (`results_at_submit`, off by default). Until then
   no goal says whether it is met, not even to the tutor: an answer can be changed
   or taken back, `check` is refused (409 `results_at_submit`), and Submit looks at
@@ -1884,8 +1898,9 @@ library ("2 to read", or "4 submitted") and from an opened lab, whose `Submissio
 says whose it is and that their programs aren't running. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what
 every exercise needs; a goal's hint, explanation and solution are in its ⋯ menu until
-they exist, and the time limit, tutor, when results show and lab preparation under
-More options. **Try with an AI student…** (the exercise's ⋯ menu, for whoever has the
+they exist, and the time limit, tutor, when results show, lab preparation and what
+differs per student (`PerStudent`) under More options; a `{{name}}` written anywhere that
+isn't a value yet says so, with a button that makes it one. **Try with an AI student…** (the exercise's ⋯ menu, for whoever has the
 agent) opens `AiTrySheet`: what it does, then its steps live, then goal by goal what it met
 and which words left it guessing. `aiTry.ts` follows the run outside React, so closing the
 sheet only means that a notice says when it is done. An exercise **the agent drafted** opens
@@ -2234,8 +2249,6 @@ Deferred features, with the seams already in place — see
 - **The agent** (§5.11, §6.7) is in: next, conversation compaction for very
   long chats, per-user token budgets, and pushing a tutor's hint into a
   student's terminal.
-- **Exercises** (§5.7d): values that differ per student, and authoring through the
-  agent.
 - More accounts: several classes per instructor (the `classes` table allows
   it), moving a student to another class, sharing lessons between staff, lab
   caps per class.

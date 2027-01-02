@@ -1399,6 +1399,7 @@ def test_the_author_gets_back_everything_they_wrote(school):
         "title": "All of it",
         "instructions": "Look around",
         "goals": [*EXERCISE["goals"], CHOICE],
+        "per_student": [{"name": "port", "kind": "number", "min": 8000, "max": 8999}],
         "time_limit_min": 7,
         "tutor_allowed": True,
         "results_at_submit": True,

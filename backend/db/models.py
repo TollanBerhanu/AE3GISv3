@@ -330,6 +330,8 @@ class Exercise(Base):
     goals = Column(JSON, nullable=False)
     # {steps: [{node, command, keep}], traffic: [...]}: run when a student starts.
     setup = Column(JSON, nullable=True)
+    # [{name, kind, …}]: what differs per student (``domain.exercise_values``).
+    per_student = Column(JSON, nullable=True)
     # Minutes; past it a try counts as over time, nothing is locked. None: no limit.
     time_limit_min = Column(Integer, nullable=True)
     # Whether the AI tutor may help while a student is working on it.
@@ -367,6 +369,8 @@ class ExerciseTry(Base):
     # Set by submitting: the goals and the time limit as they were then.
     goals = Column(JSON, nullable=True)
     time_limit_min = Column(Integer, nullable=True)
+    # And this student's ``per_student`` values, by name.
+    own_values = Column(JSON, nullable=True)
     # [[from, to], ...] (iso): while the class was paused, which doesn't count.
     pauses = Column(JSON, nullable=True)
 

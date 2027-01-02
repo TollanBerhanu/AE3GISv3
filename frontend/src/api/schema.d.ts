@@ -4716,6 +4716,8 @@ export interface components {
              * @default
              */
             instructions: string;
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
             /**
              * Results At Submit
              * @default false
@@ -4785,6 +4787,8 @@ export interface components {
              * @default
              */
             instructions: string;
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
             /**
              * Results At Submit
              * @default false
@@ -4919,6 +4923,8 @@ export interface components {
              * @default
              */
             instructions: string;
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
             /**
              * Results At Submit
              * @default false
@@ -4936,6 +4942,38 @@ export interface components {
             tutor_allowed: boolean;
             /** Version */
             version?: number | null;
+        };
+        /**
+         * ExerciseValue
+         * @description Something each student has their own of: a ``number`` from ``min`` to ``max``, a
+         *     random ``code`` of ``length`` letters and digits, or ``pick``: one of ``options``.
+         *     ``{{name}}`` stands for it in the instructions, the goals and the setup's commands.
+         */
+        ExerciseValue: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "number" | "code" | "pick";
+            /**
+             * Length
+             * @default 8
+             */
+            length: number;
+            /**
+             * Max
+             * @default 100
+             */
+            max: number;
+            /**
+             * Min
+             * @default 1
+             */
+            min: number;
+            /** Name */
+            name: string;
+            /** Options */
+            options?: string[];
         };
         /**
          * ExerciseView
@@ -6275,6 +6313,10 @@ export interface components {
             time_s?: number | null;
             /** Total */
             total: number;
+            /** Values */
+            values?: {
+                [key: string]: string;
+            };
         };
         /** PublishIn */
         PublishIn: {
@@ -6314,7 +6356,7 @@ export interface components {
             /** Node */
             node: string;
             /** Port */
-            port?: number | null;
+            port?: number | string | null;
             /** To */
             to: string;
             /**
@@ -7187,6 +7229,8 @@ export interface components {
         /** TryGoalIn */
         TryGoalIn: {
             goal: components["schemas"]["ExerciseGoal"];
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
         };
         /** TryView */
         TryView: {

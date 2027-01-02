@@ -206,7 +206,8 @@ async def try_goal(
     """Run one goal's check now, saved or not, on your own running lab."""
     if body.goal.check is None:
         raise NotFound("Check")
-    return await runner.exercises.try_goal(db, topo, body.goal.model_dump())
+    sent = body.model_dump()
+    return await runner.exercises.try_goal(db, topo, sent["goal"], sent["per_student"])
 
 
 @router.post(

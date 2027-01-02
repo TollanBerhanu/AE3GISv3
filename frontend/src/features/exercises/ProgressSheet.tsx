@@ -234,6 +234,13 @@ function StudentRows({ exerciseId, student, goals, latest, picked, onPick, open,
                 <Button size="xs" variant="ghost" onClick={onClear}>Clear…</Button>
               </span>
             </div>
+            {Object.keys(reading.values ?? {}).length ? (
+              <dl className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-2xs text-fg-muted" title="Different for each student: what this one has" aria-label={`What is ${student.username}’s own`}>
+                {Object.entries(reading.values ?? {}).map(([name, value]) => (
+                  <div key={name} className="flex min-w-0 gap-1"><dt>{name}</dt><dd className="break-all font-mono text-fg">{value}</dd></div>
+                ))}
+              </dl>
+            ) : null}
             <ol className="space-y-1.5">
               {reading.goals.map((g, i) => <GoalDetail key={`${reading.number}/${g.id}`} exerciseId={exerciseId} userId={student.id} t={reading} goal={g} number={i + 1} onChanged={onChanged} />)}
             </ol>
