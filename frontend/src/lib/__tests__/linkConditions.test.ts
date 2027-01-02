@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TopologyData } from '@/types/topology';
-import { CONDITION_PRESETS, conditionChanges, conditionsLabel, presetOf, withConditions } from '../linkConditions';
+import twoSubnets from '../../../../backend/presets/two-subnet-demo.json';
+import { CONDITION_CHOICES, CONDITION_PRESETS, conditionChanges, conditionsLabel, presetOf, withConditions } from '../linkConditions';
 
 const wan = CONDITION_PRESETS[0].conditions;
 
@@ -38,4 +39,11 @@ describe('link conditions', () => {
     expect(withConditions(plain, { c1: wan })).toEqual(slow);
     expect(withConditions(slow, { c1: null })).toEqual(plain);
   });
+});
+
+it('is called in the first tutorial what the menu calls it', () => {
+  const last = twoSubnets.topology.tutorials[0].cells.at(-1)!.source!;
+  const names = CONDITION_CHOICES.map((c) => c.name);
+  const said = names.filter((n) => last.includes(`*${n}*`)).sort((a, b) => last.indexOf(a) - last.indexOf(b));
+  expect(said).toEqual(['Satellite', 'LAN (no limits)']); // on, and off again
 });
