@@ -114,8 +114,9 @@ export function notifyChangedElsewhere(id: string) {
 }
 
 /** Load a topology into the editor; returns the id actually loaded (a student
- *  opening a published topology gets their copy's), or null on failure. */
-export async function loadTopology(id: string): Promise<string | null> {
+ *  opening a published topology gets their copy's), null when it can't be had,
+ *  or undefined when nobody answered (the app then waits for the server). */
+export async function loadTopology(id: string): Promise<string | null | undefined> {
   return withBusy(async () => {
     try {
       let rec = await api.getTopology(id);
@@ -132,10 +133,25 @@ export async function loadTopology(id: string): Promise<string | null> {
       if (rec.status !== 'idle') startPolling(rec.id);
       return rec.id;
     } catch (err) {
+      if (api.isUnreachable(err)) {
+        useAppStore.getState().setAuth({ authStatus: 'unreachable' });
+        return undefined;
+      }
       toast.error('Could not load topology', { description: api.errorMessage(err) });
       return null;
     }
   });
+}
+
+/** Forget the edits since the last save, an exercise being written included: the
+ *  topology stays in memory, and opening it again would bring them back. */
+export function discardEdits(): void {
+  const st = useAppStore.getState();
+  st.setExerciseDraft(null);
+  if (!st.dirty) return;
+  if (!st.backendId) st.newTopology();
+  else if (st.savedTopology) st.loadTopology(st.savedTopology);
+  else void loadTopology(st.backendId);
 }
 
 export async function deployTopology(): Promise<void> {
@@ -160,6 +176,12 @@ export async function deployTopology(): Promise<void> {
       }
       if (err instanceof api.ApiError && err.code === 'lab_limit') {
         toast.error('Lab limit reached', { description: err.message, duration: 10000 });
+        return;
+      }
+      if (err instanceof api.ApiError && err.code === 'bad_state') {
+        // Deployed (or being destroyed) from another tab: show that instead.
+        toast.info('The lab was already changed from another tab or by someone else');
+        startPolling(id);
         return;
       }
       toast.error('Deploy failed', { description: api.errorMessage(err) });

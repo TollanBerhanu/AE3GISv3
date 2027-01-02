@@ -5641,6 +5641,11 @@ export interface components {
             status: string;
             /** Topology Id */
             topology_id: string;
+            /**
+             * Update Available
+             * @default false
+             */
+            update_available: boolean;
             /** Version */
             version: number;
         };

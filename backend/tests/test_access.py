@@ -122,6 +122,9 @@ def test_a_copy_tracks_its_source_and_resets_to_it(setup):
     r = c.put(f"{V1}/topologies/{published['id']}", json={"data": newer}, headers=cls.admin)
     assert r.status_code == 200
     assert listed()["update_available"] is True
+    # An open editor learns of it from its status poll.
+    runtime = c.get(f"{V1}/topologies/{copy_['id']}/runtime", headers=alice).json()
+    assert runtime["update_available"] is True
 
     # The student's own edits are replaced by the reset.
     c.put(f"{V1}/topologies/{copy_['id']}", json={"name": "mine now"}, headers=alice)

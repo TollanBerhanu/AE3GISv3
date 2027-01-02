@@ -167,7 +167,7 @@ export interface DocumentSlice {
   setSavedState: (saved: SavedState | null) => void;
   setDeployedAt: (deployedAt: string | null) => void;
   setDestroyDialogOpen: (open: boolean) => void;
-  setRecordMeta: (meta: RecordMeta) => void;
+  setRecordMeta: (meta: Partial<RecordMeta>) => void;
 }
 
 /** The account fields of a topology record (classroom mode). */
@@ -178,7 +178,8 @@ export interface RecordMeta {
   updateAvailable: boolean;
 }
 
-export type AuthStatus = 'unknown' | 'signedOut' | 'signedIn';
+/** unreachable: nobody answered, so who this tab is stays open (and its sign-in kept). */
+export type AuthStatus = 'unknown' | 'unreachable' | 'signedOut' | 'signedIn';
 
 /** Who is signed in (classroom mode); see features/auth/actions.ts. Not persisted:
  *  the token lives in api/session.ts. */

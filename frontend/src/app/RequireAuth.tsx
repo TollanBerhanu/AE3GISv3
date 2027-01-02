@@ -7,6 +7,8 @@ import { installImageRefresh } from '@/features/images/imagePolling';
 import { AgentFrame } from '@/features/agent/AgentFrame';
 import { Spinner } from '@/ui';
 
+const RETRY_MS = 3000;
+
 /** Every route but /login: finds out who this tab is signed in as, sends a
  *  signed-out tab to the login page (and back after), asks for a new password
  *  after a temporary one, and only then starts the app-wide refreshers that
@@ -18,6 +20,9 @@ export function RequireAuth() {
 
   useEffect(() => {
     if (status === 'unknown') void restoreSession();
+    if (status !== 'unreachable') return;
+    const timer = setInterval(() => void restoreSession(), RETRY_MS);
+    return () => clearInterval(timer);
   }, [status]);
 
   // Image build statuses (palette dots, inspector, Images sheet) stay fresh
@@ -31,6 +36,15 @@ export function RequireAuth() {
     return (
       <div className="flex h-full items-center justify-center bg-app">
         <Spinner />
+      </div>
+    );
+  }
+  if (status === 'unreachable') {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-app px-6 text-center" role="status">
+        <Spinner />
+        <p className="text-sm font-medium text-fg">Can’t reach the AE3GIS server</p>
+        <p className="max-w-sm text-xs text-fg-muted">Your work and running labs are safe. This page comes back by itself once the server answers.</p>
       </div>
     );
   }

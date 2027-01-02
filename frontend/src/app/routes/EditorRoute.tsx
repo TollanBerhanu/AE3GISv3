@@ -7,6 +7,7 @@ import { DestroyDialog } from '@/features/deployment/DestroyDialog';
 import { useLinkSync } from '@/features/deployment/linkSync';
 import { useExercises } from '@/features/exercises/useExercises';
 import { useServerValidation } from '@/features/deployment/useServerValidation';
+import { useStayCurrent } from '@/features/deployment/useStayCurrent';
 import { UnsavedChangesGuard } from '@/features/topology/UnsavedChangesGuard';
 import { AddEntityProvider } from '@/features/topology/AddEntityProvider';
 import { Dock } from '@/features/dock/Dock';
@@ -45,6 +46,7 @@ export function EditorRoute() {
   useServerValidation();
   useLinkSync();
   useExercises();
+  useStayCurrent(backendId);
 
   const isDraft = topologyId === 'draft';
   const ready = isDraft ? backendId === null : backendId === topologyId;
@@ -60,6 +62,7 @@ export function EditorRoute() {
     const openedAtRoot = !siteId;
     void loadTopology(topologyId).then((loaded) => {
       if (inflight.current === topologyId) inflight.current = null;
+      if (loaded === undefined) return; // nobody answered: the app waits for the server
       if (!loaded) {
         void navigate('/', { replace: true });
         return;

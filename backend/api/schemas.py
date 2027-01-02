@@ -301,6 +301,8 @@ class RuntimeOut(BaseModel):
     link_errors: dict[str, str] = {}
     # Set when the next deploy resumes nodes from a saved state.
     saved: SavedStateOut | None = None
+    # A copy whose lesson was saved again since it was made or last reset.
+    update_available: bool = False
     # While deployed: when the running lab's deploy finished. Anything run in
     # the lab before it (a tutorial's setup) was run in an earlier lab.
     deployed_at: datetime | None = None

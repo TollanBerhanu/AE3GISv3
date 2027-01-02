@@ -40,6 +40,7 @@ async function tick(topologyId: string) {
     st.setActiveJob(rt.active_job ?? null);
     st.setActivity(rt.activity ?? []);
     st.setSavedState(rt.saved ?? null);
+    if (rt.update_available !== st.updateAvailable) st.setRecordMeta({ updateAvailable: rt.update_available });
     if ((rt.deployed_at ?? null) !== st.deployedAt) st.setDeployedAt(rt.deployed_at ?? null);
     // Captures and traffic runs: poll briskly so their badges come and go on time.
     if (rt.activity?.length) delay = FAST_MS;
@@ -97,6 +98,11 @@ async function tick(topologyId: string) {
     delay = SLOW_MS; // transient; keep trying
   }
   if (current === topologyId) timer = setTimeout(() => void tick(topologyId), delay);
+}
+
+/** Look once at a topology nothing polls; goes on polling if there is something to watch. */
+export function checkOnce(topologyId: string) {
+  if (current !== topologyId) startPolling(topologyId);
 }
 
 /** Start (or restart) polling a topology's runtime. Safe to call repeatedly. */

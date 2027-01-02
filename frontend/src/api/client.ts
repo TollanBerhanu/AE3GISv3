@@ -125,6 +125,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Nobody answered: offline, or the server is down or restarting. Not a "no". */
+export const isUnreachable = (err: unknown): boolean => err instanceof ApiError && err.code === 'unreachable';
+
 /** Readable message for any thrown error. */
 export function errorMessage(err: unknown, fallback = 'Something went wrong'): string {
   if (err instanceof ApiError) return err.message || fallback;
@@ -167,12 +170,20 @@ async function toApiError(res: Response): Promise<ApiError> {
           : res.statusText;
     return new ApiError(res.status, message, code ?? 'error', rest);
   } catch {
-    return new ApiError(res.status, text || res.statusText);
+    // Not from the backend: a proxy saying it can't reach it (a page of HTML, or nothing).
+    if ([502, 503, 504].includes(res.status) || (res.status === 500 && !text)) {
+      return new ApiError(res.status, "The server isn't answering right now", 'unreachable');
+    }
+    return new ApiError(res.status, text && !text.trimStart().startsWith('<') ? text : `The server had a problem (${res.status})`);
   }
 }
 
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(url, { ...init, headers: { ...authHeaders(), ...(init.headers as Record<string, string> | undefined) } });
+  const res = await fetch(url, { ...init, headers: { ...authHeaders(), ...(init.headers as Record<string, string> | undefined) } })
+    .catch((err: unknown) => {
+      if (err instanceof Error && err.name === 'AbortError') throw err;
+      throw new ApiError(0, "Can't reach the server. Check your connection", 'unreachable');
+    });
   if (!res.ok) {
     const err = await toApiError(res);
     // "Sign in required" (not e.g. a wrong password on the login form).
@@ -399,8 +410,9 @@ export function startExercise(topologyId: string, id: string): Promise<ExerciseV
 export function checkExercise(topologyId: string, id: string): Promise<ExerciseView> {
   return request(`${exerciseAt(topologyId, id)}/check`, { method: 'POST' });
 }
-export function answerGoal(topologyId: string, id: string, goalId: string, answer: string): Promise<ExerciseView> {
-  return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/answer`, json({ answer }));
+/** `keepalive`: sent even as the page goes away. */
+export function answerGoal(topologyId: string, id: string, goalId: string, answer: string, keepalive = false): Promise<ExerciseView> {
+  return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/answer`, { ...json({ answer }), keepalive });
 }
 export function openGoalHint(topologyId: string, id: string, goalId: string): Promise<ExerciseView> {
   return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/hint`, { method: 'POST' });

@@ -8061,6 +8061,11 @@
             "title": "Topology Id",
             "type": "string"
           },
+          "update_available": {
+            "default": false,
+            "title": "Update Available",
+            "type": "boolean"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
