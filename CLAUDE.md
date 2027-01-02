@@ -155,7 +155,7 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   student why they may need help (`domain/class_live.attention`), messages, a pause that
   freezes the labs (`engine.pause_nodes`), stops exercise clocks (`exercise_tries.pauses`)
   and refuses students' changes (409 `class_paused`), stopping every lab; `/class/now` is
-  the student's side),
+  the student's side, and tells staff who raised a hand),
   `datasets/` (ARCHITECTURE §5.7b: `recording` plays a recipe sent inline, or a
   stored one by id (`stored_recipe`, the agent's way):
   every group's capture points through one helper (`capture`: the netns
@@ -373,7 +373,7 @@ any failure → `error` (destroy from `error` cleans up). `jobs` and `events`
 tables record every long operation. Exercises are the one thing about a topology
 that is **not** in its JSON: students can read that, and an exercise holds the
 answers (`exercises`, `exercise_tries`; `exercises.per_student`: values each student has
-their own of, filled in by `services.exercises.theirs`; a student's view (`ExerciseView`) never carries a check, an
+their own of, filled in by `services.exercises.theirs`, a try keeping those it began with; a student's view (`ExerciseView`) never carries a check, an
 accepted answer or an unopened hint).
 
 ### Frontend (`frontend/src`, feature-based)
@@ -414,7 +414,8 @@ accepted answer or an unopened hint).
   `api/session.ts`; `document` also holds the record's owner / published /
   source / `lessonUpdate`), `tutorial` (Tutorials section open, open tabs, Edit
   toggles, steps run this session and each cell's status, which terminals are
-  busy; not saved, not undoable), `pulse` (the live lab view: `linkTraffic`,
+  busy, which notes and steps the instructor just rewrote; not saved, not undoable, but
+  `useTutorialProgress` keeps tabs and results over a reload), `pulse` (the live lab view: `linkTraffic`,
   `nodeProcesses`, fed by `features/pulse/pulse.ts` while the Tutorials,
   Datasets or Exercises panel is open on a deployed lab), `dataset` (the Datasets section open,
   its recipe tabs), `exercise` (the Exercises section open, the open topology's
@@ -480,7 +481,8 @@ accepted answer or an unopened hint).
   `features/terminal/restore.ts` opens those this browser still has; closing the dock
   tab ends one (`disposeAllSessions` before `closeAllDockTabs` only lets go). Keys in a
   terminal: `lib/keyboard.ts` (⌘K/S/B/I on a Mac, Ctrl+Shift+E leaves it for the dock's
-  tab list). `features/topology/AddEntityProvider` owns every "add…" dialog so
+  tab list). A panel whose clicks mustn't hand plain keys to the canvas carries
+  `data-own-keys`; bash prompts show the device's name (`AE3GIS_DEVICE`). `features/topology/AddEntityProvider` owns every "add…" dialog so
   toolbar, palette, menus and drops share one flow. Deployment actions are plain
   functions in `features/deployment/actions.ts`; status polling is a singleton.
   Link conditions (`lib/linkConditions.ts`: presets, labels; the inspector's
@@ -586,7 +588,7 @@ accepted answer or an unopened hint).
   password, role, reset, remove handing the work on; a page per staff member),
   `features/class/live` (the Students section's Live tab: the class at work, messages,
   pause, stop labs), `features/class/now` (a student's side on every page: messages, feedback on their work, the
-  pause, "Ask for help"; ARCHITECTURE §6.10), `features/topology/SourceBanner`
+  pause, "Ask for help", who is in their lab; staff: raised hands; ARCHITECTURE §6.10), `features/topology/SourceBanner`
   (a copy whose lesson changed: "Show the new text" under a running lab (`takeText` in the
   store), or the new version in one dialog; closed ones in `closedUpdates.ts`; whose topology
   staff are viewing).
