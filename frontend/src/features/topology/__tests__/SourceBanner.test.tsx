@@ -129,9 +129,9 @@ describe('new words', () => {
     expect(S().rewrittenCells).toEqual({});
   });
 
-  it('are no edit of an untouched copy, and leave an open exercise open', async () => {
+  it('are no edit of an untouched copy, and leave an exercise whose clock runs open', async () => {
     open(WORDS);
-    useAppStore.setState({ exercisesOpen: true });
+    useAppStore.setState({ exercisesOpen: true, exercises: [{ id: 'e1', title: 'E', goals: [], current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null } }] as unknown as api.ExerciseView[] });
     vi.mocked(api.takeLessonText).mockResolvedValue(record(2, { title: 'New' }));
     show();
     fireEvent.click(screen.getByRole('button', { name: 'Show the new text' }));

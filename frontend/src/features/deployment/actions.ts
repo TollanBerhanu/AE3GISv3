@@ -8,6 +8,7 @@ import { disposeAllSessions } from '@/features/terminal/registry';
 import { restoreTerminals } from '@/features/terminal/restore';
 import { startPolling, stopPolling } from './statusPolling';
 import { linkSyncInFlight } from './linkSync';
+import { runningExercise } from '@/features/exercises/model';
 import { rewritten } from '@/features/tutorials/model';
 
 async function withBusy<T>(fn: () => Promise<T>): Promise<T> {
@@ -227,11 +228,12 @@ export async function showNewText(): Promise<boolean> {
         if (at) st.openTutorial(at.id);
         useAppStore.setState({ rewrittenCells: marks });
       };
-      if (!st.exercisesOpen && parts.includes('tutorials')) show();
+      const working = st.exercisesOpen && !!runningExercise(st.exercises);
+      if (!working && parts.includes('tutorials')) show();
       const n = Object.keys(marks).length;
       toast.success('You have the new text', {
         description: `${n ? `${n} ${n === 1 ? 'note or step is' : 'notes and steps are'} marked in “${at!.title}”. ` : ''}Your lab and your work are as they were.`,
-        action: st.exercisesOpen && at ? { label: 'Show', onClick: show } : undefined,
+        action: working && at ? { label: 'Show', onClick: show } : undefined,
       });
       return true;
     } catch (err) {
