@@ -29,7 +29,11 @@ export function openExercisesPanel(id?: string): void {
 let changes = 0;
 function show(topologyId: string, view: api.ExerciseView): void {
   changes += 1;
-  useAppStore.getState().putExercise(topologyId, view);
+  const st = useAppStore.getState();
+  // Whatever brings the new version says so: the next list is compared with this one.
+  const was = st.exercisesFor === topologyId ? st.exercises.filter((e) => e.id === view.id) : [];
+  if (st.user?.role === 'student') sayWhatChanged(was, [view]);
+  st.putExercise(topologyId, view);
 }
 
 /** Their instructor edited, or removed, what they are in the middle of: without a word,

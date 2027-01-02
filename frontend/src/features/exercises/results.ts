@@ -19,7 +19,8 @@ function when(iso: string | null | undefined): string {
 
 const minutes = (seconds: number) => Math.round(seconds / 6) / 10;
 /** "not met": they tried. */
-const result = (g: ProgressGoal | undefined) => (!g ? '' : g.met ? 'met' : g.to_read ? 'to read' : g.tries || g.answer ? 'not met' : 'not tried');
+const result = (g: ProgressGoal | undefined) =>
+  (!g ? '' : g.met ? 'met' : g.to_read ? 'to read' : g.tries || g.answer ? 'not met' : g.outcome === 'error' ? 'not checked' : 'not tried');
 
 /** A row per student and try, a column per goal and per value that differs between students, and what was said. */
 export function resultsCsv({ goals, students }: ExerciseProgress): string {

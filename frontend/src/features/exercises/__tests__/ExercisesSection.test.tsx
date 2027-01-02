@@ -10,7 +10,7 @@ import { useClassNow } from '@/features/class/now/listen';
 import { useAppStore } from '@/store';
 import { CATALOG } from '@/test/catalogFixture';
 import { TooltipProvider, toast } from '@/ui';
-import { importExercises, loadExercises, openExercisesPanel } from '../actions';
+import { checkWork, importExercises, loadExercises, openExercisesPanel } from '../actions';
 import { forgetAnswers } from '../answers';
 import { ExercisesSection } from '../ExercisesSection';
 import { newExercise, toFile, withWay } from '../model';
@@ -79,6 +79,17 @@ describe('a student', () => {
     await act(async () => { await loadExercises('t1'); });
     expect(said).toHaveBeenLastCalledWith('Your instructor removed “Segment it”', expect.anything());
     expect(said).toHaveBeenCalledTimes(2);
+  });
+
+  it('is told too when the change arrives with an answer of theirs', async () => {
+    const said = vi.spyOn(toast, 'info').mockReturnValue('x');
+    const mine = view({ current_try: TRY });
+    show([mine]);
+    vi.spyOn(api, 'checkExercise').mockResolvedValue({ ...mine, version: 2 });
+    await act(async () => { await checkWork('e1'); });
+    vi.mocked(api.listExercises).mockResolvedValue([{ ...mine, version: 2 }]);
+    await act(async () => { await loadExercises('t1'); });
+    expect(said).toHaveBeenCalledExactlyOnceWith('Your instructor changed “Segment it”', expect.anything());
   });
 
   it('finds the exercises, reads the goals before starting, and starts the clock', async () => {

@@ -300,7 +300,8 @@ function GoalMark({ goal, title }: { goal: ProgressGoal | undefined; title: stri
       ? [CircleAlert, 'text-warning', 'met earlier, not at Submit'] as const
     : goal.to_read
       ? [Minus, 'text-accent', 'answered, to read'] as const
-      : goal.tries || goal.answer ? [X, 'text-fg-muted', 'tried, not met'] as const : [Minus, 'text-fg-subtle/50', 'not met'] as const;
+      : goal.tries || goal.answer ? [X, 'text-fg-muted', 'tried, not met'] as const
+        : [Minus, 'text-fg-subtle/50', goal.outcome === 'error' ? 'couldn’t be checked' : 'not met'] as const;
   return <Icon className={cn('mx-auto size-3.5', tone)} role="img" aria-label={`${title}: ${label}`} />;
 }
 

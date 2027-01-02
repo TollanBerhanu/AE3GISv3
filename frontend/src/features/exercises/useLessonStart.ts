@@ -19,8 +19,13 @@ export function useLessonStart(): void {
     if (!loaded || shown.current === backendId) return;
     shown.current = backendId;
     const s = useAppStore.getState();
-    if (!works || s.tutorialsOpen || s.exercisesOpen || s.datasetsOpen) return;
+    if (!works || s.exercisesOpen || s.datasetsOpen) return;
     const news = s.exercises.find((e) => newsOf(e).length);
+    // Open from before a reload (`useTutorialProgress`): only what is new comes before it.
+    if (s.tutorialsOpen) {
+      if (student && news) openExercisesPanel(news.id);
+      return;
+    }
     const tried = s.exercises.find((e) => e.current_try);
     if (runningExercise(s.exercises)) openExercisesPanel();
     else if (!student) return;

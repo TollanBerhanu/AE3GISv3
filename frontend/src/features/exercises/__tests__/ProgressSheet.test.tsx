@@ -158,6 +158,9 @@ it('a spreadsheet gets every kept try, a column per goal, and nothing it would r
     'eli,1,2026-12-26 10:00,still working,,0,0,2,not tried,not tried,',
     'farah,not started,,,,,0,2,,,',
   ]);
+  // Submitted without a lab: nobody could look, which is not idleness.
+  Object.assign(data.students[0].tries[2].goals[0], { met: false, tries: 0, outcome: 'error' });
+  expect(resultsCsv(data)).toContain(',2,2,not checked,met,');
   data.students[2].username = '=cmd';
   expect(resultsCsv(data)).toContain("\r\n'=cmd,not started");
 });

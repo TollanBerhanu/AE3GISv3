@@ -15,18 +15,18 @@ const ANA = { id: 'u2', username: 'ana', role: 'student' as const };
 const TESS = { id: 'u1', username: 'tess', role: 'instructor' as const };
 
 /** The topology opens, then its exercises arrive. */
-function open({ user = ANA, owner, tutorials = 0, exercises = [] }: { user?: Who; owner?: Who; tutorials?: number; exercises?: ExerciseView[] } = {}) {
+function open({ user = ANA, owner, tutorials = 0, exercises = [], restored = false }: { user?: Who; owner?: Who; tutorials?: number; exercises?: ExerciseView[]; restored?: boolean } = {}) {
   S().newTopology('T');
   useAppStore.setState({
     topology: { ...S().topology, tutorials: Array.from({ length: tutorials }, (_, i) => ({ id: `t${i}`, title: 'T', cells: [] })) } as never,
     authRequired: true, user: user as never, owner: (owner ?? user) as never, backendId: 't1', exercises: [], exercisesFor: null,
-    tutorialsOpen: false, exercisesOpen: false, datasetsOpen: false,
+    tutorialsOpen: restored, exercisesOpen: false, datasetsOpen: false,
   });
   const hook = renderHook(() => useLessonStart());
   act(() => S().setExercises('t1', exercises));
   return hook;
 }
-const shown = () => (S().tutorialsOpen ? 'tutorials' : S().exercisesOpen ? 'exercises' : null);
+const shown = () => (S().exercisesOpen ? 'exercises' : S().tutorialsOpen ? 'tutorials' : null);
 
 beforeEach(() => S().resetExerciseSession());
 
@@ -55,6 +55,14 @@ describe('opening a topology', () => {
     const said = handedIn({ id: 'e2', earlier: [{ number: 1, goals: [{ id: 'g', new: true }] }] });
     open({ tutorials: 1, exercises: [handedIn(), said] });
     expect([shown(), S().activeExerciseId]).toEqual(['exercises', 'e2']);
+  });
+
+  it('leaves a tutorial open from before a reload, unless their instructor said something', () => {
+    open({ tutorials: 1, exercises: [exercise(true)], restored: true });
+    expect(shown()).toBe('tutorials');
+    act(() => S().resetExerciseSession());
+    open({ tutorials: 1, exercises: [handedIn({ earlier: [{ number: 1, goals: [{ id: 'g', new: true }] }] })], restored: true });
+    expect([shown(), S().tutorialsOpen]).toEqual(['exercises', false]);
   });
 
   it('stays closed once closed', () => {
