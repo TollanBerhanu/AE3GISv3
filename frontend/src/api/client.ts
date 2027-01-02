@@ -8,13 +8,11 @@ import { browserId, getToken, notifyUnauthorized } from './session';
 type S = components['schemas'];
 
 export type Diagnostic = S['Diagnostic'];
-export type DiagnosticsSummary = S['DiagnosticsSummary'];
 export type ValidationResult = S['ValidationResult'];
 export type TopologySummary = S['TopologySummary'];
 export type TopologyRecord = Omit<S['TopologyRecord'], 'data'> & { data: TopologyData };
 export type JobStep = S['JobStep'];
 export type Job = S['JobOut'];
-export type NodeState = S['NodeState'];
 export type Runtime = S['RuntimeOut'];
 export type SavedState = S['SavedStateOut'];
 export type Checkpoint = S['CheckpointOut'];
@@ -28,10 +26,8 @@ export type ExerciseDetail = S['ExerciseDetail'];
 export type ExerciseInput = S['ExerciseIn'];
 export type ExerciseGoal = S['ExerciseGoal'];
 export type ExerciseValue = S['ExerciseValue'];
-export type ExerciseSetup = S['ExerciseSetup'];
 export type ExerciseTraffic = S['ExerciseTraffic'];
 export type SetupCommand = S['SetupCommand'];
-export type NodeCommand = S['NodeCommand'];
 export type GoalCheck = S['ReachCheck'] | S['CommandCheck'];
 export type CheckResult = S['CheckResultOut'];
 export type ExerciseTest = S['ExerciseTestOut'];
@@ -42,30 +38,24 @@ export type StudentProgress = S['StudentProgress'];
 export type ProgressTry = S['ProgressTry'];
 export type ProgressGoal = S['ProgressGoal'];
 export type SubmissionOf = S['SubmissionOf'];
-export type TopologyEvent = S['EventOut'];
 export type PlanOut = S['PlanOut'];
 export type LabsReport = S['LabsReport'];
 export type Lab = S['LabOut'];
 export type Health = S['HealthOut'];
 export type DemoSignIn = S['DemoSignIn'];
 export type PresetSummary = S['PresetSummary'];
-export type ContextOut = S['ContextOut'];
 export type Catalog = S['Catalog'];
 export type JobLog = S['JobLogOut'];
 export type ImagesReport = S['ImagesReport'];
 export type ImageStatus = S['ImageStatusOut'];
 export type ImageSource = S['SourceOut'];
 export type Registry = S['RegistryOut'];
-export type RegistryImage = S['RegistryImageOut'];
 export type Activity = S['ActivityOut'];
-export type Artifact = S['ArtifactOut'];
 export type DeployedInterfaces = S['DeployedInterfacesOut'];
 export type OpenTerminal = S['OpenTerminalOut'];
-export type DeployedInterface = S['InterfaceOut'];
 export type CaptureRequest = S['CaptureRequest'];
 export type Capture = S['CaptureOut'];
 export type PacketSummary = S['PacketSummaryOut'];
-export type PacketPage = S['PacketPageOut'];
 export type TrafficRunRequest = S['TrafficRunRequest'];
 export type Iperf3Flow = S['Iperf3Flow'];
 export type EverydayTraffic = S['EverydayTraffic'];
@@ -74,15 +64,12 @@ export type TrafficRun = S['TrafficRunOut'];
 export type FlowSample = S['FlowSampleOut'];
 export type TrafficTotals = S['TrafficTotalsOut'];
 export type TrafficPattern = S['TrafficPattern'];
-export type TrafficSamples = S['TrafficSamplesOut'];
 export type ScenarioStepRequest = S['ScenarioStepRequest'];
 export type ScenarioRunRequest = S['ScenarioRunRequest'];
 export type BackgroundRunRequest = S['BackgroundRunRequest'];
 export type BackgroundRun = S['BackgroundRunOut'];
-export type BackgroundItem = S['BackgroundItemOut'];
 export type ScenarioRun = S['ScenarioRunOut'];
 export type ScenarioStepResult = S['ScenarioStepResult'];
-export type ScenarioSamples = S['ScenarioSamplesOut'];
 export type MonitorRequest = S['MonitorRequest'];
 export type Monitor = S['MonitorOut'];
 export type NodeSelector = S['NodeSelector'];
@@ -112,7 +99,6 @@ export type AgentMessage = S['AgentMessageOut'];
 export type AgentContext = S['AgentContext'];
 export type AgentStepContext = S['AgentStepContext'];
 export type AgentSendResult = S['AgentSendOut'];
-export type AgentApproval = S['AgentApprovalOut'];
 export type ApiToken = S['ApiTokenOut'];
 export type ApiTokenCreated = S['ApiTokenCreated'];
 export type DatasetRecipe = S['DatasetRecipe'];
@@ -356,12 +342,6 @@ export function validateTopology(data: TopologyData): Promise<ValidationResult> 
 export function getPlan(id: string): Promise<PlanOut> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/plan`);
 }
-export function getContext(id: string): Promise<ContextOut> {
-  return request(`${V1}/topologies/${encodeURIComponent(id)}/context`);
-}
-export function listEvents(id: string, after = 0, limit = 200): Promise<TopologyEvent[]> {
-  return request(`${V1}/topologies/${encodeURIComponent(id)}/events?after=${after}&limit=${limit}`);
-}
 
 /** Fetch a file from the API and hand it to the browser as a download
  *  (named by the server's Content-Disposition, else `fallbackName`). */
@@ -533,9 +513,6 @@ export function openSubmittedLab(id: string, userId: string, number: number): Pr
 export function clearExerciseProgress(id: string, userId: string): Promise<void> {
   return request(`${V1}/exercises/${encodeURIComponent(id)}/progress/${encodeURIComponent(userId)}`, { method: 'DELETE' });
 }
-export function listArtifacts(jobId: string): Promise<Artifact[]> {
-  return request(`${V1}/jobs/${encodeURIComponent(jobId)}/artifacts`);
-}
 /** A JSON artifact of a job (e.g. a run's run.json). */
 export function getArtifactJson<T>(jobId: string, name: string): Promise<T> {
   return request(artifactUrl(jobId, name));
@@ -615,9 +592,6 @@ export function listCaptures(topologyId: string, limit = 50): Promise<Capture[]>
 export function getCapture(jobId: string): Promise<Capture> {
   return request(`${V1}/captures/${encodeURIComponent(jobId)}`);
 }
-export function getPackets(jobId: string, after = 0, limit = 500): Promise<PacketPage> {
-  return request(`${V1}/captures/${encodeURIComponent(jobId)}/packets?after=${after}&limit=${limit}`);
-}
 /** Absolute URL of a capture's pcap; `follow` streams it live (for Wireshark).
  *  With auth on, the token goes in the query so a pasted curl command works. */
 export function pcapUrl(jobId: string, follow = false): string {
@@ -662,9 +636,6 @@ export function listScenarioRuns(topologyId: string, limit = 50): Promise<Scenar
 }
 export function getScenarioRun(jobId: string): Promise<ScenarioRun> {
   return request(`${V1}/scenario/runs/${encodeURIComponent(jobId)}`);
-}
-export function scenarioSamples(jobId: string): Promise<ScenarioSamples> {
-  return request(`${V1}/scenario/runs/${encodeURIComponent(jobId)}/samples`);
 }
 // ── Background runs (a tutorial's background traffic) ──────────────
 /** Start commands that keep running in their nodes until stopped (`stopJob`). */
