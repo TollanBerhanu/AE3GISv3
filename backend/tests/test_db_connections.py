@@ -18,12 +18,12 @@ from tests.conftest import make_settings
 def open_terminals(monkeypatch):
     """Terminals that stay open until the browser leaves, without Docker."""
 
-    async def bridge(websocket, _container):
+    async def bridge(_engine, websocket, _state, _node, _container):
         await websocket.send_text("$ ")
         while (await websocket.receive())["type"] != "websocket.disconnect":
             await asyncio.sleep(0)
 
-    monkeypatch.setattr("api.deployment.bridge_terminal", bridge)
+    monkeypatch.setattr(FakeEngine, "open_terminal", bridge)
 
 
 def test_an_open_terminal_keeps_no_connection(client, topology, wait_jobs, open_terminals):

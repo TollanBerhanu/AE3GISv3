@@ -39,6 +39,9 @@ what is running right now.
 ./start.sh              # docker compose up --build
 ```
 
+To look around first, `./start.sh --demo` runs the app with simulated labs and a
+sample class (§7.4); nothing but Docker is needed, and it starts no lab containers.
+
 For a server others reach, `./start.sh --prod` adds `docker-compose.prod.yml`:
 the built images without source mount or reload, in the background, with only the
 web app reachable. See [HOSTING.md](HOSTING.md).
@@ -72,16 +75,16 @@ AE3GIS_ADMIN_PASSWORD=choose-one ./start.sh
 
 ### Develop without Docker
 
-The backend ships an in-memory engine, so you can run the whole stack with no
-containers at all:
+The backend ships an engine that simulates labs (§7.4), so you can run the whole
+stack with no containers at all:
 
 ```bash
 cd backend && AE3GIS_ENGINE=fake python -m uvicorn main:create_app --factory --port 8000
 cd frontend && npm run dev     # :5173, proxies /api to :8000
 ```
 
-Deploys succeed instantly and every node reports running. Terminals will not
-work (there is no container to attach to), but every other flow does.
+Terminals work too, with the basic programs. `AE3GIS_DEMO=true` instead of
+`AE3GIS_ENGINE=fake` adds the demo's accounts and class.
 
 ### The commands you will actually use
 
@@ -281,7 +284,7 @@ main.py           create_app(settings, engine) — the only entry point
 | `api/` | `accounts` (/auth), `classroom` (/class), `users` (/users: staff accounts), `access` (who may touch what), `topologies`, `deployment`, `jobs`, `images`, `captures`, `traffic`, `monitors`, `benchmarks`, `system`, `catalog`, `presets`, `deps`, `errors`, `schemas` | services, domain |
 | `services/` | `accounts`, `topologies`, `deployment`, `link_conditions`, `jobs` (+ `joblogs`), `images`, `sources`, `reconcile`, `events`, `capture`, `traffic`, `monitor`, `netns_driver`, `benchmark` | domain, engine, db |
 | `domain/` | `topology` (read helpers), `selectors`, `validation`, `plan`, `images` (fingerprints, statuses), `export/`, `monitor`, `telemetry`, `traffic/` (iperf3, patterns, summary), `generator`, `benchmark` | catalog only |
-| `engine/` | `base` (protocol), `kathara/`, `fake` (+ `fake_helpers`), `docker_sidecar`, `docker_build`, `terminal` | domain |
+| `engine/` | `base` (protocol), `kathara/`, `fake` (+ `fake_helpers`), `demo/` (simulated labs), `docker_sidecar`, `docker_build`, `terminal` | domain |
 | `db/` | `models`, `session`, `migrations/` | — |
 
 `main.create_app` takes its settings and engine as arguments and does nothing at
@@ -1854,9 +1857,10 @@ anyway. **Do not remove that line.**
 
 ### 7.3 Terminals
 
+A terminal is the engine's (`DeploymentEngine.open_terminal`). For Kathará,
 `engine/terminal.py` bridges a browser xterm.js WebSocket to `docker exec -it`
-through a PTY, with window-size messages forwarded as `SIGWINCH`. It is
-engine-agnostic: it takes a resolved container name, which the engine supplies.
+through a PTY, with window-size messages forwarded as `SIGWINCH`; the demo's
+engine has a shell of its own (§7.4).
 Terminals require a deployed topology — there is otherwise nothing to attach to.
 
 In the browser a terminal **session** (xterm instance + WebSocket) lives in
@@ -1879,6 +1883,38 @@ when no next command starts within 150 ms, which keeps a multi-line paste one
 run. An image whose rc files replace these prints nothing and nothing is
 claimed. A shell reached from inside (`ssh`) prints none either, so the outer
 command stays "running" for as long as the session is open, which is true.
+
+### 7.4 Simulated labs and the demo
+
+`engine/demo/` is `DemoEngine`, which `AE3GIS_ENGINE=fake` runs: the in-memory
+engine of the tests (`engine/fake.py`) with devices one can type in. Nothing it
+prints is canned where a lesson could tell; it follows from the lab:
+
+- `net.py` is built from the same `LabPlan` Kathará gets: interfaces, switches,
+  routes. `way()` follows a packet hop by hop, so `ping`, `traceroute`, `curl` and an
+  exercise's reach checks all agree, also after someone changed a route or took an
+  interface down. Link conditions count (`tc` words → delay and loss), and a link
+  that carried something moves in the live view.
+- `node.py` is a device: its files and what runs in it. Files survive a save, a
+  checkpoint and a submitted lab; processes don't, as in a real one.
+- `shell.py` reads a command line (quotes, pipes, redirections, `&&`, `&`, `$(…)`);
+  `commands.py` has the programs. What isn't there says so: an unknown program, an
+  option or a loop is refused, never half done.
+- `terminal.py` is the line editor behind the WebSocket. It prints the prompt markers
+  of §7.3, so tutorials work unchanged.
+- `frames.py` makes the packets that cross a link, for captures and recordings.
+
+CPU, memory and throughput are made up. The fake helpers ask the engine how the
+network behaves (`reaches`, `carry`, `tc`, `moving`, `node_processes`, `tap`);
+`FakeEngine` answers from its test hooks, `DemoEngine` from the lab.
+
+`./start.sh --demo` (`AE3GIS_DEMO`, `docker-compose.demo.yml`) is the app on that
+engine with a class under way: `services/demo.py` makes the accounts, publishes the
+two-subnet lesson and plays what the students did, through the ordinary services. The
+sign-in page offers the instructor, a student and the admin (`/system/health` lists
+them; the admin only while it has no password of its own, `AE3GIS_DEMO_ADMIN_PASSWORD`).
+It has neither the Docker socket nor a volume, and keeps its data in a temporary folder:
+every start is afresh.
 
 ---
 

@@ -1,7 +1,7 @@
 import type { StateCreator } from 'zustand';
 import type { AttackPhase, Connection, Container, DatasetRecipe, LinkConditions, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
 import type { Catalog } from '@/catalog/catalog';
-import type { Activity, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser, ExerciseInput, ExerciseView, SubmissionOf } from '@/api/client';
+import type { Activity, DemoSignIn, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser, ExerciseInput, ExerciseView, SubmissionOf } from '@/api/client';
 import type { LayoutMode } from '@/canvas/layout';
 import type { Scope } from '@/lib/topology';
 import type { ThemePref } from '@/app/themes';
@@ -191,10 +191,12 @@ export interface AuthSlice {
   authRequired: boolean | null;
   /** Students can sign themselves up right now. */
   signupOpen: boolean;
+  /** The demo: who a visitor can sign in as. Null: not a demo. */
+  demo: DemoSignIn[] | null;
   /** The signed-in caller (an admin while accounts are off). */
   user: SessionUser | null;
   authStatus: AuthStatus;
-  setAuth: (patch: Partial<Pick<AuthSlice, 'authRequired' | 'signupOpen' | 'user' | 'authStatus'>>) => void;
+  setAuth: (patch: Partial<Pick<AuthSlice, 'authRequired' | 'signupOpen' | 'demo' | 'user' | 'authStatus'>>) => void;
 }
 
 export interface ViewSlice {

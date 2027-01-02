@@ -49,7 +49,7 @@ from db.models import Job
 from db.session import make_engine, make_session_factory
 from engine.base import DeploymentEngine, EngineState
 from engine.fake import make_engine as make_deployment_engine
-from services import accounts, backups, capture, lessons, link_conditions, reconcile
+from services import accounts, backups, capture, demo, lessons, link_conditions, reconcile
 from services import background as background_service
 from services import benchmark as benchmark_service
 from services import monitor as monitor_service
@@ -201,6 +201,8 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
             # Lesson copies retired before a restart: destroy and delete them.
             if retired := lessons.resume(runner, engine):
                 log.info("Settling %d retired lesson cop(ies)", retired)
+        if settings.demo:
+            demo.start(runner)
         backing_up = asyncio.create_task(backups.daily(settings), name="daily-backup")
         yield
         backing_up.cancel()

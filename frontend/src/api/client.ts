@@ -42,6 +42,7 @@ export type PlanOut = S['PlanOut'];
 export type LabsReport = S['LabsReport'];
 export type Lab = S['LabOut'];
 export type Health = S['HealthOut'];
+export type DemoSignIn = S['DemoSignIn'];
 export type PresetSummary = S['PresetSummary'];
 export type ContextOut = S['ContextOut'];
 export type Catalog = S['Catalog'];

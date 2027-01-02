@@ -6,6 +6,8 @@
 #   ./start.sh          development: source mounted, auto-reload, in this terminal
 #   ./start.sh --prod   a server for a class: runs in the background, restarts by
 #                       itself, and only the web app is reachable (docs/HOSTING.md)
+#   ./start.sh --demo   look around: simulated labs and a sample class, in the
+#                       background, on this computer only
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -13,8 +15,9 @@ mode=dev
 case "${1:-}" in
   "") ;;
   --prod) mode=prod ;;
+  --demo) mode=demo ;;
   *)
-    echo "Usage: ./start.sh [--prod]" >&2
+    echo "Usage: ./start.sh [--prod | --demo]" >&2
     exit 2
     ;;
 esac
@@ -32,6 +35,14 @@ if git rev-parse HEAD >/dev/null 2>&1; then
   if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     export AE3GIS_GIT_DIRTY=true
   fi
+fi
+
+if [ "$mode" = demo ]; then
+  echo "Building and starting the demo in the background..."
+  docker compose -f docker-compose.demo.yml up -d --build --wait
+  echo "The demo is running: http://$(docker compose -f docker-compose.demo.yml port frontend 80)"
+  echo "Stop it: docker compose -f docker-compose.demo.yml down"
+  exit 0
 fi
 
 # Given in the shell, else in .env (which docker compose reads by itself).

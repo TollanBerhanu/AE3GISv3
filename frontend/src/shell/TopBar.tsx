@@ -20,6 +20,7 @@ import { useCan } from '@/lib/permissions';
 import { RecordChips } from '@/features/topology/SourceBanner';
 import { AgentButton } from '@/features/agent/AgentButton';
 import { AppearanceMenu } from './AppearanceMenu';
+import { DemoBadge } from './DemoBadge';
 import { UserMenu } from './UserMenu';
 
 export interface TopBarProps {
@@ -80,6 +81,7 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
       <div className="flex shrink-0 items-center gap-1">
         <IconButton label="Topology library" onClick={onLibrary}><Library /></IconButton>
         <span className="ae-brand hidden select-none text-sm font-semibold tracking-tight @4xl:inline">AE3GIS</span>
+        <DemoBadge />
       </div>
       <Separator orientation="vertical" className="mx-1 hidden h-5 @2xl:block" />
       <IconButton label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} shortcut={`${MOD}B`} size="icon-sm" variant={sidebarOpen ? 'secondary' : 'ghost'} onClick={() => setSidebarOpen(!sidebarOpen)}><PanelLeft /></IconButton>

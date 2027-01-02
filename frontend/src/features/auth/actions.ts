@@ -28,7 +28,7 @@ export function restoreSession(): Promise<void> {
       set({ authStatus: 'unreachable' });
       return;
     }
-    set({ authRequired: health.auth_required, signupOpen: health.signup_open ?? false });
+    set({ authRequired: health.auth_required, signupOpen: health.signup_open ?? false, demo: health.demo ?? null });
     if (health.auth_required && !getToken()) {
       set({ user: null, authStatus: 'signedOut' });
       return;

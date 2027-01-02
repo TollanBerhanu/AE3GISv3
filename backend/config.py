@@ -7,16 +7,19 @@ their own without touching the process environment.
 
 from __future__ import annotations
 
+import tempfile
 import uuid
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent
 
 API_VERSION = "3.5.0"
+# What everyone in the demo signs in with; the sign-in page shows it.
+DEMO_PASSWORD = "ae3gis-demo"
 
 
 class Settings(BaseSettings):
@@ -59,9 +62,12 @@ class Settings(BaseSettings):
     # Comma-separated origins, or "*" for any (dev default).
     cors_origins: str = "*"
 
-    # Deployment engine: "kathara" (default) or "fake" (in-memory, for tests
-    # and for running the UI without Docker).
+    # Deployment engine: "kathara" (default) or "fake" (simulated labs, for
+    # running the UI without Docker; see engine.demo).
     engine: str = "kathara"
+    # The demo (./start.sh --demo): simulated labs and a sample class anyone can sign
+    # in to. It keeps its data in a folder of its own, new at every start.
+    demo: bool = False
     # Seconds AE3GIS's Docker API calls may take (docker-py defaults to 60,
     # too short for listing ~1000 containers on a loaded host).
     docker_timeout_s: float = 300
@@ -212,6 +218,16 @@ class Settings(BaseSettings):
     agent_context_tokens: int = 32000
     # A risky tool call waits this long for the user's approval, then is declined.
     agent_approval_timeout_s: int = 900
+
+    @model_validator(mode="after")
+    def _as_demo(self) -> Settings:
+        if self.demo:
+            self.engine = "fake"
+            self.data_dir, self.db_path = Path(tempfile.mkdtemp(prefix="ae3gis-demo-")), None
+            self.admin_password = self.bootstrap_password or DEMO_PASSWORD
+            self.default_registries, self.backup_keep = "", 0
+            self.exercise_settle_seconds = 0  # a simulated lab is ready at once
+        return self
 
     @property
     def agent_enabled(self) -> bool:

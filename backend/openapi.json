@@ -3639,6 +3639,39 @@
         "title": "DatasetTargets",
         "type": "object"
       },
+      "DemoSignIn": {
+        "properties": {
+          "about": {
+            "title": "About",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "instructor",
+              "student"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "username",
+          "password",
+          "about"
+        ],
+        "title": "DemoSignIn",
+        "type": "object"
+      },
       "DeployedInterfacesOut": {
         "description": "The deployed lab's interfaces: what captures can target.",
         "properties": {
@@ -5326,6 +5359,20 @@
           "auth_required": {
             "title": "Auth Required",
             "type": "boolean"
+          },
+          "demo": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DemoSignIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demo"
           },
           "engine": {
             "title": "Engine",
