@@ -17,7 +17,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent
 
-API_VERSION = "3.5.0"
+API_VERSION = "3.6.0"
 # What everyone in the demo signs in with; the sign-in page shows it.
 DEMO_PASSWORD = "ae3gis-demo"
 
