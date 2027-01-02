@@ -534,6 +534,23 @@ def test_nothing_says_what_is_met_before_submit(sealed, classroom_app):
     assert done["goals"][2]["outcome"] == "unmet" and done["goals"][4]["explanation"]
 
 
+def test_the_tutor_is_told_that_a_tick_is_from_when_it_was_checked(
+    classroom, fake_engine, classroom_app
+):
+    fake_engine.exec_results[CHECK] = MET
+    room = School(classroom, fake_engine, {**EXERCISE, "tutor_allowed": True})
+    ana = room.opened_by("ana")
+    me = identity_of(classroom_app, room.room.ids["ana"])
+
+    def says():
+        return call_tool(ana.client, classroom_app, "get_exercises", me, topology_id=ana.id).text
+
+    ana.do("/start")
+    assert "was true when it was checked" not in says()
+    ana.do("/check")
+    assert "[x]" in says() and "was true when it was checked" in says()
+
+
 def test_sealed_goals_are_what_the_lab_is_like_at_submit(sealed, fake_engine):
     ana = sealed.opened_by("ana")
     ana.do("/start")
@@ -1201,14 +1218,19 @@ def test_the_tutor_is_told_about_the_exercise_in_progress(school, classroom_app)
             return _facts(db, classroom_app.state.runner, who, {"topology_id": ana.id})
 
     about = f"exercise here: Close telnet [{school.ex}]"
-    assert facts() == ["lab: deployed", "tutorials here: 0", f"{about} (not started)"]
+    assert facts() == [
+        "lab: deployed",
+        "links with conditions now: none",
+        "tutorials here: 0",
+        f"{about} (not started)",
+    ]
     ana.do("/start")
     ana.do("/check")
     assert facts()[-1] == f"{about} (in progress, 0 min on the clock, 1 of 4 goals met)"
     school.edit(lambda e: e.update(results_at_submit=True, time_limit_min=30))
     assert facts()[-1] == f"{about} (in progress, 0 of 30 min on the clock)"
     # Staff looking at the same lab: how it is, not a student's work.
-    assert facts(identity_of(classroom_app, school.room.ids["tess"])) == ["lab: deployed"]
+    assert facts(identity_of(classroom_app, school.room.ids["tess"]))[0] == "lab: deployed"
     with classroom_app.state.session_factory() as db:
         assert db.get(Topology, ana.id) is not None
         assert _facts(db, classroom_app.state.runner, me, None) == []

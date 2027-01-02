@@ -306,10 +306,38 @@ def test_a_student_hears_who_stopped_their_lab_and_if_it_was_saved(school):
     deploy()
     stop(ana.headers)
     assert hears() == []
-    # Nobody else's labs, and nothing for staff.
+    # Nobody else's labs.
     bob = school.room.student("bob", teacher="tess")
     assert call(school, "GET", "/now", who=bob)["stopped"] == []
     assert call(school, "GET", "/now")["stopped"] == []
+
+
+def test_an_instructor_hears_that_an_admin_stopped_their_lab(school):
+    c, room = school.client, school.room
+    tess = room.teacher("tess")
+    url = f"/api/v1/topologies/{room.create(tess, 'Mine')['id']}"
+    for who, heard in ((tess, []), (room.admin, [("Mine", True, False)])):
+        assert c.post(f"{url}/deploy", headers=tess).status_code == 202
+        room.wait()
+        assert c.post(f"{url}/destroy", params={"save": True}, headers=who).status_code == 202
+        room.wait()
+        now = call(school, "GET", "/now")
+        assert [(s["name"], s["saved"], s["by_instructor"]) for s in now["stopped"]] == heard
+        assert now["messages"] == [] and now["paused_at"] is None
+
+
+def test_the_labs_of_this_host_say_who_is_in_the_middle_of_something(school):
+    ana = school.opened_by("ana")
+
+    def lab():
+        labs = school.client.get("/api/v1/system/labs", headers=school.room.admin).json()["labs"]
+        return next(x for x in labs if x["topology_id"] == ana.id)
+
+    assert lab()["deployed_at"] and lab()["exercise"] is None
+    ana.do("/start")
+    assert lab()["exercise"] == "Plain"
+    ana.submit()
+    assert lab()["exercise"] is None
 
 
 def test_a_lab_that_cant_be_frozen_is_named(school, fake_engine, monkeypatch):

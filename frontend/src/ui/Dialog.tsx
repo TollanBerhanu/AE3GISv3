@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { IconButton } from './IconButton';
 import { LAYER } from './layers';
+import { useReturnFocus } from './returnFocus';
 
 export const DialogRoot = RDialog.Root;
 export const DialogTrigger = RDialog.Trigger;
@@ -21,7 +22,8 @@ export interface DialogContentProps extends Omit<React.ComponentProps<typeof RDi
 
 const sizes: Record<string, string> = { sm: '360px', md: '460px', lg: '620px', xl: '820px' };
 
-export function DialogContent({ title, description, size = 'md', hideClose, footer, flush, className, children, ...props }: DialogContentProps) {
+export function DialogContent({ title, description, size = 'md', hideClose, footer, flush, className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }: DialogContentProps) {
+  const focus = useReturnFocus();
   const width = sizes[size] ?? size;
   return (
     <RDialog.Portal>
@@ -34,6 +36,8 @@ export function DialogContent({ title, description, size = 'md', hideClose, foot
           className,
         )}
         style={{ maxWidth: width }}
+        onOpenAutoFocus={(e) => { focus.remember(); onOpenAutoFocus?.(e); }}
+        onCloseAutoFocus={(e) => { onCloseAutoFocus?.(e); focus.giveBack(e); }}
         {...props}
       >
         <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-3.5">

@@ -486,8 +486,15 @@ class ExerciseRuns:
             return False
         return self._prepared_for.get(topology_id, ex.id) != ex.id
 
-    def _begin(self, db: Session, ex: Exercise, who: str, setup_at: datetime | None) -> None:
-        exercises.begin(db, ex, who, setup_at=setup_at)
+    def _begin(
+        self,
+        db: Session,
+        ex: Exercise,
+        who: str,
+        setup_at: datetime | None,
+        values: dict[str, str] | None = None,
+    ) -> None:
+        exercises.begin(db, ex, who, setup_at=setup_at, values=values)
         self.runner.submissions.schedule_prune()  # a practice try it replaced
 
     async def _start(self, topology_id: str, exercise_id: str, key: Key, again: bool) -> None:
@@ -495,9 +502,13 @@ class ExerciseRuns:
         try:
             with self.runner.session_factory() as db:
                 ex = db.get(Exercise, exercise_id)
-                setup = dict(exercises.theirs(ex, key[1]).setup or {}) if ex else None
-            if setup is None:
-                return
+                if ex is None:
+                    return
+                last = exercises.latest_try(db, ex, key[1])
+                mine = exercises.theirs(
+                    ex, key[1], last, anew=last is None or bool(last.submitted_at)
+                )
+                setup, values = dict(mine.setup or {}), exercises.values_in(mine)
             if again:
                 setup["steps"] = domain.kept_steps(setup)
             at = utcnow()
@@ -512,7 +523,7 @@ class ExerciseRuns:
             with self.runner.session_factory() as db:
                 ex = db.get(Exercise, exercise_id)
                 if ex is not None:
-                    self._begin(db, ex, key[1], at)
+                    self._begin(db, ex, key[1], at, values)
             problem = None
         except Exception:
             log.exception("Exercise setup failed unexpectedly")

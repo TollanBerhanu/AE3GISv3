@@ -47,14 +47,14 @@ async function look(): Promise<void> {
 }
 
 /** Listen to the class until the returned function is called. */
-export function followClass(): () => void {
+export function followClass(everyMs = POLL_MS): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let over = false;
   useClassNow.setState({ seen: Number(read(seenKey())) || 0, stopsSeen: read(stopsSeenKey()) });
   const next = async () => {
     clearTimeout(timer);
     await look();
-    if (!over) timer = setTimeout(() => void next(), document.hidden ? HIDDEN_POLL_MS : POLL_MS);
+    if (!over) timer = setTimeout(() => void next(), document.hidden ? HIDDEN_POLL_MS : everyMs);
   };
   const shown = () => { if (!document.hidden) void next(); };
   void next();

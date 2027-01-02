@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Copy, RotateCcw, Settings2 } from 'lucide-react';
 import { Button, IconButton, Popover, PopoverContent, PopoverTrigger, Spinner, Switch } from '@/ui';
 import { useAgentStore } from '@/features/agent/agentStore';
@@ -35,6 +36,7 @@ export function ClassBar({ cls }: { cls: ClassState }) {
 function ClassSettings({ cls }: { cls: ClassState }) {
   const agentOn = useAgentStore((s) => !!s.status?.enabled);
   const settings = cls.settings!;
+  const [changing, setChanging] = useState(false);
   return (
     <>
       <Setting
@@ -49,8 +51,17 @@ function ClassSettings({ cls }: { cls: ClassState }) {
           <div className="flex items-center gap-1">
             <code className="flex-1 font-mono text-sm tracking-widest">{settings.join_code}</code>
             <IconButton label="Copy join code" size="icon-xs" onClick={() => void cls.copyCode()}><Copy /></IconButton>
-            <Button size="xs" variant="ghost" onClick={cls.rotate} loading={cls.busy === 'rotate'}><RotateCcw /> New code</Button>
+            <Button size="xs" variant="ghost" onClick={() => setChanging(true)} loading={cls.busy === 'rotate'} disabled={changing}><RotateCcw /> New code</Button>
           </div>
+          {changing ? (
+            <div role="alert" className="flex flex-col gap-1.5 py-1 text-fg-muted">
+              <p>This code stops working at once. Whoever hasn’t joined yet needs the new one; your students stay.</p>
+              <div className="flex justify-end gap-1.5">
+                <Button size="xs" variant="ghost" onClick={() => setChanging(false)}>Cancel</Button>
+                <Button size="xs" variant="secondary" autoFocus onClick={() => { setChanging(false); cls.rotate(); }}>Replace it</Button>
+              </div>
+            </div>
+          ) : null}
           <span className="truncate text-2xs text-fg-subtle">Join at <span className="font-mono">{window.location.origin}/login</span></span>
         </div>
       ) : null}

@@ -188,8 +188,9 @@ class DockerHubClient:
             if not url:
                 break
             r = await self._get(url)
-            if r.status_code == 404:
-                raise NamespaceNotFound(f"Docker Hub has no namespace {namespace!r}")
+            # A name nobody has reads as one without repositories.
+            if r.status_code == 404 or (r.is_success and not r.json().get("count", 1)):
+                await self._check_exists(namespace)
             self._check(r, f"the repositories of {namespace}")
             data = r.json()
             for item in data.get("results") or []:
@@ -202,6 +203,14 @@ class DockerHubClient:
                 )
             url = data.get("next")
         return repos
+
+    async def _check_exists(self, namespace: str) -> None:
+        for kind in ("users", "orgs"):
+            if (await self._get(f"{HUB}/v2/{kind}/{namespace}/")).status_code != 404:
+                return
+        raise NamespaceNotFound(
+            f"Docker Hub has no user or organization {namespace!r}: check the spelling"
+        )
 
     async def pick_tag(self, namespace: str, repo: str) -> Tag | None:
         """``latest`` if the repo has it, else its most recently pushed tag."""

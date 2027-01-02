@@ -1,5 +1,5 @@
 import { UserRound } from 'lucide-react';
-import { NavItem } from '@/ui';
+import { Badge, NavItem } from '@/ui';
 import { cn } from '@/lib/cn';
 import { staffMatches, studentMatches, type LibraryMode, type SectionId, type StaffRow, type StudentRow } from './model';
 import { SECTION_ICON, sectionLabel } from './sections';
@@ -18,12 +18,14 @@ export interface LibraryRailProps {
   /** Listed under Staff while that section is open (admin). */
   staff?: StaffRow[];
   q: string;
+  /** Answers in the lessons' exercises nobody has read yet. */
+  toRead?: number;
   onGo: (section: SectionId, opts?: { student?: string | null }) => void;
 }
 
 /** The library's sections: a column beside the content, a row of tabs on a
  *  narrow screen (where the students stay in the Students table). */
-export function LibraryRail({ mode, sections, counts, current, student, students, staff = [], q, onGo }: LibraryRailProps) {
+export function LibraryRail({ mode, sections, counts, current, student, students, staff = [], q, toRead = 0, onGo }: LibraryRailProps) {
   const nested: (StudentRow | StaffRow)[] =
     current === 'students' ? students.filter((s) => studentMatches(s, q))
       : current === 'staff' ? staff.filter((s) => staffMatches(s, q)) : [];
@@ -41,6 +43,7 @@ export function LibraryRail({ mode, sections, counts, current, student, students
               count={counts?.[id]}
               selected={current === id && !(paged(id) && student)}
               onClick={() => onGo(id)}
+              adornment={id === 'lessons' && toRead ? <Badge tone="accent" title="Written answers to read">{toRead} to read</Badge> : undefined}
               className="w-auto shrink-0 md:w-full"
             />
             {id === current && paged(id) && nested.length > 0 ? (

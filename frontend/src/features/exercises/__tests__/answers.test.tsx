@@ -17,7 +17,7 @@ const WHY: GoalView = {
   outcome: null, problem: null, answer: null, choices: [], pick_many: false, comment: null, reviewed: false, new: false,
 };
 const answered = (answer: string | null, over: Partial<ExerciseView> = {}): ExerciseView => ({
-  id: 'e1', title: 'Explain', instructions: '', time_limit_min: null, tutor_allowed: false, results_at_submit: false, needs_lab: false, has_setup: false,
+  id: 'e1', version: 1, title: 'Explain', instructions: '', time_limit_min: null, tutor_allowed: false, results_at_submit: false, needs_lab: false, has_setup: false,
   needs_setup_again: false, goals: [{ ...WHY, answer }], current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0, paused_s: 0 },
   busy: null, problem: null, now: '2026-12-26T10:12:31Z', ...over,
 });

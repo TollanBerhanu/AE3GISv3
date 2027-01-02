@@ -490,6 +490,10 @@ class LabOut(BaseModel):
     topology_status: str | None = None
     # Whose topology it is (None: an orphan, or accounts off).
     owner: OwnerOut | None = None
+    deployed_at: datetime | None = None
+    owner_seen_at: datetime | None = None
+    # The exercise its student is in the middle of there.
+    exercise: str | None = None
 
 
 class StaleOut(BaseModel):
@@ -1738,6 +1742,8 @@ class AgentContext(BaseModel):
     scope: dict[str, str] | None = None
     selection: list[str] = Field(default_factory=list, max_length=200)
     page: str | None = Field(default=None, max_length=40)
+    # Their clock against UTC, so that times are said as they see them.
+    utc_offset_min: int | None = Field(default=None, ge=-840, le=840)
     step: AgentStepContext | None = None
     # Staff only; left out for a student.
     exercise: AgentExerciseContext | None = None
@@ -2420,6 +2426,8 @@ class ExerciseDetail(ExerciseIn):
     version: int
     created_at: datetime
     updated_at: datetime
+    # Students who have started it and not submitted.
+    working: int = 0
 
 
 class GoalView(BaseModel):
@@ -2493,6 +2501,8 @@ class ExerciseView(BaseModel):
     accepted answers, a solution or the lab setup's commands."""
 
     id: str
+    # Goes up when its author changes it.
+    version: int
     title: str
     instructions: str
     time_limit_min: int | None = None

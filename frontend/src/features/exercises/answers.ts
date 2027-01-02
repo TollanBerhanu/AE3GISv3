@@ -97,8 +97,23 @@ export async function saveAnswers(topologyId: string, exerciseId: string): Promi
 }
 
 /** Comments an instructor has written but not saved yet, by try and goal: looking at
- *  another try or student leaves them where they are. */
-export const unsavedComments = new Map<string, string>();
+ *  another try or student, or reloading the page, leaves them where they are. */
+export const unsavedComments = {
+  get: (key: string): string | undefined => comments()[key],
+  has: (key: string): boolean => key in comments(),
+  set: (key: string, text: string) => keep({ ...comments(), [key]: text }),
+  delete: (key: string) => keep(Object.fromEntries(Object.entries(comments()).filter(([k]) => k !== key))),
+  clear: () => keep({}),
+};
+
+// In this browser tab, so that a reload leaves them too.
+const COMMENTS = 'ae3gis.comments';
+function comments(): Record<string, string> {
+  try { return JSON.parse(sessionStorage.getItem(COMMENTS) ?? '{}') as Record<string, string>; } catch { return {}; }
+}
+function keep(all: Record<string, string>): void {
+  try { sessionStorage.setItem(COMMENTS, JSON.stringify(all)); } catch { /* storage unavailable: it says that it isn't saved */ }
+}
 
 /** A new try starts empty, and signing out leaves nothing behind (no exercise named: all of them). */
 export function forgetAnswers(topologyId?: string, exerciseId?: string): void {

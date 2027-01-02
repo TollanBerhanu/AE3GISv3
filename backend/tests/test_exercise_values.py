@@ -197,6 +197,54 @@ def test_the_instructor_sees_whose_values_are_whose_before_and_after_submit(scho
     assert ana.view()["goals"][0]["title"].split()[-1] == theirs(school)["ana"]["port"]
 
 
+def test_who_is_working_keeps_the_values_that_are_in_their_lab(school, fake_engine):
+    ana = school.opened_by("ana")
+    was = theirs(school)["ana"]
+    ana.do("/start")
+    ana.post("/goals/g2/answer", {"answer": was["flag"]})
+    version = ana.view()["version"]
+    ben = school.opened_by("ben")  # hasn't started
+
+    def working() -> int:
+        url = f"/api/v1/exercises/{school.ex}"
+        return school.client.get(url, headers=school.tess).json()["working"]
+
+    assert working() == 1
+
+    def change(e):
+        e["per_student"][0].update(min=100, max=199)
+        e["per_student"][1].update(length=8)
+        e["per_student"].append({"name": "extra", "kind": "number", "min": 1, "max": 9})
+        e["instructions"] += " Extra: {{extra}}"
+
+    school.edit(change)
+    now = theirs(school)["ana"]
+    assert now["port"] != was["port"] and now["flag"] != was["flag"]
+    view = ana.view()
+    assert view["version"] > version
+    assert view["goals"][0]["title"] == f"Host A answers on port {was['port']}"
+    assert view["instructions"].endswith(f"Extra: {now['extra']}")  # a new one they get at once
+    assert ana.goals()["g2"]["met"]
+    row = school.progress()["ana"]["tries"][0]
+    assert row["values"] == {**was, "extra": now["extra"]} and row["met"] == 1
+    # A fresh lab is prepared for the try they are in, not for the next one.
+    ana.lab("destroy")
+    ana.deploy()
+    fake_engine.calls.clear()
+    ana.do("/start")
+    assert ("exec", f"hide {was['flag']}") in fake_engine.calls
+    fake_engine.exec_results["cat page"] = (0, was["flag"])
+    assert [g["met"] for g in ana.do("/check")["goals"]] == [True, True, True]
+    ana.submit()
+    assert working() == 0
+    assert ben.view()["instructions"].endswith(theirs(school)["ben"]["extra"])
+    # The next one is with the new values, in the lab as in the words.
+    fake_engine.calls.clear()
+    ana.do("/start")
+    assert ("exec", f"hide {now['flag']}") in fake_engine.calls
+    assert ana.view()["goals"][0]["title"] == f"Host A answers on port {now['port']}"
+
+
 def test_an_instructor_marks_a_goal_of_a_try_in_progress(school):
     """It counts for the goal as it is for that student."""
     ana = school.opened_by("ana")

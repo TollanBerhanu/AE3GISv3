@@ -49,11 +49,11 @@ describe('the class’s results', () => {
     expect(await screen.findByText('The table shows everyone’s first try.')).toBeInTheDocument();
     const row = () => screen.getByRole('button', { name: 'dana’s work' }).closest('tr')!;
     expect(within(row()).getByText('3 tries')).toHaveAttribute('title', expect.stringContaining('Open their row to read any of their tries'));
-    expect(within(row()).getByText('0 of 2')).toBeInTheDocument();
+    expect(within(row()).getByText(/^0 of 2/)).toHaveTextContent('0 of 2 · now 2');
     const metIt = () => within(screen.getByRole('rowheader', { name: 'Met it' }).closest('tr')!).getAllByRole('cell').slice(0, 2).map((c) => c.textContent);
     expect(metIt()).toEqual(['0', '0']);
     fireEvent.click(screen.getByRole('button', { name: 'Latest try' }));
-    expect(within(row()).getByText('2 of 2')).toBeInTheDocument();
+    expect(within(row()).getByText('2 of 2')).not.toHaveTextContent('now');
     expect(metIt()).toEqual(['1', '1']);
     open('dana');
     expect(tried('dana')).toHaveTextContent('Try 3 · 2 of 2 met');
@@ -97,6 +97,25 @@ describe('the class’s results', () => {
     expect(box()).toHaveValue(''); // saved: what the server says counts again
   });
 
+  it('say that a comment isn’t saved yet, and keep it over a reload', async () => {
+    const review = vi.spyOn(api, 'reviewGoal').mockResolvedValue(undefined);
+    const at2 = <ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} student="u1" number={2} onClose={vi.fn()} />;
+    const first = sheet(at2);
+    const box = await screen.findByRole('textbox', { name: 'Comment on goal 2' });
+    expect(screen.queryByText('Comment not saved yet')).toBeNull();
+    fireEvent.change(box, { target: { value: 'Warmer still' } });
+    expect(screen.getByText('Comment not saved yet')).toBeInTheDocument();
+    first.unmount();
+    vi.resetModules(); // as a new page would
+    expect((await import('../answers')).unsavedComments.get('e1/u1/2/g2')).toBe('Warmer still');
+    sheet(at2);
+    expect(await screen.findByRole('textbox', { name: 'Comment on goal 2' })).toHaveValue('Warmer still');
+    // They said "not yet" before: the word alone can be changed.
+    expect(screen.queryByRole('button', { name: 'Not yet' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save comment' }));
+    expect(review).toHaveBeenCalledWith('e1', 'u1', 'g2', { number: 2, comment: 'Warmer still' });
+  });
+
   it('let a lab goal be given with a word on why', async () => {
     const review = vi.spyOn(api, 'reviewGoal').mockResolvedValue(undefined);
     sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} student="u1" onClose={vi.fn()} />);
@@ -131,11 +150,11 @@ it('a spreadsheet gets every kept try, a column per goal, and nothing it would r
   data.goals[0].title = '=HYPERLINK("x"), now';
   const lines = resultsCsv(data).replace('\uFEFF', '').trimEnd().split('\r\n');
   expect(lines).toEqual([
-    'Student,Try,Started,Submitted,Minutes,Minutes over,Goals met,Goals,"1. =HYPERLINK(""x""), now",2. Why?',
+    'Student,Try,Started,Submitted,Minutes,Minutes over the limit,Goals met,Of,"1. =HYPERLINK(""x""), now",2. Why?',
     'dana,1,2026-12-26 10:00,2026-12-26 10:12,12.5,1.5,0,2,not met,to read',
-    'dana,2,2026-12-26 10:00,2026-12-26 10:12,12.5,0,0,2,not met,not met',
+    'dana,2,2026-12-26 10:00,2026-12-26 10:12,12.5,0,0,2,not tried,not met',
     'dana,3,2026-12-26 10:00,2026-12-26 10:12,12.5,0,2,2,met,met',
-    'eli,1,2026-12-26 10:00,still working,,0,0,2,not met,not met',
+    'eli,1,2026-12-26 10:00,still working,,0,0,2,not tried,not tried',
     'farah,not started,,,,,0,2,,',
   ]);
   data.students[2].username = '=cmd';

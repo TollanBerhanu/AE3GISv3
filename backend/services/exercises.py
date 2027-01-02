@@ -124,15 +124,26 @@ def _secret(db: Session) -> str:
     return db.get(AppSetting, "exercise_secret").value
 
 
-def theirs(ex: Exercise | Theirs, person: str) -> Exercise | Theirs:
+def theirs(
+    ex: Exercise | Theirs, person: str, t: ExerciseTry | None = None, *, anew: bool = False
+) -> Exercise | Theirs:
     """The exercise as one person has it: what they read, and what their lab and their
-    answers are held to. Everything about a try goes through here."""
+    answers are held to. Everything about a try goes through here.
+
+    A try (``t``, else their latest) keeps the values it began with, whatever its author
+    changes about them: they are in the student's lab. ``anew``: as the next one begins."""
     if isinstance(ex, Theirs) or not ex.per_student:
         return ex
-    return Theirs(ex, values_of(object_session(ex), ex.topology_id, ex.per_student, person))
+    db = object_session(ex)
+    mine = values_of(db, ex.topology_id, ex.per_student, person)
+    if not anew:
+        t = t or latest_try(db, ex, person)
+        kept = (t.own_values or {}) if t is not None else {}
+        mine.update({name: kept[name] for name in mine if name in kept})
+    return Theirs(ex, mine)
 
 
-def _values(ex: Exercise | Theirs) -> dict[str, str]:
+def values_in(ex: Exercise | Theirs) -> dict[str, str]:
     return ex.values if isinstance(ex, Theirs) else {}
 
 
@@ -199,6 +210,16 @@ def author_view(ex: Exercise) -> Json:
         "version": ex.version,
         "created_at": ex.created_at,
         "updated_at": ex.updated_at,
+        "working": object_session(ex).scalar(
+            select(func.count())
+            .select_from(ExerciseTry)
+            .join(User, User.id == ExerciseTry.user_id)
+            .where(
+                ExerciseTry.exercise_id == ex.id,
+                ExerciseTry.submitted_at.is_(None),
+                User.role == "student",
+            )
+        ),
     }
 
 
@@ -289,9 +310,16 @@ def running_try(db: Session, ex: Exercise, user_id: str) -> ExerciseTry:
     return t
 
 
-def begin(db: Session, ex: Exercise, user_id: str, *, setup_at: datetime | None) -> ExerciseTry:
+def begin(
+    db: Session,
+    ex: Exercise,
+    user_id: str,
+    *,
+    setup_at: datetime | None,
+    values: dict[str, str] | None = None,
+) -> ExerciseTry:
     """A new try, its clock starting now; the one in progress if there is one
-    (a second click)."""
+    (a second click). ``values``: the student's own, where a lab was prepared with them."""
     with _LOCK:
         db.expire_all()
         before = tries_of(db, [ex.id], user_id).get(ex.id, [])
@@ -310,6 +338,9 @@ def begin(db: Session, ex: Exercise, user_id: str, *, setup_at: datetime | None)
             started_at=utcnow(),
             setup_at=setup_at,
             progress={},
+            own_values=values
+            if values is not None
+            else values_of(db, ex.topology_id, ex.per_student or [], user_id),
         )
         db.add(t)
         db.commit()
@@ -398,7 +429,7 @@ def answer(db: Session, ex: Exercise, t: ExerciseTry, goal_id: str, text: str) -
     """A short answer or a choice (one per line) is compared at once; a written one
     waits for a person. Until results show, any can be changed, and an empty one
     takes it back."""
-    goal = _goal(theirs(ex, t.user_id), goal_id, (*domain.COMPARED, "written"))
+    goal = _goal(theirs(ex, t.user_id, t), goal_id, (*domain.COMPARED, "written"))
     text = text.strip()
     if goal["kind"] == "choice":
         choices = domain.picked(goal, text)
@@ -474,7 +505,7 @@ def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = N
     """Stop the clock (``at``: when the student pressed Submit) and keep the goals as
     they are now. A second click is the same (False: nothing was submitted by this one)."""
     ended = False
-    ex = theirs(ex, t.user_id)
+    ex = theirs(ex, t.user_id, t)
 
     def change(row: ExerciseTry, progress: Json) -> None:
         nonlocal ended
@@ -487,7 +518,7 @@ def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = N
             if g["id"] in progress:
                 progress[g["id"]] = domain.current(g, progress[g["id"]])
         row.goals = domain.snapshot(ex.goals or [])
-        row.own_values = _values(ex)
+        row.own_values = values_in(ex)
         row.time_limit_min = ex.time_limit_min
 
     return _edit(db, t.id, change) and ended
@@ -550,7 +581,7 @@ def _goals_of(ex: Exercise, t: ExerciseTry | None) -> list[Json]:
         return ex.goals or []
     if t.submitted_at is not None and t.goals is not None:
         return t.goals
-    return theirs(ex, t.user_id).goals or []
+    return theirs(ex, t.user_id, t).goals or []
 
 
 # ── what a student sees ─────────────────────────────────────────────
@@ -637,6 +668,7 @@ def student_view(
     )
     return {
         "id": ex.id,
+        "version": ex.version,
         "title": ex.title,
         "instructions": ex.instructions or "",
         "time_limit_min": limit,
@@ -1023,7 +1055,7 @@ def try_out(ex: Exercise, t: ExerciseTry, paused_at: datetime | None = None) -> 
         "time_s": round(domain.worked_s(t.started_at, end, pauses)) if end else None,
         "met": sum(r["met"] for r in rows),
         "total": len(rows),
-        "values": (t.own_values or {}) if t.submitted_at else _values(theirs(ex, t.user_id)),
+        "values": (t.own_values or {}) if t.submitted_at else values_in(theirs(ex, t.user_id, t)),
         "goals": rows,
     }
 

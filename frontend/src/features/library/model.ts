@@ -193,6 +193,14 @@ export function buildLibrary({ topologies, students, staff = null, userId, mode 
   };
 }
 
+/** Whose class an admin watches live when they haven't said: their own (null), or the
+ *  largest one when they teach nobody. */
+export function classToWatch(staff: StaffRow[], meId: string | null | undefined): string | null {
+  if (staff.find((r) => r.id === meId)?.studentCount) return null;
+  const largest = staff.reduce<StaffRow | null>((a, b) => (b.studentCount > (a?.studentCount ?? 0) ? b : a), null);
+  return largest?.id ?? null;
+}
+
 /** A staff member's students (from the rows, which an admin has for everyone). */
 export function studentsOf(rows: StudentRow[], instructorId: string): StudentRow[] {
   return rows.filter((r) => r.instructor?.id === instructorId);

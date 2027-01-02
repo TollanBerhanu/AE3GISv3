@@ -14,12 +14,15 @@ import { useAppStore } from '@/store';
 import { feedbackRead, followClass, messagesRead, stopsRead, useClassNow } from './listen';
 
 const WHY_MS = 5 * 60_000;
+const STAFF_POLL_MS = 60_000;
 
-/** What a student hears from their instructor on whatever page they are. */
+/** What a student hears from their instructor on whatever page they are; staff only
+ *  that an admin stopped their lab. */
 export function ClassNow() {
   const student = useIsStudent();
-  useEffect(() => (student ? followClass() : undefined), [student]);
-  if (!student) return null;
+  const staff = useAppStore((s) => s.authRequired === true && !!s.user && s.user.role !== 'student');
+  useEffect(() => (student ? followClass() : staff ? followClass(STAFF_POLL_MS) : undefined), [student, staff]);
+  if (!student && !staff) return null;
   return (
     <>
       <div role="status" className={cn('pointer-events-none fixed inset-x-0 top-14 flex flex-col items-center gap-2 px-4', LAYER.palette)}>

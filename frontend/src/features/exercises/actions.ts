@@ -32,6 +32,19 @@ function show(topologyId: string, view: api.ExerciseView): void {
   useAppStore.getState().putExercise(topologyId, view);
 }
 
+/** Their instructor edited, or removed, what they are in the middle of: without a word,
+ *  a goal that opens again looks like the app's mistake. */
+function sayWhatChanged(before: api.ExerciseView[], now: api.ExerciseView[]): void {
+  for (const was of before) {
+    if (phaseOf(was) !== 'running') continue;
+    const is = now.find((e) => e.id === was.id);
+    if (!is) toast.info(`Your instructor removed “${was.title}”`, { duration: 15_000 });
+    else if (is.version > was.version) {
+      toast.info(`Your instructor changed “${is.title}”`, { duration: 15_000, description: 'Read it again. A goal that now asks for something else is open again.' });
+    }
+  }
+}
+
 /** Load the open topology's exercises (again). Quiet: a failure keeps what is shown. */
 export async function loadExercises(topologyId: string): Promise<void> {
   try {
@@ -41,8 +54,10 @@ export async function loadExercises(topologyId: string): Promise<void> {
       before = changes;
       found = await api.listExercises(topologyId);
     }
-    if (useAppStore.getState().backendId !== topologyId) return;
-    useAppStore.getState().setExercises(topologyId, found);
+    const st = useAppStore.getState();
+    if (st.backendId !== topologyId) return;
+    if (st.exercisesFor === topologyId && st.user?.role === 'student') sayWhatChanged(st.exercises, found);
+    st.setExercises(topologyId, found);
     for (const e of found) if (e.busy) void untilDone(topologyId, e.id);
   } catch { /* the next refresh tries again */ }
 }
@@ -157,7 +172,7 @@ export async function editExercise(id: string | null): Promise<void> {
   try {
     const ex = await api.getExerciseDetail(id);
     const value = inputOf(ex);
-    useAppStore.getState().setExerciseDraft({ id, version: ex.version, value, opened: value });
+    useAppStore.getState().setExerciseDraft({ id, version: ex.version, value, opened: value, working: ex.working });
   } catch (err) {
     toast.error("Couldn't open the exercise", { description: api.errorMessage(err) });
   }
@@ -194,7 +209,7 @@ export async function takeAgentDraft(topologyId: string, id: string | null, exer
     });
     return;
   }
-  st.setExerciseDraft({ id, version: saved?.version ?? 0, value, opened: saved ? inputOf(saved) : newExercise(), byAgent: true });
+  st.setExerciseDraft({ id, version: saved?.version ?? 0, value, opened: saved ? inputOf(saved) : newExercise(), byAgent: true, working: saved?.working });
   st.setExercisesOpen(true);
   if (unsaved && !holds(agentWrote)) { // its own last draft, untouched, is in the chat
     toast.info('The agent’s draft replaced what was in the form', {

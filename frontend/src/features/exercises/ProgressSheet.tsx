@@ -167,7 +167,7 @@ export function ProgressSheet({ exercises, start, student, number, onClose }: { 
           </>
         }
       >
-        <p className="text-xs text-fg-muted">Their tries, answers and your comments on this exercise go, and their next start counts as the first. This can’t be undone.</p>
+        <p className="text-xs text-fg-muted">{clearing && clearing.tries.length > 1 ? `All ${clearing.tries.at(-1)?.number} of their tries` : 'Their try'} at this exercise, the answers, the labs they submitted and your comments go, and their next start counts as the first. This can’t be undone.</p>
       </Dialog>
     </Sheet>
   );
@@ -194,7 +194,8 @@ function StudentRows({ exerciseId, student, goals, latest, picked, onPick, open,
   const t = shownTry(student, latest);
   const reading = tries.find((x) => x.number === picked) ?? t;
   const waiting = unread(student);
-  const made = tries.at(-1)?.number ?? 0;
+  const last = tries.at(-1);
+  const made = last?.number ?? 0;
   const row = useRef<HTMLTableRowElement>(null);
   useEffect(() => { if (cameFor) row.current?.scrollIntoView?.({ block: 'start' }); }, [cameFor]);
   return (
@@ -211,7 +212,10 @@ function StudentRows({ exerciseId, student, goals, latest, picked, onPick, open,
           </span>
         </th>
         {goals.map((g) => <td key={g.id} className="px-1 py-1.5 text-center"><GoalMark goal={t?.goals.find((x) => x.id === g.id)} title={g.title} /></td>)}
-        <td className="px-2 py-1.5 text-right tabular-nums text-fg-muted">{t ? `${t.met} of ${t.total}` : 'Not started'}</td>
+        <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap text-fg-muted">
+          {t ? `${t.met} of ${t.total}` : 'Not started'}
+          {t && last && last !== t && last.met !== t.met ? <span className="text-fg-subtle" title="In their latest try"> · now {last.met}</span> : null}
+        </td>
         <td className="px-2 py-1.5 pr-4 text-right tabular-nums text-fg-muted">{t ? <TryTime t={t} /> : null}</td>
       </tr>
       {open && reading ? (
@@ -326,6 +330,7 @@ function GoalDetail({ exerciseId, userId, t, goal, number, onChanged }: { exerci
   const box = written || replying;
   const said = box ? { comment: comment.trim() } : {};
   const changed = comment.trim() !== (goal.comment ?? '');
+  const unsaved = box && changed ? <span className="mr-auto self-center text-2xs text-warning">Comment not saved yet</span> : null;
   const facts = [
     goal.took_s ? `took ${span(goal.took_s)}` : null,
     goal.tries > 1 || (goal.tries === 1 && !goal.met) ? `${goal.kind === 'check' ? 'checked' : 'answered'} ${goal.tries === 1 ? 'once' : goal.tries === 2 ? 'twice' : `${goal.tries} times`}` : null,
@@ -351,7 +356,7 @@ function GoalDetail({ exerciseId, userId, t, goal, number, onChanged }: { exerci
             <GrowingText value={comment} maxLength={2000} autoFocus={!written} onValueChange={write} placeholder="A comment for the student (optional)" aria-label={`Comment on goal ${number}`} />
           ) : goal.comment ? <p className="wrap-anywhere text-2xs text-fg-muted">Your comment: {goal.comment}</p> : null}
         </div>
-        {goal.kind === 'written' && !goal.answer ? <span className="text-2xs text-fg-subtle">No answer</span> : null}
+        {goal.kind !== 'check' && !goal.answer && !goal.met ? <span className="text-2xs text-fg-subtle">No answer</span> : null}
         {!box ? <Button size="xs" variant="ghost" className={QUIET} onClick={() => setReplying(true)}>{goal.comment ? 'Edit comment' : 'Comment'}</Button> : null}
         {goal.kind !== 'written' && !goal.met ? <Button size="xs" variant="ghost" className={QUIET} disabled={saving} title="They got there and the check missed it" onClick={() => void review({ met: true, ...said })}>Mark met</Button> : null}
         {goal.kind !== 'written' && goal.met && (goal.met_by === 'instructor' || t.submitted_at) ? (
@@ -362,20 +367,20 @@ function GoalDetail({ exerciseId, userId, t, goal, number, onChanged }: { exerci
       </div>
       {!written && replying ? (
         <div className="mt-1.5 flex justify-end gap-1.5">
+          {unsaved}
           <Button size="xs" variant="ghost" onClick={() => { write(goal.comment ?? ''); setReplying(false); }}>Cancel</Button>
           <Button size="xs" variant="secondary" disabled={saving || !changed} onClick={() => void review(said)}>Save comment</Button>
         </div>
       ) : null}
       {written ? (
         <div className="mt-1.5 flex justify-end gap-1.5">
+          {unsaved}
+          {changed && !goal.to_read ? <Button size="xs" variant="secondary" disabled={saving} onClick={() => void review(said)}>Save comment</Button> : null}
           {goal.met ? (
-            <>
-              <Button size="xs" variant="ghost" disabled={saving} onClick={() => void review({ met: false, comment: comment.trim() })}>Not met after all</Button>
-              {changed ? <Button size="xs" variant="secondary" disabled={saving} onClick={() => void review({ comment: comment.trim() })}>Save comment</Button> : null}
-            </>
+            <Button size="xs" variant="ghost" disabled={saving} onClick={() => void review({ met: false, comment: comment.trim() })}>Not met after all</Button>
           ) : (
             <>
-              {goal.to_read || changed ? <Button size="xs" variant="secondary" disabled={saving} onClick={() => void review({ met: false, comment: comment.trim() })}>Not yet</Button> : null}
+              {goal.to_read ? <Button size="xs" variant="secondary" disabled={saving} onClick={() => void review({ met: false, comment: comment.trim() })}>Not yet</Button> : null}
               <Button size="xs" variant="primary" disabled={saving} onClick={() => void review({ met: true, comment: comment.trim() })}><Check /> Met</Button>
             </>
           )}

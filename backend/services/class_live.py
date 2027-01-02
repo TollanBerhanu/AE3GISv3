@@ -253,18 +253,18 @@ def _student(db: Session, cls: Class, user_id: str) -> User:
     return user
 
 
-# ── what a student hears ────────────────────────────────────────────
+# ── what a student hears (and staff: who stopped their lab) ─────────
 
 
 def now_for(db: Session, identity: Identity) -> Json:
-    user = db.get(User, identity.user_id) if identity.is_student and identity.user_id else None
+    user = db.get(User, identity.user_id) if identity.user_id else None
     cls = db.get(Class, user.class_id) if user is not None and user.class_id else None
     if user is None or cls is None:
         return {
             "paused_at": None,
             "help_at": None,
             "messages": [],
-            "stopped": [],
+            "stopped": _stopped_by_others(db, user) if user is not None else [],
             "feedback": [],
         }
     since = max(utcnow() - NEWS_FOR, user.created_at)
@@ -285,13 +285,13 @@ def now_for(db: Session, identity: Identity) -> Json:
             {"id": m.id, "text": m.text, "at": m.created_at, "to_you": m.user_id is not None}
             for m in rows
         ],
-        "stopped": _stopped_by_others(db, user, cls),
+        "stopped": _stopped_by_others(db, user, cls.instructor_id),
         "feedback": exercises.feedback_for(db, user.id, cls.instructor_id),
     }
 
 
-def _stopped_by_others(db: Session, user: User, cls: Class) -> list[Json]:
-    """This student's labs that somebody else stopped lately and that are still down,
+def _stopped_by_others(db: Session, user: User, instructor_id: str | None = None) -> list[Json]:
+    """This user's labs that somebody else stopped lately and that are still down,
     the newest first."""
     stops = db.execute(
         select(Job.id, Job.params, Job.finished_at, Topology.id, Topology.name)
@@ -315,7 +315,7 @@ def _stopped_by_others(db: Session, user: User, cls: Class) -> list[Json]:
             "name": name,
             "at": at,
             "saved": bool(params.get("save")),
-            "by_instructor": params["by"] == cls.instructor_id,
+            "by_instructor": params["by"] == instructor_id,
         }
         for job_id, params, at, name in last.values()
         if params.get("by") not in (None, user.id)

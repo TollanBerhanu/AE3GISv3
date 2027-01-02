@@ -190,8 +190,8 @@ def helped(user_id: str, db: Session = Depends(get_db), cls: Class = Depends(liv
 @router.get("/now", response_model=ClassNowOut)
 def get_now(db: Session = Depends(get_db), identity: Identity = Depends(current_identity)):
     """For a student: what their instructor said, to them and about what they handed
-    in, whether the class is paused, and their labs somebody else stopped (empty for
-    anyone else)."""
+    in, whether the class is paused, and their labs somebody else stopped (staff hear
+    only that)."""
     return class_live.now_for(db, identity)
 
 

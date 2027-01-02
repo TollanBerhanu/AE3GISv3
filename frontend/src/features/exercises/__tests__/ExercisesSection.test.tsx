@@ -9,7 +9,7 @@ import { setPulseSocket } from '@/features/pulse/pulse';
 import { useAppStore } from '@/store';
 import { CATALOG } from '@/test/catalogFixture';
 import { TooltipProvider, toast } from '@/ui';
-import { importExercises, openExercisesPanel } from '../actions';
+import { importExercises, loadExercises, openExercisesPanel } from '../actions';
 import { forgetAnswers } from '../answers';
 import { ExercisesSection } from '../ExercisesSection';
 import { newExercise, toFile, withWay } from '../model';
@@ -25,7 +25,7 @@ const goal = (over: Partial<GoalView> = {}): GoalView => ({
 const NOW = '2026-12-26T10:12:31Z';
 const TRY = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0, paused_s: 0 };
 const view = (over: Partial<ExerciseView> = {}): ExerciseView => ({
-  id: 'e1', title: 'Segment it', instructions: 'Keep the **laptop** out.', time_limit_min: null, tutor_allowed: false, results_at_submit: false, needs_lab: true,
+  id: 'e1', version: 1, title: 'Segment it', instructions: 'Keep the **laptop** out.', time_limit_min: null, tutor_allowed: false, results_at_submit: false, needs_lab: true,
   has_setup: false, needs_setup_again: false, goals: [goal()], current_try: null, busy: null, problem: null, now: NOW, ...over,
 });
 
@@ -64,6 +64,21 @@ it('shows the lab live on the canvas while the panel is open, as a tutorial does
 
 describe('a student', () => {
   beforeEach(() => as(STUDENT));
+
+  it('is told when what they are in the middle of was changed or removed, and only then', async () => {
+    const said = vi.spyOn(toast, 'info').mockReturnValue('x');
+    const mine = view({ current_try: TRY });
+    show([mine, view({ id: 'e2', title: 'Not begun' })]);
+    await act(async () => { await loadExercises('t1'); });
+    expect(said).not.toHaveBeenCalled();
+    vi.mocked(api.listExercises).mockResolvedValue([{ ...mine, version: 2 }, view({ id: 'e2', title: 'Not begun', version: 2 })]);
+    await act(async () => { await loadExercises('t1'); });
+    expect(said).toHaveBeenCalledExactlyOnceWith('Your instructor changed “Segment it”', expect.anything());
+    vi.mocked(api.listExercises).mockResolvedValue([]);
+    await act(async () => { await loadExercises('t1'); });
+    expect(said).toHaveBeenLastCalledWith('Your instructor removed “Segment it”', expect.anything());
+    expect(said).toHaveBeenCalledTimes(2);
+  });
 
   it('finds the exercises, reads the goals before starting, and starts the clock', async () => {
     show([view({ time_limit_min: 30, goals: [goal(), goal({ id: 'g2', title: 'Which port?', kind: 'answer' })] })]);
@@ -283,7 +298,7 @@ describe('a student', () => {
   it('opens a hint only when asked', async () => {
     show([view({ current_try: TRY, goals: [goal({ has_hint: true })] })], 'e1');
     vi.spyOn(api, 'openGoalHint').mockResolvedValue(view({ current_try: TRY, goals: [goal({ has_hint: true, hint: 'Look at the firewall' })] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Show a hint' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Show a hint/ }));
     expect(await screen.findByText('Look at the firewall')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide the hint' }));
     expect(screen.queryByText('Look at the firewall')).not.toBeInTheDocument();
@@ -515,6 +530,7 @@ describe('the author', () => {
     expect(await screen.findByText('Already met')).toBeInTheDocument();
     expect(screen.getByText('Met before the solution ran')).toBeInTheDocument();
     expect(screen.getByText(/still has what your last test did/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1 of 1 goals need a look' })).toBeInTheDocument();
   });
 
   it('shows only the newest of a test’s result and a try’s', async () => {

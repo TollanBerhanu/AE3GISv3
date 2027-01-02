@@ -418,6 +418,19 @@
               }
             ],
             "title": "Topology Name"
+          },
+          "utc_offset_min": {
+            "anyOf": [
+              {
+                "maximum": 840.0,
+                "minimum": -840.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utc Offset Min"
           }
         },
         "title": "AgentContext",
@@ -4721,6 +4734,11 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "working": {
+            "default": 0,
+            "title": "Working",
+            "type": "integer"
           }
         },
         "required": [
@@ -5384,10 +5402,15 @@
           "tutor_allowed": {
             "title": "Tutor Allowed",
             "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
           "id",
+          "version",
           "title",
           "instructions",
           "tutor_allowed",
@@ -6945,6 +6968,29 @@
             "title": "Classification",
             "type": "string"
           },
+          "deployed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployed At"
+          },
+          "exercise": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exercise"
+          },
           "lab_hash": {
             "title": "Lab Hash",
             "type": "string"
@@ -6965,6 +7011,18 @@
                 "type": "null"
               }
             ]
+          },
+          "owner_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Seen At"
           },
           "running": {
             "title": "Running",
@@ -13658,7 +13716,7 @@
     },
     "/api/v1/class/now": {
       "get": {
-        "description": "For a student: what their instructor said, to them and about what they handed\nin, whether the class is paused, and their labs somebody else stopped (empty for\nanyone else).",
+        "description": "For a student: what their instructor said, to them and about what they handed\nin, whether the class is paused, and their labs somebody else stopped (staff hear\nonly that).",
         "operationId": "get_now_api_v1_class_now_get",
         "parameters": [
           {

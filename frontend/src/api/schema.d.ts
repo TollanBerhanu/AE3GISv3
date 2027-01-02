@@ -639,8 +639,8 @@ export interface paths {
         /**
          * Get Now
          * @description For a student: what their instructor said, to them and about what they handed
-         *     in, whether the class is paused, and their labs somebody else stopped (empty for
-         *     anyone else).
+         *     in, whether the class is paused, and their labs somebody else stopped (staff hear
+         *     only that).
          */
         get: operations["get_now_api_v1_class_now_get"];
         put?: never;
@@ -2810,6 +2810,8 @@ export interface components {
             topology_id?: string | null;
             /** Topology Name */
             topology_name?: string | null;
+            /** Utc Offset Min */
+            utc_offset_min?: number | null;
         };
         /** AgentDecisionIn */
         AgentDecisionIn: {
@@ -4763,6 +4765,11 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+            /**
+             * Working
+             * @default 0
+             */
+            working: number;
         };
         /** ExerciseGoal */
         ExerciseGoal: {
@@ -5039,6 +5046,8 @@ export interface components {
             title: string;
             /** Tutor Allowed */
             tutor_allowed: boolean;
+            /** Version */
+            version: number;
         };
         /**
          * FeedbackOut
@@ -5611,11 +5620,17 @@ export interface components {
              * @enum {string}
              */
             classification: "tracked" | "orphan";
+            /** Deployed At */
+            deployed_at?: string | null;
+            /** Exercise */
+            exercise?: string | null;
             /** Lab Hash */
             lab_hash: string;
             /** Machines */
             machines: string[];
             owner?: components["schemas"]["OwnerOut"] | null;
+            /** Owner Seen At */
+            owner_seen_at?: string | null;
             /** Running */
             running: number;
             /** Topology Id */

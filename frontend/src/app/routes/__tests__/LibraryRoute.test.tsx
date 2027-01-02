@@ -346,7 +346,7 @@ describe('LibraryRoute', () => {
     const row = { machines: ['a', 'b'], running: 2, total: 2, user_prefix: 'u' };
     vi.mocked(api.listLabs).mockResolvedValue({
       labs: [
-        { ...row, lab_hash: 'h1', classification: 'tracked', topology_id: 'd1', topology_name: 'Draft', topology_status: 'deployed', owner: byTess.owner },
+        { ...row, lab_hash: 'h1', classification: 'tracked', topology_id: 'd1', topology_name: 'Draft', topology_status: 'deployed', owner: byTess.owner, exercise: 'Close telnet' },
         { ...row, lab_hash: 'h2', classification: 'orphan' },
       ],
       stale: [{ topology_id: 's1', topology_name: 'Ghost', lab_hash: 'h3' }],
@@ -357,9 +357,11 @@ describe('LibraryRoute', () => {
     await act(async () => {});
     const labs = within(screen.getByRole('dialog', { name: 'Labs on this host' }));
     const [tracked, leftover] = labs.getAllByRole('row').slice(1).map((r) => within(r));
-    fireEvent.click(tracked.getByRole('button', { name: 'Destroy lab…' }));
+    expect(tracked.getByText('In the exercise “Close telnet”')).toBeInTheDocument();
+    fireEvent.click(tracked.getByRole('button', { name: 'Destroy the lab of tess’s “Draft”…' }));
     const ask = within(screen.getByRole('dialog', { name: 'Destroy this lab?' }));
     expect(ask.getByText('tess’s “Draft”')).toBeInTheDocument();
+    expect(ask.getByText(/in the middle of the exercise “Close telnet”/)).toBeInTheDocument();
     fireEvent.click(ask.getByRole('button', { name: 'Save & destroy' }));
     await act(async () => {});
     expect(api.destroyTopology).toHaveBeenCalledWith('d1', { save: true });

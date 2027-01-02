@@ -288,6 +288,7 @@ def test_removing_staff_hands_their_work_on(classroom):
     assert r.status_code == 422 and r.json()["code"] == "bad_transfer"
     r = c.delete(f"/api/v1/users/{tid}?transfer_to={tid}", headers=classroom.admin)
     assert r.json()["code"] == "bad_transfer"
+    before = c.get(f"/api/v1/topologies/{lesson['id']}", headers=tess).json()["updated_at"]
     r = c.delete(f"/api/v1/users/{tid}?transfer_to={classroom.ids['uma']}", headers=classroom.admin)
     assert r.status_code == 204
     assert c.get("/api/v1/auth/me", headers=tess).status_code == 401
@@ -295,6 +296,7 @@ def test_removing_staff_hands_their_work_on(classroom):
     uma = classroom.teacher("uma")
     rec = c.get(f"/api/v1/topologies/{lesson['id']}", headers=uma).json()
     assert rec["owner"]["username"] == "uma" and rec["status"] == "deployed"  # still running
+    assert rec["updated_at"] == before  # nobody edited it
     students = c.get("/api/v1/class/students", headers=uma).json()["students"]
     assert [(s["username"], s["instructor"]["username"]) for s in students] == [("bob", "uma")]
     # bob's lesson copy follows: it is a copy of what is now uma's lesson.

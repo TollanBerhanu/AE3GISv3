@@ -9,6 +9,7 @@ import { refreshFromServer, saveTopology } from '@/features/deployment/actions';
 import { startPolling } from '@/features/deployment/statusPolling';
 import { takeAgentDraft } from '@/features/exercises/actions';
 import type { ExerciseInput } from '@/api/client';
+import { edits } from './agentStore';
 
 type Navigate = (to: string) => void;
 let navigateTo: Navigate = (to) => window.location.assign(to);
@@ -30,6 +31,7 @@ function scopeOf(action: UiAction): Scope {
 
 /** The agent is working in this topology: lock it while the run lasts. */
 function follow(topologyId: string, jobId: string, chatId: string) {
+  if (!edits(chatId)) return;
   const st = useAppStore.getState();
   // Not another chat's run: that one keeps its lock.
   if (st.agentLock && st.agentLock.jobId !== jobId) return;

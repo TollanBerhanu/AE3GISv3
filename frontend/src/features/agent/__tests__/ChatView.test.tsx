@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import type * as api from '@/api/client';
 
 vi.mock('../actions', () => ({ decide: vi.fn() }));
@@ -51,6 +51,28 @@ beforeEach(() => {
 });
 
 describe('ChatView', () => {
+  it('keeps to the end while lines arrive, lets go when they scroll up, and comes back for what they send', () => {
+    load(true);
+    render(<ChatView chatId="c1" />);
+    const el = screen.getByText('Run ping and then destroy it').closest('.overflow-y-auto') as HTMLElement;
+    let height = 1000;
+    Object.defineProperty(el, 'scrollHeight', { get: () => height });
+    Object.defineProperty(el, 'clientHeight', { value: 400 });
+    const more = (seq: number) => { height += 300; act(() => useAgentStore.getState().addMessage('c1', msg(seq, 'assistant', { text: `Line ${seq}`, tool_calls: [] }))); };
+    more(5);
+    expect(el.scrollTop).toBe(1300);
+    height += 200; // the event for that jump comes once more is in
+    fireEvent.scroll(el);
+    more(6);
+    expect(el.scrollTop).toBe(1800);
+    el.scrollTop = 600;
+    fireEvent.scroll(el);
+    more(7);
+    expect(el.scrollTop).toBe(600);
+    act(() => useAgentStore.getState().patchChat('c1', () => ({ sending: 'And now?' })));
+    expect(el.scrollTop).toBe(2100);
+  });
+
   it('renders replies, tool calls with their results, and notes', () => {
     load(true);
     render(<ChatView chatId="c1" />);

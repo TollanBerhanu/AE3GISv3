@@ -17,13 +17,14 @@ function when(iso: string | null | undefined): string {
 }
 
 const minutes = (seconds: number) => Math.round(seconds / 6) / 10;
-const result = (g: ProgressGoal | undefined) => (!g ? '' : g.met ? 'met' : g.to_read ? 'to read' : 'not met');
+/** "not met": they tried. */
+const result = (g: ProgressGoal | undefined) => (!g ? '' : g.met ? 'met' : g.to_read ? 'to read' : g.tries || g.answer ? 'not met' : 'not tried');
 
 /** A row per student and try, a column per goal and per value that differs between students. */
 export function resultsCsv({ goals, students }: ExerciseProgress): string {
   const own = [...new Set(students.flatMap((s) => s.tries.flatMap((t) => Object.keys(t.values ?? {}))))];
   const rows: (string | number)[][] = [
-    ['Student', 'Try', 'Started', 'Submitted', 'Minutes', 'Minutes over', 'Goals met', 'Goals', ...goals.map((g, i) => `${i + 1}. ${g.title}`), ...own],
+    ['Student', 'Try', 'Started', 'Submitted', 'Minutes', 'Minutes over the limit', 'Goals met', 'Of', ...goals.map((g, i) => `${i + 1}. ${g.title}`), ...own],
   ];
   for (const s of students) {
     if (!s.tries.length) rows.push([s.username, 'not started', '', '', '', '', 0, goals.length, ...goals.map(() => ''), ...own.map(() => '')]);

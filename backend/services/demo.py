@@ -92,7 +92,9 @@ def fill(db: Session) -> list[str]:
     topologies.set_published(db, lesson, True)
     [ex] = exercises.for_topology(db, lesson)
     now = utcnow()
-    noor = _user(db, "noor")
+    noor = _user(db, "noor")  # was here yesterday
+    topologies.copy_for(db, accounts.identity_of(db, noor), lesson)
+    noor.last_seen_at = now - timedelta(days=1, hours=1)
     _done(db, ex, noor, NOOR, now - timedelta(days=1, hours=2), minutes=25)
     said = "Exactly. And what tells the gateway where to go next?"
     exercises.review(db, ex, noor.id, 1, "why", met=True, comment=said)

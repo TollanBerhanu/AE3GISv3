@@ -52,6 +52,7 @@ export function ExerciseEditor() {
     if (!(await saveExerciseDraft())) setSaving(false);
   };
   const testing = !!test?.running;
+  const amiss = test?.goals.filter((g) => tested(g.id) && g.status !== 'ok') ?? [];
 
   return (
     <>
@@ -100,6 +101,16 @@ export function ExerciseEditor() {
 
       <footer className="shrink-0 space-y-1.5 border-t border-border px-3 py-2">
         {test?.problem ? <p role="alert" className="flex items-start gap-1 text-2xs text-danger"><TriangleAlert className="mt-px size-3 shrink-0" aria-hidden /> {test.problem}</p> : null}
+        {draft.working && draftDirty(draft) ? (
+          <p role="status" className="text-2xs text-warning">
+            {draft.working === 1 ? '1 student is' : `${draft.working} students are`} working on it. They get the new words and goals as soon as you save, and keep their lab and the values they started with.
+          </p>
+        ) : null}
+        {test && !testing && amiss.length ? (
+          <button type="button" className="text-left text-2xs text-danger underline-offset-2 hover:underline" onClick={() => document.getElementById(`goal-${amiss[0].id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
+            {amiss.length} of {test.goals.length} goals need a look
+          </button>
+        ) : null}
         {test?.again ? <p className="text-2xs text-fg-muted">This lab still has what your last test did in it. Deploy it again for a clean test.</p> : null}
         <div className="flex items-center gap-1.5">
           <Button size="sm" variant="primary" loading={saving} onClick={() => checked(() => void save())}>Save</Button>
@@ -211,10 +222,10 @@ function Options({ ex, options, known, problem, valuesProblem }: { ex: ExerciseI
         <div className="space-y-2.5 border-t border-border/70 px-2.5 pb-2.5 pt-2">
           <Field inline label="Time limit">
             {(ctl) => (
-              <span className="flex items-center gap-1.5 text-xs text-fg-muted">
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
                 <Input
                   {...ctl}
-                  className="h-6 w-14 px-1.5 text-xs"
+                  className="h-6 w-14 shrink-0 px-1.5 text-xs"
                   inputMode="numeric"
                   value={ex.time_limit_min ?? ''}
                   onChange={(e) => {
@@ -223,7 +234,7 @@ function Options({ ex, options, known, problem, valuesProblem }: { ex: ExerciseI
                   }}
                   placeholder="None"
                 />
-                min{ex.time_limit_min ? <span className="text-2xs">· going over is marked, nothing locks</span> : null}
+                min{ex.time_limit_min ? <span className="min-w-0 text-2xs">Going over is marked, nothing locks</span> : null}
               </span>
             )}
           </Field>

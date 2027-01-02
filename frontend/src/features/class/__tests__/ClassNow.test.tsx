@@ -123,11 +123,13 @@ describe('what a student hears', () => {
     expect(api.askForHelp).toHaveBeenLastCalledWith(false);
   });
 
-  it('is nothing to staff, and stops with the sign-out', async () => {
+  it('tells staff only that an admin stopped their lab, asks seldom, and stops with the sign-out', async () => {
     useAppStore.setState({ user: user('tess', 'instructor') });
+    vi.mocked(api.getClassNow).mockResolvedValue({ paused_at: null, help_at: null, messages: [], feedback: [], stopped: [{ id: 'j1', name: 'Mine', at: '2026-12-26T10:00:00Z', saved: false, by_instructor: false }] });
     const staff = await page();
     await poll();
-    expect(api.getClassNow).not.toHaveBeenCalled();
+    expect(api.getClassNow).toHaveBeenCalledOnce();
+    expect(screen.getByText(/stopped your lab/)).toHaveTextContent(/^An admin stopped your lab “Mine”. It was not saved/);
     expect(screen.queryByRole('button', { name: /help/ })).toBeNull();
     staff.unmount();
     useAppStore.setState({ user: user('ana', 'student') });

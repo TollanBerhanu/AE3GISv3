@@ -89,12 +89,12 @@ export function GoalEditor({ goal, number, first, last, nodes, nodeIds, perStude
   };
 
   return (
-    <li className={cn('group/goal space-y-1.5 rounded-md border bg-surface-2/40 p-1.5', problem ? 'border-danger/60' : 'border-border')}>
+    <li id={`goal-${goal.id}`} className={cn('group/goal space-y-1.5 rounded-md border bg-surface-2/40 p-1.5', problem ? 'border-danger/60' : 'border-border')}>
       <div className="flex items-start gap-1">
         <span className="w-4 shrink-0 pt-1 text-right text-xs tabular-nums text-fg-subtle" aria-hidden>{number}</span>
         <GrowingText className="border-transparent bg-transparent text-[13px] hover:border-border focus:bg-surface" value={goal.title} maxLength={500} onValueChange={(title) => set({ title })} placeholder={EXAMPLE[way]} aria-label={name} />
         {test ? (
-          <Badge className="mt-1" tone={TEST_BADGE[test.status].tone}>{test.status === 'running' ? <Spinner className="size-2.5" /> : null}{TEST_BADGE[test.status].label}</Badge>
+          <Badge className="mt-1" tone={TEST_BADGE[test.status].tone}>{test.status === 'running' ? <Spinner className="size-2.5" /> : null}{test.status === 'ok' && goal.kind === 'written' ? 'You read it' : TEST_BADGE[test.status].label}</Badge>
         ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton label={`${name}: more`} tooltip="More" size="icon-xs" className="mt-0.5"><Ellipsis /></IconButton></DropdownMenuTrigger>

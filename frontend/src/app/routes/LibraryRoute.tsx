@@ -35,7 +35,7 @@ import { Flag, WorkFlag, type TopologyItem } from '@/features/library/TopologyCa
 import { TopologyCollection } from '@/features/library/TopologyCollection';
 import {
   buildLibrary, canDestroy, holdsLab, isStaffMode, lessonCopy, presetMatches, sectionCounts, sectionsFor, staffMatches, studentMatches,
-  studentsOf, viewTopologies, type LibraryMode, type SectionId,
+  classToWatch, studentsOf, viewTopologies, type LibraryMode, type SectionId,
 } from '@/features/library/model';
 import { SECTION_ICON, sectionDescription, sectionLabel } from '@/features/library/sections';
 import { useLibraryParams } from '@/features/library/useLibraryParams';
@@ -471,7 +471,7 @@ export function LibraryRoute() {
           <StudentHeader row={row} cls={cls} showInstructor={allClasses} onBack={() => loc.go('students', { instructor: loc.instructor, live: loc.live })} />
           {toolbar()}
           {collection(row.topologies, studentItem, {
-            empty: <EmptyState icon={<FolderOpen />} title="No topologies yet" description={`${row.username} has not started a lesson or made a topology.`} className={EMPTY} />,
+            empty: <EmptyState icon={<FolderOpen />} title="No topologies yet" description={`The lessons ${row.username} opens and the topologies they make show up here.`} className={EMPTY} />,
           })}
         </>
       );
@@ -493,7 +493,7 @@ export function LibraryRoute() {
           aside={loc.live ? undefined : `${inScope.length} student${inScope.length === 1 ? '' : 's'} · ${runningStudents} running · ${maxLabs > 0 ? `max ${maxLabs} lab${maxLabs === 1 ? '' : 's'} each` : 'no lab limit'}`}
           actions={oneClass ? <ClassBar cls={cls} /> : undefined}
         />
-        <Tabs value={loc.live ? 'live' : 'list'} onValueChange={(v) => loc.go('students', { instructor: loc.instructor, live: v === 'live' })}>
+        <Tabs value={loc.live ? 'live' : 'list'} onValueChange={(v) => loc.go('students', { instructor: loc.instructor ?? (v === 'live' ? classToWatch(lib.staff, user?.id) : null), live: v === 'live' })}>
           <TabsList aria-label="Students">
             <TabsTrigger value="list"><List /> Everyone</TabsTrigger>
             <TabsTrigger value="live"><Radio /> Live</TabsTrigger>
@@ -718,6 +718,7 @@ export function LibraryRoute() {
             students={allClasses && loc.instructor ? studentsOf(lib.students, loc.instructor) : lib.students}
             staff={lib.staff}
             q={loc.q}
+            toRead={lib.lessons.reduce((n, t) => n + (t.results?.to_read ?? 0), 0)}
             onGo={loc.go}
           />
         </aside>
@@ -819,9 +820,10 @@ export function LibraryRoute() {
           </>
         }
       >
+        {destroyTarget?.exercise ? <p className="mb-2 text-xs text-warning">They are in the middle of the exercise “{destroyTarget.exercise}”, and its clock goes on.</p> : null}
         <p className="text-xs text-fg-muted">
           {destroyTarget?.status === 'deployed'
-            ? 'Save & destroy keeps the lab’s state, so the next deploy resumes it.'
+            ? 'Save & destroy keeps the lab’s state, so the next deploy resumes it. Destroy doesn’t: what was done inside its devices since it was deployed is lost. The drawing stays either way.'
             : 'It did not come up as it should, so there is nothing to save. This cleans up what is left of it.'}
         </p>
       </Dialog>

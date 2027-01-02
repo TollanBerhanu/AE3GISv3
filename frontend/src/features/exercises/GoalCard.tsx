@@ -51,7 +51,7 @@ export function GoalCard({ exerciseId, goal, number, phase, sealed, locked, chec
           </Tooltip>
         ) : null}
         {goal.has_hint && running && !locked ? (
-          <IconButton label={showHint ? 'Hide the hint' : 'Show a hint'} size="icon-xs" className="-my-0.5 -mr-1" variant={showHint ? 'secondary' : 'ghost'} aria-expanded={!!showHint} onClick={toggleHint}><Lightbulb /></IconButton>
+          <IconButton label={showHint ? 'Hide the hint' : goal.hint ? 'Show the hint' : accounts ? 'Show a hint (it costs nothing; your instructor sees that you opened it)' : 'Show a hint (it costs nothing)'} size="icon-xs" className="-my-0.5 -mr-1" variant={showHint ? 'secondary' : 'ghost'} aria-expanded={!!showHint} onClick={toggleHint}><Lightbulb /></IconButton>
         ) : null}
       </div>
 

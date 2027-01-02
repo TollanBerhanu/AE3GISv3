@@ -98,7 +98,7 @@ def test_an_unknown_namespace_fails_the_sync(client, wait_jobs):
     wait_jobs()
     [row] = client.get("/api/v1/registries").json()
     assert row["id"] == reg["id"] and row["last_job"]["status"] == "failed"
-    assert "no namespace" in row["last_job"]["error"]
+    assert "check the spelling" in row["last_job"]["error"]
     assert row["loaded"] == []
 
 
