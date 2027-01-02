@@ -330,6 +330,7 @@ rather than matching message text.
 | `GET/POST /topologies/{id}/exercises`, `GET .../{eid}`, `POST .../{eid}/start`, `/check`, `/submit`, `/goals/{gid}/answer`, `/goals/{gid}/hint` | Exercises: a student's try (§5.7d) |
 | `GET/PUT/DELETE /exercises/{eid}`, `GET .../progress`, `DELETE .../progress/{user}`, `PUT .../progress/{user}/goals/{gid}`, `POST .../progress/{user}/tries/{n}/lab` | An exercise with its answers, the class's progress, and a submitted lab opened as a topology of one's own (its author) (§5.7d) |
 | `POST /topologies/{id}/exercise-check`, `POST/GET .../exercise-test` | Try one goal's check, or the whole exercise, on the author's lab (§5.7d) |
+| `POST/GET /exercises/{eid}/ai-try`, `POST .../ai-try/stop` | An AI student tries it in a lab of its own and reports to its author (§5.7d) |
 | `POST/GET /topologies/{id}/datasets/recordings`, `GET/DELETE /datasets/recordings/{id}` | Dataset recordings: capture groups + labelled activity (§5.7b) |
 | `POST /topologies/{id}/datasets/filters/check` | Compile and check a group's capture filter, and a display filter (§5.7b) |
 | `POST /datasets/recordings/{id}/builds`, `GET /datasets/builds/{id}[/download?group=&tables_only=]` | Build (again) into flows and features; the bundle, streamed (§5.7b) |
@@ -1134,6 +1135,18 @@ records, `services/exercise_runs.py` what runs in a lab.
   checked and the right answers never reach it. Each message a student sends also
   names the exercises here and how far along they are (`note_lines`): without it, the
   tutor didn't know that one was open beside the chat.
+- **An AI student** ([`services/ai_student.py`](../backend/services/ai_student.py)) tries
+  an exercise for its author. "Test this exercise" proves that the goals can be met by
+  the written solutions; this tells whether somebody gets there with what students are
+  given. It works in a scratch lab: a copy of the topology and the exercise, retired from
+  the start (`retired_at`), so nobody sees it in a list and `services.lessons` removes it
+  however the run ends, after a restart too. It reads `exercises.agent_view` and has a
+  short tool list of its own, outside the agent's registry (a command in a device, a
+  tutorial, "Check my work", an answer, a hint, `finish`), which is why no check, accepted
+  answer or unopened hint can reach it. Out of time or steps (`agent_max_*`) it gets one
+  more turn for its report. It uses the tutor's model. Like a check it is no job; its state
+  is in memory, and the last report stays on the exercise (`Exercise.ai_try`), never in an
+  export, a copy or a student's view. Two at a time per host, since each has a lab up.
 - **Accounts off**: the one user writes them and works on them. Those tries go to
   the admin when accounts are turned on.
 
@@ -1848,7 +1861,10 @@ says whose it is and that their programs aren't running. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what
 every exercise needs; a goal's hint, explanation and solution are in its ⋯ menu until
 they exist, and the time limit, tutor, when results show and lab preparation under
-More options.
+More options. **Try with an AI student…** (the exercise's ⋯ menu, for whoever has the
+agent) opens `AiTrySheet`: what it does, then its steps live, then goal by goal what it met
+and which words left it guessing. `aiTry.ts` follows the run outside React, so closing the
+sheet only means that a notice says when it is done.
 
 ### 6.10 The live class
 
