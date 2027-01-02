@@ -21,6 +21,7 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set) => ({
   published: false,
   sourceId: null,
   updateAvailable: false,
+  submission: null,
 
   setBackendInfo: ({ id, name, status, version }) =>
     set((s) => {
@@ -79,5 +80,6 @@ export const createDocumentSlice: SliceCreator<DocumentSlice> = (set) => ({
       s.published = false;
       s.sourceId = null;
       s.updateAvailable = false;
+      s.submission = null;
     }, false, 'clearBackend'),
 });

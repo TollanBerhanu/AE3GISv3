@@ -19,6 +19,7 @@ import { RunsSheet } from '@/features/runs/RunsSheet';
 import { RequiredImagesBanner } from '@/features/images/RequiredImagesBanner';
 import { RequiredRegistriesBanner } from '@/features/images/RequiredRegistriesBanner';
 import { SourceBanner } from '@/features/topology/SourceBanner';
+import { SubmissionBanner } from '@/features/exercises/SubmissionBanner';
 import { AgentWorkingBanner } from '@/features/agent/AgentWorkingBanner';
 import { TopologyCanvas } from '@/canvas/TopologyCanvas';
 import { EditorShell } from '@/shell/EditorShell';
@@ -48,10 +49,10 @@ export function EditorRoute() {
   useLinkSync();
   useExercises();
   useLessonStart();
-  useStayCurrent(backendId);
 
   const isDraft = topologyId === 'draft';
   const ready = isDraft ? backendId === null : backendId === topologyId;
+  useStayCurrent(ready ? backendId : null); // not the last one's, which may be deleted by now
 
   // Make sure the topology in the store matches the URL.
   useEffect(() => {
@@ -131,7 +132,7 @@ export function EditorRoute() {
           />
         }
         breadcrumb={<Breadcrumb scope={scope} onNavigate={onNavigate} />}
-        notice={<><AgentWorkingBanner /><SourceBanner /><RequiredRegistriesBanner /><RequiredImagesBanner /></>}
+        notice={<><AgentWorkingBanner /><SourceBanner /><SubmissionBanner /><RequiredRegistriesBanner /><RequiredImagesBanner /></>}
         sidebar={<Sidebar scope={scope} onNavigate={onNavigate} />}
         canvas={<TopologyCanvas scope={scope} onNavigate={onNavigate} onSave={() => void save()} readOnly={locked} />}
         inspector={<Inspector scope={scope} onNavigate={onNavigate} />}

@@ -96,9 +96,14 @@ export async function saveAnswers(topologyId: string, exerciseId: string): Promi
   return !mine().some((k) => all()[k].state === 'waiting');
 }
 
+/** Comments an instructor has written but not saved yet, by try and goal: looking at
+ *  another try or student leaves them where they are. */
+export const unsavedComments = new Map<string, string>();
+
 /** A new try starts empty, and signing out leaves nothing behind (no exercise named: all of them). */
 export function forgetAnswers(topologyId?: string, exerciseId?: string): void {
   const prefix = topologyId && exerciseId ? keyOf(topologyId, exerciseId) : '';
+  if (!prefix) unsavedComments.clear();
   for (const key of Object.keys(all())) if (key.startsWith(prefix)) drop(key);
 }
 

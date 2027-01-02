@@ -36,6 +36,7 @@ export type ExerciseProgress = S['ExerciseProgressOut'];
 export type StudentProgress = S['StudentProgress'];
 export type ProgressTry = S['ProgressTry'];
 export type ProgressGoal = S['ProgressGoal'];
+export type SubmissionOf = S['SubmissionOf'];
 export type TopologyEvent = S['EventOut'];
 export type PlanOut = S['PlanOut'];
 export type LabsReport = S['LabsReport'];

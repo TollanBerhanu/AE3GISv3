@@ -168,7 +168,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
       >
         <p className="text-xs text-fg-muted">{accounts ? 'Every student’s work on it goes too. ' : ''}This can’t be undone.</p>
       </Dialog>
-      {author && classOpen ? <ProgressSheet exerciseId={view.id} title={view.title} onClose={() => setClassOpen(false)} /> : null}
+      {author && classOpen ? <ProgressSheet exercises={[view]} onClose={() => setClassOpen(false)} /> : null}
     </div>
   );
 }

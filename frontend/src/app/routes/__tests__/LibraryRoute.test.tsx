@@ -16,6 +16,8 @@ vi.mock('@/api/client', async (importOriginal) => {
     listStudents: vi.fn(),
     listStaff: vi.fn(),
     resetStudentPassword: vi.fn(),
+    getExerciseProgress: vi.fn(),
+    deleteTopology: vi.fn(),
   };
 });
 const api = await import('@/api/client');
@@ -184,6 +186,44 @@ describe('LibraryRoute', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
     expect(await screen.findByText('temp-pw-1')).toBeInTheDocument();
     expect(api.resetStudentPassword).toHaveBeenCalledExactlyOnceWith('alice');
+  });
+
+  it('has the results of a lesson on its card, and says what ending it takes along', async () => {
+    signIn('instructor');
+    const results = { submitted: 4, to_read: 2, exercises: [{ id: 'e1', title: 'First', submitted: 4, to_read: 0 }, { id: 'e2', title: 'Second', submitted: 3, to_read: 2 }] };
+    const copy = topo('c1', 'ICS lesson', { owner: { id: 'alice', username: 'alice', role: 'student' }, source_id: 'l1' });
+    vi.mocked(api.listTopologies).mockResolvedValue([{ ...LESSON, exercises: 2, results }, copy]);
+    vi.mocked(api.getExerciseProgress).mockResolvedValue({ id: 'e2', title: 'Second', time_limit_min: null, goals: [], students: [] });
+    await renderLibrary('/?s=lessons');
+    fireEvent.click(screen.getByRole('button', { name: /4 submitted · 2 to read/ }));
+    // Straight to the exercise with something to read.
+    expect(await screen.findByRole('dialog', { name: 'Second' })).toBeInTheDocument();
+    expect(api.getExerciseProgress).toHaveBeenCalledWith('e2');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await act(async () => {});
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Stop publishing' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/Results stay/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/Its exercises go too, with every student’s answers/);
+  });
+
+  it('forgets a topology it deletes, so the editor doesn’t go on asking for it', async () => {
+    signIn('instructor');
+    const submission = { topology_id: 'l1', exercise_id: 'e1', title: 'First', user_id: 'alice', username: 'alice', number: 1 };
+    vi.mocked(api.listTopologies).mockResolvedValue([topo('o1', 'alice: First', { ...byTess, submission })]);
+    vi.mocked(api.deleteTopology).mockResolvedValue(undefined);
+    useAppStore.setState({ backendId: 'o1' });
+    await renderLibrary('/?s=mine');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/what they submitted stays in the results/);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await act(async () => {});
+    expect(api.deleteTopology).toHaveBeenCalledWith('o1');
+    expect(useAppStore.getState().backendId).toBeNull();
   });
 
   it('says what there is to do in a lesson', async () => {

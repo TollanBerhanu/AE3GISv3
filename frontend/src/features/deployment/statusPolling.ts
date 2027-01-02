@@ -88,6 +88,7 @@ async function tick(topologyId: string) {
     // instructor unpublished the lesson. Stop, and say so once.
     if (err instanceof api.ApiError && err.status === 404) {
       stopPolling();
+      if (useAppStore.getState().backendId !== topologyId) return;
       toast.info('This topology is no longer available', {
         description: 'If it was a lesson, your instructor may have unpublished it.',
         duration: 15000,
