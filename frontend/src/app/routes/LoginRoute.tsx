@@ -95,10 +95,13 @@ export function LoginRoute() {
 
 function RememberMe({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-muted">
-      <Checkbox checked={checked} onCheckedChange={(v) => onChange(v === true)} />
-      Keep me signed in on this device
-    </label>
+    <div className="flex flex-col gap-1 text-xs text-fg-muted">
+      <label className="flex cursor-pointer items-center gap-2">
+        <Checkbox checked={checked} onCheckedChange={(v) => onChange(v === true)} />
+        Keep me signed in on this device
+      </label>
+      <p className="pl-6 text-2xs text-fg-subtle">Otherwise closing this tab signs you out.</p>
+    </div>
   );
 }
 
@@ -130,6 +133,7 @@ function SignInForm({ next }: { next: string }) {
       <RememberMe checked={remember} onChange={setRemember} />
       {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
       <Button type="submit" variant="primary" loading={isSubmitting}>Sign in</Button>
+      <p className="text-2xs text-fg-subtle">Forgot your password? Ask your instructor for a new one. Staff ask an admin.</p>
     </form>
   );
 }

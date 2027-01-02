@@ -479,6 +479,7 @@ class LabOut(BaseModel):
     classification: Literal["tracked", "orphan"]
     topology_id: str | None = None
     topology_name: str | None = None
+    topology_status: str | None = None
     # Whose topology it is (None: an orphan, or accounts off).
     owner: OwnerOut | None = None
 
@@ -1422,6 +1423,8 @@ class StudentOut(BaseModel):
     # The staff member whose class they are in.
     instructor: PersonOut | None = None
     topology_count: int
+    # Exercises they handed in (which go with the account).
+    submitted: int
     # Their topologies that hold (or may hold) containers on this host.
     labs: list[StudentLabOut]
 
@@ -1552,6 +1555,17 @@ class StudentMessageOut(BaseModel):
     to_you: bool
 
 
+class StoppedLabOut(BaseModel):
+    # The job that stopped it.
+    id: str
+    name: str
+    at: datetime
+    # Its state was kept: the next deploy goes on from there.
+    saved: bool
+    # Else an admin did it.
+    by_instructor: bool
+
+
 class FeedbackOut(BaseModel):
     """A try the student's instructor looked at since they last read what was said."""
 
@@ -1581,6 +1595,8 @@ class ClassNowOut(BaseModel):
     # Since when they have been asking for help.
     help_at: datetime | None = None
     messages: list[StudentMessageOut]
+    # Their labs that somebody else stopped, for 12 hours, the newest first.
+    stopped: list[StoppedLabOut]
     # The newest first.
     feedback: list[FeedbackOut]
 
@@ -1606,6 +1622,7 @@ class StaffOut(BaseModel):
     last_seen_at: datetime | None = None
     student_count: int
     signup_open: bool
+    join_code: str | None = None
     topology_count: int
     labs: list[StudentLabOut]
 

@@ -81,8 +81,8 @@ def fill(db: Session) -> list[str]:
     hashed = passwords.hash_password(DEMO_PASSWORD)
     teacher.password_hash, teacher.must_change_password = hashed, False
     who = accounts.identity_of(db, teacher)
-    accounts.update_class_settings(db, who, signup_open=True)
     group = accounts.class_of(db, teacher.id)
+    accounts.update_class_settings(db, group, signup_open=True)
     for name in (VISITOR, "jordan", "kim", "noor", "sam"):
         db.add(User(username=name, password_hash=hashed, role="student", class_id=group.id))
     db.commit()

@@ -65,7 +65,8 @@ def destroy(
     if reset:
         lesson_of(db, identity, topo)
         save = False
-    return jobs.job_to_dict(deployment.start_destroy(db, runner, topo, save=save, reset=reset))
+    job = deployment.start_destroy(db, runner, topo, save=save, reset=reset, by=identity.user_id)
+    return jobs.job_to_dict(job)
 
 
 @router.put("/{topology_id}/link-conditions", response_model=LinkConditionsOut)

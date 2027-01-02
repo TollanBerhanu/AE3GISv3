@@ -3,7 +3,7 @@ import { Button, IconButton, Popover, PopoverContent, PopoverTrigger, Spinner, S
 import { useAgentStore } from '@/features/agent/agentStore';
 import type { ClassState } from './useClass';
 
-/** The caller's class in one line (the join code to share, or that sign-up is
+/** The class on screen in one line (the join code to share, or that sign-up is
  *  closed) and its settings in a popover: sign-up, the code, the tutor. */
 export function ClassBar({ cls }: { cls: ClassState }) {
   const { settings } = cls;

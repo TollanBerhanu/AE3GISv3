@@ -80,6 +80,10 @@
     outline: 2px solid var(--ring);
     outline-offset: 1px;
   }
+  /* A whole section that was given the keyboard: inside its edge, where it isn't cut off. */
+  section[tabindex='-1']:focus-visible {
+    outline-offset: -2px;
+  }
 
   ::-webkit-scrollbar {
     width: 10px;

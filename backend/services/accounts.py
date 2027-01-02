@@ -34,13 +34,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, distinct, func, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
 from api.errors import Conflict, Forbidden, Invalid, NotFound, TooManyRequests, Unauthorized
 from config import Settings
-from db.models import STAFF_ROLES, Class, Topology, User, UserSession, utcnow
+from db.models import STAFF_ROLES, Class, ExerciseTry, Topology, User, UserSession, utcnow
 from domain import passwords
 
 Role = Literal["admin", "instructor", "student"]
@@ -445,7 +445,8 @@ def any_signup_open(db: Session) -> bool:
     ) > 0
 
 
-def _class_out(cls: Class | None) -> dict[str, Any]:
+def class_settings(cls: Class | None) -> dict[str, Any]:
+    """A class's sign-up and tutor (None: accounts are off)."""
     if cls is None:
         return {"signup_open": False, "join_code": None, "tutor_enabled": False}
     return {
@@ -466,29 +467,17 @@ def _new_join_code(db: Session) -> str:
             return code
 
 
-def class_settings(db: Session, identity: Identity) -> dict[str, Any]:
-    """The caller's class (staff). With accounts off there is none."""
-    if not identity.user_id:
-        return _class_out(None)
-    cls = class_of(db, identity.user_id)
-    db.commit()
-    return _class_out(cls)
-
-
 def update_class_settings(
     db: Session,
-    identity: Identity,
+    cls: Class,
     *,
     signup_open: bool | None = None,
     rotate_join_code: bool = False,
     tutor_enabled: bool | None = None,
 ) -> dict[str, Any]:
-    """Open or close sign-up to the caller's class (opening it the first time
-    makes a join code), give it a new code, or switch the agent's tutor on or
-    off for its students."""
-    if not identity.user_id:
-        raise Conflict("Accounts are off on this instance; there is no class", code="accounts_off")
-    cls = class_of(db, identity.user_id)
+    """Open or close sign-up to a class (opening it the first time makes a join
+    code), give it a new code, or switch the agent's tutor on or off for its
+    students."""
     if rotate_join_code or (signup_open and not cls.join_code):
         cls.join_code = _new_join_code(db)
     if signup_open is not None:
@@ -496,7 +485,7 @@ def update_class_settings(
     if tutor_enabled is not None:
         cls.tutor_enabled = bool(tutor_enabled)
     db.commit()
-    return _class_out(cls)
+    return class_settings(cls)
 
 
 # ── students ────────────────────────────────────────────────────────
@@ -578,6 +567,13 @@ def list_students(db: Session, identity: Identity) -> list[dict[str, Any]]:
         ).all()
     }
     counts, labs = _ownership(db, [u.id for u in users])
+    submitted = dict(
+        db.execute(
+            select(ExerciseTry.user_id, func.count(distinct(ExerciseTry.exercise_id)))
+            .where(ExerciseTry.submitted_at.is_not(None))
+            .group_by(ExerciseTry.user_id)
+        ).all()
+    )
     return [
         {
             "id": u.id,
@@ -586,6 +582,7 @@ def list_students(db: Session, identity: Identity) -> list[dict[str, Any]]:
             "last_seen_at": u.last_seen_at,
             "instructor": teachers.get(u.class_id),
             "topology_count": counts.get(u.id, 0),
+            "submitted": submitted.get(u.id, 0),
             "labs": labs.get(u.id, []),
         }
         for u in users
@@ -697,6 +694,7 @@ def list_staff(db: Session, *, only: str | None = None) -> list[dict[str, Any]]:
                 "last_seen_at": u.last_seen_at,
                 "student_count": sizes.get(cls.id, 0) if cls else 0,
                 "signup_open": bool(cls.signup_open) if cls else False,
+                "join_code": cls.join_code if cls else None,
                 "topology_count": counts.get(u.id, 0),
                 "labs": labs.get(u.id, []),
             }
@@ -760,7 +758,8 @@ def delete_staff(
     db: Session, actor: Identity, user_id: str, *, transfer_to: str | None = None
 ) -> User:
     """Remove a staff member; their topologies (labs included) and their
-    students go to ``transfer_to`` (default: the caller). Returns the heir."""
+    students go to ``transfer_to`` (default: the caller). So does their join code,
+    unless the heir's class has one: that one counts then. Returns the heir."""
     user = _staff(db, user_id)
     if user.id == actor.user_id:
         raise Conflict("You cannot remove your own account", code="cannot_delete_self")
@@ -777,7 +776,11 @@ def delete_staff(
     if old is not None:
         new = class_of(db, heir.id)
         db.execute(sql_update(User).where(User.class_id == old.id).values(class_id=new.id))
+        code, signup_open = old.join_code, old.signup_open
         db.delete(old)
+        db.flush()  # a code is one class's at a time
+        if code and not new.join_code:
+            new.join_code, new.signup_open = code, signup_open
     _forget_tries(db, user.id)  # their own practice; their students' tries stay
     db.query(UserSession).filter(UserSession.user_id == user.id).delete()
     db.delete(user)

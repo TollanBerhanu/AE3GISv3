@@ -91,6 +91,26 @@ describe('TutorialsSection', () => {
     expect(screen.getByText(/Node removed/)).toBeInTheDocument();
   });
 
+  it('stays finished when a step is run once more, until Start over', () => {
+    const { id, c1, c2 } = setup();
+    S().removeTutorialCell(id, commandCells(S().topology.tutorials![0])[2].id);
+    deploy();
+    useAppStore.setState({ tutorialProgress: { [id]: { [c1]: 1, [c2]: 2 } }, exercises: [{ id: 'e1' } as api.ExerciseView], exercisesFor: 'topo1' });
+    S().openTutorial(id);
+    renderSection();
+    const finished = () => {
+      expect(screen.getByText('All 2 steps run')).toBeInTheDocument();
+      expect(screen.getByText('There is an exercise too')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Next step/ })).toBeNull();
+    };
+    finished();
+    act(() => useAppStore.setState({ tutorialProgress: { [id]: { [c1]: 3, [c2]: 2 } } }));
+    finished();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(screen.getByRole('button', { name: /Next step/ })).toBeEnabled();
+    useAppStore.setState({ exercises: [], exercisesFor: null });
+  });
+
   it('gates running on a deployed lab', () => {
     const { id } = setup();
     S().openTutorial(id);
@@ -233,8 +253,12 @@ describe('explaining a command', () => {
     renderSection();
     const hint = screen.getByRole('button', { name: HINT }); // the other steps have none
     expect(screen.queryByText(/Scans the subnet/)).toBeNull();
+    const shown = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     fireEvent.click(hint);
     expect(hint).toHaveAttribute('aria-expanded', 'true');
+    // Under the last step on screen it would open out of sight.
+    expect(shown.mock.contexts[0]).toContainElement(screen.getByText('Scans the subnet.'));
+    shown.mockRestore();
     expect(screen.getByText('Scans the subnet.')).toBeInTheDocument();
     expect(screen.getByText('-sn')).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).toBeNull(); // no tutor to ask

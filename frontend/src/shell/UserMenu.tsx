@@ -45,15 +45,12 @@ export function UserMenu() {
             <Badge tone={ROLE_TONE[user.role]}>{user.role}</Badge>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {/* The environment's admin's password is the environment's. */}
-          {!user.env_managed ? (
-            <DropdownMenuItem onSelect={() => setPasswordOpen(true)}><KeyRound /> Change password…</DropdownMenuItem>
-          ) : null}
+          <DropdownMenuItem onSelect={() => setPasswordOpen(true)}><KeyRound /> Change password…</DropdownMenuItem>
           {staff ? <DropdownMenuItem onSelect={() => setConnectOpen(true)}><Plug /> Connect an external agent…</DropdownMenuItem> : null}
           <DropdownMenuItem onSelect={requestSignOut}><LogOut /> Sign out</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
+      <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} onServer={user.env_managed} />
       {staff ? <ConnectAgentDialog open={connectOpen} onOpenChange={setConnectOpen} /> : null}
       <Dialog
         open={confirmOut}
@@ -74,7 +71,21 @@ export function UserMenu() {
   );
 }
 
-function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function ChangePasswordDialog({ open, onOpenChange, onServer }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The environment's admin: their password is the environment's. */
+  onServer: boolean;
+}) {
+  if (onServer) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange} title="Change password" size="sm" footer={<Button variant="primary" onClick={() => onOpenChange(false)}>Close</Button>}>
+        <p className="text-xs text-fg-muted">
+          This account’s password is set on the server, not here. Change <code className="font-mono text-fg">AE3GIS_ADMIN_PASSWORD</code> in the settings AE3GIS starts with (its <code className="font-mono text-fg">.env</code> file), then start it again.
+        </p>
+      </Dialog>
+    );
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Change password" size="sm">
       {open ? (

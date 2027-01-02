@@ -17,7 +17,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
 const api = await import('@/api/client');
 
 const AT = new Date().toISOString();
-const now = (over: Partial<Now> = {}): Now => ({ paused_at: null, help_at: null, messages: [], feedback: [], ...over });
+const now = (over: Partial<Now> = {}): Now => ({ paused_at: null, help_at: null, messages: [], stopped: [], feedback: [], ...over });
 const msg = (id: number, text: string, to_you = false) => ({ id, text, at: AT, to_you });
 const user = (id: string, role: 'student' | 'instructor') => ({ id, username: id, role, must_change_password: false, env_managed: false });
 
@@ -54,6 +54,23 @@ describe('what a student hears', () => {
     useAppStore.setState({ user: user('ben', 'student') });
     await page();
     expect(screen.getByText('Ten more minutes')).toBeInTheDocument();
+  });
+
+  it('says who stopped their lab and what became of their work, until they read it', async () => {
+    const stop = (id: string, minute: number, over: Partial<Now['stopped'][number]> = {}) => ({ id, name: 'Two subnets', at: `2027-01-01T10:0${minute}:00Z`, saved: false, by_instructor: true, ...over });
+    const view = await page();
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ stopped: [stop('j1', 1)], messages: [msg(7, 'Ten more minutes')] }));
+    await poll();
+    expect(screen.getByText(/^Your instructor stopped your lab “Two subnets”. It was not saved/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Got it' })[1]);
+    expect(screen.queryByText(/stopped your lab/)).toBeNull();
+    expect(screen.getByText('Ten more minutes')).toBeInTheDocument(); // closed on its own
+    view.unmount();
+    await page(); // the same news is no news
+    expect(screen.queryByText(/stopped your lab/)).toBeNull();
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ stopped: [stop('j2', 2, { saved: true, by_instructor: false }), stop('j1', 1)] }));
+    await poll();
+    expect(screen.getByText(/stopped your lab/)).toHaveTextContent(/^An admin stopped your lab “Two subnets”. It was saved first/);
   });
 
   it('tells them that their work was looked at, and leads there', async () => {

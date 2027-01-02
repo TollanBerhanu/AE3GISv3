@@ -2595,10 +2595,18 @@
               }
             ],
             "title": "Paused At"
+          },
+          "stopped": {
+            "items": {
+              "$ref": "#/components/schemas/StoppedLabOut"
+            },
+            "title": "Stopped",
+            "type": "array"
           }
         },
         "required": [
           "messages",
+          "stopped",
           "feedback"
         ],
         "title": "ClassNowOut",
@@ -6984,6 +6992,17 @@
             ],
             "title": "Topology Name"
           },
+          "topology_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topology Status"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -9999,6 +10018,17 @@
             "title": "Id",
             "type": "string"
           },
+          "join_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Join Code"
+          },
           "labs": {
             "items": {
               "$ref": "#/components/schemas/StudentLabOut"
@@ -10109,6 +10139,40 @@
         "title": "StopLabsOut",
         "type": "object"
       },
+      "StoppedLabOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by_instructor": {
+            "title": "By Instructor",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "saved": {
+            "title": "Saved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "at",
+          "saved",
+          "by_instructor"
+        ],
+        "title": "StoppedLabOut",
+        "type": "object"
+      },
       "StudentLabOut": {
         "properties": {
           "id": {
@@ -10201,6 +10265,10 @@
             ],
             "title": "Last Seen At"
           },
+          "submitted": {
+            "title": "Submitted",
+            "type": "integer"
+          },
           "topology_count": {
             "title": "Topology Count",
             "type": "integer"
@@ -10215,6 +10283,7 @@
           "username",
           "created_at",
           "topology_count",
+          "submitted",
           "labs"
         ],
         "title": "StudentOut",
@@ -12984,6 +13053,24 @@
         "operationId": "get_class_api_v1_class_get",
         "parameters": [
           {
+            "description": "An admin: the class of this staff member, not their own.",
+            "in": "query",
+            "name": "instructor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An admin: the class of this staff member, not their own.",
+              "title": "Instructor"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -13031,6 +13118,24 @@
         "description": "Open or close sign-up to your class (opening it the first time makes a\njoin code), rotate its join code (students already signed up are\nunaffected), or switch the agent's tutor on or off for your students.",
         "operationId": "update_class_api_v1_class_put",
         "parameters": [
+          {
+            "description": "An admin: the class of this staff member, not their own.",
+            "in": "query",
+            "name": "instructor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An admin: the class of this staff member, not their own.",
+              "title": "Instructor"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",
@@ -13451,7 +13556,7 @@
     },
     "/api/v1/class/live/stop-labs": {
       "post": {
-        "description": "Stop every lab of your students, a few at a time, in the background. 409\n``already_stopping``.",
+        "description": "Stop every lab of your students, a few at a time, in the background. They are\ntold (``/class/now``). 409 ``already_stopping``.",
         "operationId": "stop_labs_api_v1_class_live_stop_labs_post",
         "parameters": [
           {
@@ -13529,7 +13634,7 @@
     },
     "/api/v1/class/now": {
       "get": {
-        "description": "For a student: what their instructor said, to them and about what they handed\nin, and whether the class is paused (empty for anyone else).",
+        "description": "For a student: what their instructor said, to them and about what they handed\nin, whether the class is paused, and their labs somebody else stopped (empty for\nanyone else).",
         "operationId": "get_now_api_v1_class_now_get",
         "parameters": [
           {
@@ -16388,7 +16493,7 @@
     },
     "/api/v1/system/labs/{lab_hash}/purge": {
       "post": {
-        "description": "Remove a lab's containers and networks whatever user prefix they carry.",
+        "description": "Remove a lab's containers and networks whatever user prefix they carry. For\nleftovers: 409 ``lab_in_use`` while it is a topology's running lab.",
         "operationId": "purge_lab_api_v1_system_labs__lab_hash__purge_post",
         "parameters": [
           {
@@ -20695,7 +20800,7 @@
     },
     "/api/v1/users/{user_id}": {
       "delete": {
-        "description": "Remove a staff member. Their topologies and students go to\n``transfer_to`` (default: you). 409 ``cannot_delete_self``,\n``managed_by_env``, ``last_admin``; 422 ``bad_transfer``.",
+        "description": "Remove a staff member. Their topologies and students go to\n``transfer_to`` (default: you), and so does their join code with its sign-up\nstate, unless that class has a code of its own. 409 ``cannot_delete_self``,\n``managed_by_env``, ``last_admin``; 422 ``bad_transfer``.",
         "operationId": "delete_staff_api_v1_users__user_id__delete",
         "parameters": [
           {

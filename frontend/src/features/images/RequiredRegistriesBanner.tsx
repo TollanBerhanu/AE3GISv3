@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Boxes, Plus, X } from 'lucide-react';
 import { useAppStore } from '@/store';
-import { useCan } from '@/lib/permissions';
+import { useCan, useIsStudent } from '@/lib/permissions';
 import { Button, IconButton } from '@/ui';
 import { addRegistry } from './actions';
 import { requiredRegistries } from './requiredRegistries';
@@ -14,6 +14,7 @@ export function RequiredRegistriesBanner() {
   const [dismissed, setDismissed] = useState('');
   const [adding, setAdding] = useState(false);
   const manage = useCan('manageRegistries');
+  const student = useIsStudent();
 
   const running = useAppStore((s) => s.deployStatus === 'deployed');
 
@@ -44,7 +45,7 @@ export function RequiredRegistriesBanner() {
       {manage ? (
         <Button size="xs" variant="ghost" loading={adding} onClick={() => void addAll()}><Plus /> Add &amp; sync</Button>
       ) : (
-        <span className="shrink-0">Ask your instructor to add {missing.length === 1 ? 'it' : 'them'}.</span>
+        <span className="shrink-0">Ask {student ? 'your instructor' : 'an admin'} to add {missing.length === 1 ? 'it' : 'them'}.</span>
       )}
       <IconButton label="Dismiss" size="icon-xs" onClick={() => setDismissed(signature)}><X /></IconButton>
     </div>

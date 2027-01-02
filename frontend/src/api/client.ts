@@ -233,11 +233,13 @@ export function changePassword(current: string, next: string): Promise<void> {
 export function issueWebUiCookie(): Promise<void> {
   return request(`${V1}/auth/webui-cookie`, { method: 'POST' });
 }
-export function getClassSettings(): Promise<ClassSettings> {
-  return request(`${V1}/class`);
+// A class: the caller's own, or (`instructor`, for an admin) that staff member's.
+const ofClass = (instructor?: string | null) => (instructor ? `?instructor=${encodeURIComponent(instructor)}` : '');
+export function getClassSettings(instructor?: string | null): Promise<ClassSettings> {
+  return request(`${V1}/class${ofClass(instructor)}`);
 }
-export function updateClassSettings(patch: { signup_open?: boolean; rotate_join_code?: boolean; tutor_enabled?: boolean }): Promise<ClassSettings> {
-  return request(`${V1}/class`, json(patch, 'PUT'));
+export function updateClassSettings(patch: { signup_open?: boolean; rotate_join_code?: boolean; tutor_enabled?: boolean }, instructor?: string | null): Promise<ClassSettings> {
+  return request(`${V1}/class${ofClass(instructor)}`, json(patch, 'PUT'));
 }
 export function listStudents(): Promise<Students> {
   return request(`${V1}/class/students`);
@@ -249,8 +251,7 @@ export function removeStudent(userId: string): Promise<void> {
   return request(`${V1}/class/students/${encodeURIComponent(userId)}`, { method: 'DELETE' });
 }
 
-// The class at work. `instructor`: an admin looks at that staff member's class.
-const ofClass = (instructor?: string | null) => (instructor ? `?instructor=${encodeURIComponent(instructor)}` : '');
+// The class at work.
 export function getLiveClass(instructor?: string | null): Promise<LiveClass> {
   return request(`${V1}/class/live${ofClass(instructor)}`);
 }
