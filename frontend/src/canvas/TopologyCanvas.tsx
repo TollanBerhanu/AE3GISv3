@@ -60,8 +60,9 @@ const scopeKeyOf = (s: Scope) => (s.level === 'root' ? 'root' : s.level === 'sit
 function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCanvasProps) {
   const rf = useReactFlow<CanvasNode, CanvasEdge>();
   const theme = useResolvedTheme();
-  // With the dock open there is little canvas left: the map would cover the devices it maps.
-  const tall = useStore((s) => s.height > 380);
+  // With the dock open on a laptop there is little canvas left: the map would cover the
+  // devices it maps.
+  const tall = useStore((s) => s.height > 520);
   const topology = useAppStore((s) => s.topology);
   const expanded = useAppStore((s) => s.expanded);
   const containerStatus = useAppStore((s) => s.containerStatus);

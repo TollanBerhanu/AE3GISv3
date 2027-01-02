@@ -51,6 +51,13 @@ test('a student follows the tutorial and hands in the exercise', async ({ page }
   await type(page, 'echo hello from B > index.html');
   await type(page, 'python3 -m http.server 8080 &');
   await expect(terminal(page)).toContainText('Serving HTTP');
+
+  // The server outlives a page reload, which finds its terminal again, and the terminal.
+  await page.reload();
+  await expect(terminal(page)).toContainText('Serving HTTP');
+  await page.getByRole('button', { name: 'Close the terminal on Host B' }).click();
+  await expect(page.getByRole('tab', { name: /Host B/ })).toHaveCount(0);
+
   await page.getByRole('button', { name: 'Check my work' }).click();
   await expect(page.getByText('3 of 6 goals met')).toBeVisible();
 
@@ -63,6 +70,31 @@ test('a student follows the tutorial and hands in the exercise', async ({ page }
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /^Submit/ }).click();
   await expect(page.getByText('4 of 6 goals met · submitted')).toBeVisible();
+});
+
+test('the keyboard gets into a terminal and out again', async ({ page }) => {
+  await enterAs(page, 'A student');
+  await page.getByText('Two-Subnet Demo').first().click();
+  await expect(page.getByRole('button', { name: 'Destroy' })).toBeVisible(); // from before
+  const map = page.locator('.react-flow__minimap');
+  await expect(map).toBeVisible();
+
+  await openTerminal(page, 'Host A');
+  const input = page.getByRole('textbox', { name: 'Terminal on Host A' });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAccessibleDescription(/leaves the terminal/);
+  await expect(map).toHaveCount(0); // it would cover the devices
+  await page.keyboard.press('Tab'); // the shell's
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Control+Shift+E');
+  const tab = page.getByRole('tab', { name: /Host A/ });
+  await expect(tab).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Control+Shift+E');
+  await page.keyboard.press('Delete');
+  await expect(tab).toHaveCount(0);
+  await expect(map).toBeVisible();
 });
 
 test('an instructor reads an answer and opens the lab that was handed in', async ({ page }) => {
