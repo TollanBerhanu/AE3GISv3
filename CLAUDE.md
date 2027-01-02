@@ -65,7 +65,8 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   (`LabPlan` → lab-spec JSON, Kathara `lab.conf` + startup files, ContainerLab
   `topo.clab.yml`; ContainerLab uses `iface_base=1`). Plan links carry their
   `connection_id`; `links.py` resolves capture targets against them. Also
-  `pcap.py`/`packets.py` (pcap framing, packet summaries), `traffic/` (iperf3
+  `pcap.py`/`packets.py` (pcap framing, packet summaries), `process_values.py` (what
+  Modbus/TCP and IEC-104 packets say, the last value of every point and who set it), `traffic/` (iperf3
   argv incl. paced bursts `-b rate/N -l len` + json-stream parser, `patterns` → flows, incremental flow summaries; `everyday`:
   web/DNS/Modbus requests to the services nodes really run, client end only
   (one `ae3gis-everyday` process in the driver plays every pair),
@@ -497,7 +498,7 @@ accepted answer or an unopened hint).
   beside Destroy + `deployment/checkpoints.ts`.
   Capture: `features/capture` (StartCaptureDialog from edge/device menus and the
   inspector, CaptureView = live windowed packet table over the capture
-  WebSocket, pcap download, "Open in Wireshark" curl commands). Traffic:
+  WebSocket, a Values tab where the link speaks Modbus or IEC-104, commands in red, pcap download, "Open in Wireshark" curl commands). Traffic:
   `features/traffic` (explicit flows saved in `topology.traffic.flows`, or a
   pattern: clients → servers / mesh, or everyday traffic, which has a table of
   pairs instead of charts; live totals and per-flow charts via
