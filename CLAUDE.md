@@ -24,6 +24,8 @@ AE3GIS_AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=… ./start.sh   # the agent s
 cd frontend && npm run dev                   # :5173
 cd frontend && npm run build && npm run test # typecheck + vitest
 cd frontend && npm run lint                  # eslint (CI gate)
+./start.sh --demo && cd frontend && npm run test:e2e   # Playwright, on a fresh demo (CI gate)
+python3 backend/scripts/smoke_lab.py --url …  # one real lab against a running AE3GIS (CI gate)
 ./bench.sh check && ./bench.sh <suite> --host <name>   # benchmark suites on this host: docs/benchmarks/RUNNING.md
 cd backend && python -m pytest && ruff check . && ruff format --check .   # backend checks (CI)
 cd backend && python -m uvicorn main:create_app --factory --reload --port 8000
