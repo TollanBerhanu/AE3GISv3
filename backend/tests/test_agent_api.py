@@ -294,6 +294,19 @@ def test_students_get_the_tutor_only_once_it_is_on(agent_classroom):
     assert result["is_error"] and "no tool named edit_topology" in result["text"]
 
 
+def test_a_students_message_says_how_their_lab_stands(agent_classroom):
+    cr = agent_classroom
+    alice = cr.student("alice", teacher="tess")
+    _tutor_on(cr, "tess")
+    lab = cr.create(alice, "Mine")["id"]
+    FakeProvider.script.append(reply("Deploy it first."))
+    chat = new_chat(cr.client, alice)
+    send(cr.client, chat["id"], "Ping fails", alice, context={"topology_id": lab})
+    cr.wait()
+    (said,) = [m.content for m in FakeProvider.calls[0]["history"] if m.role == "user"]
+    assert "lab: not deployed\ntutorials here: 0" in said["text"]
+
+
 def test_staff_read_their_students_chats_but_cannot_drive_them(agent_classroom):
     cr = agent_classroom
     c = cr.client

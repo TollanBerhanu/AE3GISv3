@@ -1087,7 +1087,13 @@ records, `services/exercise_runs.py` what runs in a lab.
     (`engine.tag_images`), and an image goes with its last tag, so neither
     deleting that topology nor clearing the try takes anything from the other. The
     next click opens the same one, starting from what was submitted unless it is up or
-    has a save of its own.
+    has a save of its own. `Topology.submission_of` names the try, and records and
+    summaries say whose lab it is (`submission`): a column rather than something in
+    `data`, which a published topology's students read and a duplicate carries along.
+    Once it is published nobody is told.
+- **What is left to grade** shows on the lesson: the topology list gives staff, for
+  each topology whose exercises somebody started, how many students handed in and how
+  many written answers nobody has read (`results`, `exercises.results_by_topology`).
 - **Editing** an exercise students are working on applies at once. `goal_key`
   fingerprints what decides a goal (its check, accepted answers or right choices): change that
   and it is checked anew, reword it and it stays met. A submitted try keeps the
@@ -1105,8 +1111,13 @@ records, `services/exercise_runs.py` what runs in a lab.
   the lab has to be prepared again (`needs_setup_again`); that starts only what ended,
   since the other commands would undo the student's work or fail the second time.
 - **The tutor** is refused on that copy (403 `tutor_paused`) while an exercise that
-  leaves it out is in progress. `get_exercises` gives it titles and what is
-  met, never the rest.
+  leaves it out is in progress. `get_exercises` gives it what the student has on
+  their screen (`exercises.agent_view`): the clock, what is met once they are told,
+  what they answered, the hints they opened and the explanations they earned. Of an
+  unopened hint it learns that there is one, so that it points there; how goals are
+  checked and the right answers never reach it. Each message a student sends also
+  names the exercises here and how far along they are (`note_lines`): without it, the
+  tutor didn't know that one was open beside the chat.
 - **Accounts off**: the one user writes them and works on them. Those tries go to
   the admin when accounts are turned on.
 
@@ -1342,7 +1353,8 @@ browser sidebar ──REST + WS /api/v1/agent──▶ services/agent/runner.py 
   provider-neutral transcript (`content`) plus the provider's own record of an
   assistant turn (`provider_raw`), replayed unchanged to that provider: Claude's
   thinking blocks must come back exactly as they were. A user message carries
-  the context line (open topology, scope, selection) in the message, never the
+  the context line (open topology, scope, selection, and what the server knows about
+  it: whether the lab is up, a student's tutorials and exercises) in the message, never the
   system prompt, which stays byte-stable for caching. Access follows the topology
   rule: the owner, the owner's instructor and admins read a chat; only the owner
   drives it.
@@ -1404,7 +1416,9 @@ store.topology + store.expanded + containerStatus + selection
 - **Opening a card in place makes room.** What is below the group moves down and
   what is beside it right, as far as needed (`layout/makeRoom.ts`). Nobody asked
   for that change, so `arrangeQuietly` leaves no unsaved mark and no undo step; the
-  new positions go with the next save.
+  new positions go with the next save. All of it is `expandInPlace` (`layout/expand.ts`).
+  A student's lab of up to `SMALL_LAB` devices opens that way by itself: their tasks
+  name devices, which a new student can't know are inside the subnets.
 
 Because `project()` is pure, canvas behaviour is unit-tested without rendering
 anything (`canvas/__tests__/projection.test.ts`).
@@ -1757,7 +1771,12 @@ and on the way out of the page. `answers.ts` keeps them outside React until the 
 has them, tries again while it is away, and lets a box show the server's answer unless
 it holds something newer, so two tabs agree.
 `ProgressSheet` is the class, where a student's
-row opens to their answers and **Open lab**, the lab as they submitted it. Exercises
+row opens to their answers and **Open lab**, the lab as they submitted it. The whole
+table shows the first try (what they could do by themselves) or the latest, and says
+which; **Download** writes both to a CSV (`results.ts`). Comments not saved yet are kept
+outside React until they are. It opens from the exercise, from the lesson's card in the
+library ("2 to read", or "4 submitted") and from an opened lab, whose `SubmissionBanner`
+says whose it is and that their programs aren't running. Exercises
 are exported to a file of their own from the section's ⋯ menu. The form shows what
 every exercise needs; a goal's hint, explanation and solution are in its ⋯ menu until
 they exist, and the time limit, tutor, when results show and lab preparation under

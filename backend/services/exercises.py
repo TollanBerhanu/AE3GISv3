@@ -12,7 +12,7 @@ a goal they met (of every goal once they submitted), and their own answers.
 Checks, accepted answers, solutions, the lab setup, unopened hints and
 unearned explanations never leave the server for a student. They are in no
 topology JSON (so in no record, export or copy), no job, event or log, and the
-agent's tools read ``agent_view``, which has less than the student's.
+agent's tools read ``agent_view``, which never has more than the student's.
 
 **A try** runs from Start to Submit; the first and the latest one are kept.
 Everything that changes one goes through ``_edit``, which re-reads the row under
@@ -567,6 +567,84 @@ def count_by_topology(db: Session, topology_ids: set[str]) -> dict[str, int]:
     return dict(rows.all())
 
 
+def results_by_topology(db: Session, topology_ids: set[str]) -> dict[str, Json]:
+    """For the instructor, per lesson and for each of its exercises: how many students
+    handed it in, and how many written answers nobody has read. Lessons whose exercises
+    nobody has started are left out."""
+    found = db.scalars(
+        select(Exercise)
+        .where(Exercise.topology_id.in_(topology_ids))
+        .order_by(Exercise.created_at, Exercise.id)
+    ).all()
+    of_students = (
+        ExerciseTry.exercise_id.in_([ex.id for ex in found]),
+        ExerciseTry.user_id.in_(select(User.id).where(User.role == "student")),
+    )
+    started: set[str] = set()
+    handed_in: dict[str, set[str]] = defaultdict(set)
+    for ex_id, user_id, at in db.execute(
+        select(ExerciseTry.exercise_id, ExerciseTry.user_id, ExerciseTry.submitted_at).where(
+            *of_students
+        )
+    ):
+        started.add(ex_id)
+        if at is not None:
+            handed_in[ex_id].add(user_id)
+    # Only these have anything to read; what a try holds is large enough to skip the rest.
+    by_id = {ex.id: ex for ex in found if any(g["kind"] == "written" for g in ex.goals or [])}
+    unread: dict[str, int] = defaultdict(int)
+    for t in db.scalars(
+        select(ExerciseTry).where(*of_students, ExerciseTry.exercise_id.in_(list(by_id)))
+    ):
+        unread[t.exercise_id] += sum(
+            domain.to_read(g, (t.progress or {}).get(g["id"]))
+            for g in _goals_of(by_id[t.exercise_id], t)
+        )
+    lessons: dict[str, list[Exercise]] = defaultdict(list)
+    for ex in found:
+        lessons[ex.topology_id].append(ex)
+    return {
+        tid: {
+            "submitted": len(set().union(*(handed_in[ex.id] for ex in exs))),
+            "to_read": sum(unread[ex.id] for ex in exs),
+            "exercises": [
+                {
+                    "id": ex.id,
+                    "title": ex.title,
+                    "submitted": len(handed_in[ex.id]),
+                    "to_read": unread[ex.id],
+                }
+                for ex in exs
+            ],
+        }
+        for tid, exs in lessons.items()
+        if any(ex.id in started for ex in exs)
+    }
+
+
+def submissions_of(db: Session, try_ids: set[str]) -> dict[str, Json]:
+    """Whose submitted lab each of these tries is, and for which exercise."""
+    if not try_ids:
+        return {}
+    rows = db.execute(
+        select(ExerciseTry, Exercise, User.username)
+        .join(Exercise, Exercise.id == ExerciseTry.exercise_id)
+        .join(User, User.id == ExerciseTry.user_id)
+        .where(ExerciseTry.id.in_(try_ids))
+    )
+    return {
+        t.id: {
+            "topology_id": ex.topology_id,
+            "exercise_id": ex.id,
+            "title": ex.title,
+            "user_id": t.user_id,
+            "username": name,
+            "number": t.number,
+        }
+        for t, ex, name in rows
+    }
+
+
 def student_views(
     db: Session, runner: JobRunner, topo: Topology, exercise_ids: list[str] | None = None
 ) -> list[Json]:
@@ -588,28 +666,58 @@ def student_views(
     ]
 
 
+def _told(v: Json) -> bool:
+    """Whether this student is told which goals are met."""
+    return not v["results_at_submit"] or bool((v["current_try"] or {}).get("submitted_at"))
+
+
 def agent_view(views: list[Json]) -> list[Json]:
-    """What the agent and the tutor get: the goals and whether they are met (None:
-    the student isn't told yet). Not even hints the student opened, or the
-    explanations they earned."""
-
-    def told(v: Json) -> bool:
-        return not v["results_at_submit"] or bool((v["current_try"] or {}).get("submitted_at"))
-
+    """What the agent and the tutor get: what is on the student's screen, and that a
+    goal has a hint they haven't opened (never what it says). ``met`` is None while
+    the student isn't told."""
     return [
         {
             "id": v["id"],
             "title": v["title"],
             "instructions": v["instructions"],
-            "started": v["current_try"] is not None,
-            "submitted": bool(v["current_try"] and v["current_try"]["submitted_at"]),
+            "state": _state(v),
             "goals": [
-                {"title": g["title"], "kind": g["kind"], "met": g["met"] if told(v) else None}
+                {
+                    **{k: g[k] for k in ("title", "kind", "hint", "explanation", "answer")},
+                    **{k: g[k] for k in ("comment", "problem", "lost")},
+                    "met": g["met"] if _told(v) else None,
+                    "unopened_hint": g["has_hint"] and g["hint"] is None,
+                    "waits": bool(
+                        g["kind"] == "written" and g["answer"] and not g["met"] and not g["comment"]
+                    ),
+                }
                 for g in v["goals"]
             ],
         }
         for v in views
     ]
+
+
+def _state(v: Json) -> str:
+    t = v["current_try"]
+    if t is None:
+        return "not started"
+    if t["submitted_at"]:
+        return "submitted"
+    minutes = int((v["now"] - t["started_at"]).total_seconds() // 60)
+    limit = f" of {v['time_limit_min']}" if v["time_limit_min"] else ""
+    return f"in progress, {minutes}{limit} min on the clock"
+
+
+def note_lines(views: list[Json]) -> list[str]:
+    """A line for each exercise, sent with a student's message to the tutor: without
+    it, it asked whether there was an exercise while one was open beside it."""
+    lines = []
+    for v in views:
+        met = sum(g["met"] for g in v["goals"])
+        count = f", {met} of {len(v['goals'])} goals met" if v["current_try"] and _told(v) else ""
+        lines.append(f"exercise here: {v['title']} [{v['id']}] ({_state(v)}{count})")
+    return lines
 
 
 # ── the tutor while a student is working ────────────────────────────
@@ -676,10 +784,7 @@ def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
                 "answer": p.get("answer"),
                 "answered_at": p.get("answered_at"),
                 "comment": p.get("comment") or None,
-                "to_read": g["kind"] == "written"
-                and bool(p.get("answer"))
-                and not p.get("met_at")
-                and (p.get("reviewed_at") or "") < (p.get("answered_at") or ""),
+                "to_read": domain.to_read(g, p),
             }
         )
     took = domain.goal_times(t.started_at, done)

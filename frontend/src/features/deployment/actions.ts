@@ -2,6 +2,7 @@
 // any component (top bar, command palette, hotkeys) can call them.
 import * as api from '@/api/client';
 import { useAppStore } from '@/store';
+import { fileName, saveFile } from '@/lib/download';
 import { toast } from '@/ui';
 import { startPolling, stopPolling } from './statusPolling';
 import { linkSyncInFlight } from './linkSync';
@@ -25,7 +26,13 @@ function applyRecord(rec: api.TopologyRecord) {
     published: rec.published ?? false,
     sourceId: rec.source_id ?? null,
     updateAvailable: rec.update_available ?? false,
+    submission: rec.submission ?? null,
   });
+}
+
+/** The topology is gone: forget it, or the editor would go on asking for it. */
+export function forgetTopology(id: string): void {
+  if (useAppStore.getState().backendId === id) createNewTopology();
 }
 
 /** A student opening someone else's (published) topology works on their own
@@ -276,13 +283,7 @@ export function exportDesignJson(): void {
   const s = useAppStore.getState();
   const name = s.topology.name || s.backendName || 'topology';
   const payload = { name, description: s.topology.description ?? 'Exported from AE3GIS.', topology: s.topology };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${name.replace(/[^\w.-]+/g, '_')}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+  saveFile(`${fileName(name)}.json`, JSON.stringify(payload, null, 2), 'application/json');
 }
 
 /** Server-rendered lab representations (need a saved topology). */

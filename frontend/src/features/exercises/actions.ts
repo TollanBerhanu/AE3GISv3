@@ -5,6 +5,7 @@ import * as api from '@/api/client';
 import { startPolling } from '@/features/deployment/statusPolling';
 import { nodesOf } from '@/features/monitor/selection';
 import { useAppStore } from '@/store';
+import { fileName, saveFile } from '@/lib/download';
 import { toast } from '@/ui';
 import { forgetAnswers, saveAnswers } from './answers';
 import { cleaned, draftDirty, fromFile, inputOf, missesDevices, newExercise, phaseOf, runningExercise, toFile } from './model';
@@ -195,12 +196,7 @@ export async function exportExercises(): Promise<void> {
   try {
     const all = await Promise.all(exercises.map((e) => api.getExerciseDetail(e.id)));
     const name = topology.name || 'topology';
-    const url = URL.createObjectURL(new Blob([toFile(name, all.map(inputOf))], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${name.replace(/[^\w.-]+/g, '_')}-exercises.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveFile(`${fileName(name)}-exercises.json`, toFile(name, all.map(inputOf)), 'application/json');
   } catch (err) {
     toast.error("Couldn't export the exercises", { description: api.errorMessage(err) });
   }

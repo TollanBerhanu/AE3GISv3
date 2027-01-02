@@ -26,6 +26,7 @@ const LABELS: Record<string, string> = {
   start_monitor: 'Start monitor',
   monitor_snapshot: 'Read monitor',
   get_tutorial: 'Read tutorial',
+  get_exercises: 'Read exercise',
   read_docs: 'Read docs',
   publish_topology: 'Publish',
   list_images: 'List images',
@@ -39,7 +40,8 @@ const LABELS: Record<string, string> = {
 };
 
 export function toolLabel(name: string): string {
-  return LABELS[name] ?? name.replace(/_/g, ' ');
+  const words = name.replace(/_/g, ' ');
+  return LABELS[name] ?? words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** One line saying what the call does (its most telling argument). */

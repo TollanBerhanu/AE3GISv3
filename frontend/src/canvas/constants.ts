@@ -31,6 +31,9 @@ export const LAYOUT_SPACING = {
   root: { nodeSpacing: 96, rankSpacing: 140 },
 } as const;
 
+/** A lab with this many devices still reads well with every subnet open in place. */
+export const SMALL_LAB = 24;
+
 /** How "Fit to view" frames the scope: clear of the toolbar over the top edge, and of
  *  the zoom buttons in the corner. */
 export const FIT = { padding: { top: '72px', bottom: '48px', left: '56px', right: '56px' }, maxZoom: 1.25 } as const;

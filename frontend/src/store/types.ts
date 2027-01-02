@@ -1,7 +1,7 @@
 import type { StateCreator } from 'zustand';
 import type { AttackPhase, Connection, Container, DatasetRecipe, LinkConditions, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
 import type { Catalog } from '@/catalog/catalog';
-import type { Activity, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser, ExerciseInput, ExerciseView } from '@/api/client';
+import type { Activity, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser, ExerciseInput, ExerciseView, SubmissionOf } from '@/api/client';
 import type { LayoutMode } from '@/canvas/layout';
 import type { Scope } from '@/lib/topology';
 import type { ThemePref } from '@/app/themes';
@@ -152,6 +152,7 @@ export interface DocumentSlice {
   sourceId: string | null;
   /** Its source changed since the copy was taken (or last reset). */
   updateAvailable: boolean;
+  submission: SubmissionOf | null;
 
   setBackendInfo: (info: { id: string; name: string; status: string; version?: number }) => void;
   setVersion: (version: number) => void;
@@ -176,6 +177,8 @@ export interface RecordMeta {
   published: boolean;
   sourceId: string | null;
   updateAvailable: boolean;
+  /** Whose submitted lab this is, when their instructor opened one. */
+  submission: SubmissionOf | null;
 }
 
 /** unreachable: nobody answered, so who this tab is stays open (and its sign-in kept). */

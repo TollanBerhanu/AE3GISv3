@@ -341,7 +341,8 @@ reintroduce a Pydantic mirror of the topology.
 revision, `Topology.saved_state` the per-node snapshot images of a "save &
 destroy" (filesystem, Docker volumes + iptables and nft rules; never processes or hand-typed `ip` state), and the
 account columns `owner_id` (the owning user; NULL only with accounts off),
-`published`, `source_id`/`source_version` (a student's copy); `User.role`,
+`published`, `source_id`/`source_version` (a student's copy), `submission_of` (a
+submitted lab its instructor opened: the try); `User.role`,
 `class_id`, `env_managed`, `must_change_password`, and `Class` (a staff
 member's join code and sign-up switch). Status lifecycle: `idle → deploying → deployed → destroying → idle`,
 any failure → `error` (destroy from `error` cleans up). `jobs` and `events`
@@ -576,7 +577,8 @@ accepted answer or an unopened hint).
   `context` (everything in one call: record, diagnostics, plan, runtime, events);
   `{id}/copy` (a student's copy of a published topology, else a duplicate),
   `{id}/reset` (copy ← its source's latest), `PUT {id}/published`. Summaries carry
-  `owner`, `published`, `source_id`, `update_available`.
+  `owner`, `published`, `source_id`, `update_available`, `submission`, and for staff a lesson's
+  `results` (handed in, answers to read).
 - `topologies/{id}/deploy|destroy[?save=true]` → 202 with a job;
   `DELETE topologies/{id}/saved-state`;
   `topologies/{id}/checkpoints` (GET, POST `{name}` → 202 + a job), `…/{cid}/restore[?save=true]`

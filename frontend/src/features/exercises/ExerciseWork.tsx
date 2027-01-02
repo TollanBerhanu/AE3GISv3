@@ -3,6 +3,8 @@ import { ClipboardList, Ellipsis, ListChecks, Pencil, Play, RotateCcw, Trash2, T
 import type { ExerciseView } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { useAppShallow } from '@/store/selectors';
+import { AgentMark } from '@/features/agent/AgentMark';
+import { useAgentStore } from '@/features/agent/agentStore';
 import { Markdown } from '@/features/tutorials/Markdown';
 import { Badge, Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton } from '@/ui';
 import { checkWork, deleteExercise, editExercise, startExercise, submitExercise } from './actions';
@@ -22,6 +24,8 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
     handsIn: s.user?.role === 'student',
     stopped: !!s.savedState,
   }));
+  const tutor = useAgentStore((s) => s.status?.mode === 'tutor');
+  const { tutorOpen, setAgentOpen } = useAppShallow((s) => ({ tutorOpen: s.agentOpen, setAgentOpen: s.setAgentOpen }));
   const [submitting, setSubmitting] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -119,6 +123,9 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
                 </Button>
               ) : null}
               <Button size="sm" variant={labGoalsLeft ? 'secondary' : 'primary'} disabled={!!busy} onClick={() => setSubmitting(true)}>Submit</Button>
+              {view.tutor_allowed && tutor && !tutorOpen ? (
+                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setAgentOpen(true)}><AgentMark /> Ask the tutor</Button>
+              ) : null}
               {!deployed && labGoalsLeft ? <span className="text-2xs text-fg-muted">Deploy the lab to check your work.</span> : null}
             </div>
           ) : (
@@ -161,7 +168,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
       >
         <p className="text-xs text-fg-muted">{accounts ? 'Every student’s work on it goes too. ' : ''}This can’t be undone.</p>
       </Dialog>
-      {author && classOpen ? <ProgressSheet exerciseId={view.id} title={view.title} onClose={() => setClassOpen(false)} /> : null}
+      {author && classOpen ? <ProgressSheet exercises={[view]} onClose={() => setClassOpen(false)} /> : null}
     </div>
   );
 }

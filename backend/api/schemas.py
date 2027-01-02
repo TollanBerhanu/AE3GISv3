@@ -75,6 +75,36 @@ class PersonOut(BaseModel):
     username: str
 
 
+class SubmissionOf(BaseModel):
+    """Whose submitted lab a topology is, opened by their instructor from the results
+    of an exercise (``topology_id``: the lesson it is on)."""
+
+    topology_id: str
+    exercise_id: str
+    title: str
+    user_id: str
+    username: str
+    number: int
+
+
+class ExerciseResults(BaseModel):
+    """How many students handed an exercise in, and how many written answers their
+    instructor hasn't read."""
+
+    id: str
+    title: str
+    submitted: int
+    to_read: int
+
+
+class LessonResults(BaseModel):
+    """The same over all exercises of a lesson (``submitted``: students, each once)."""
+
+    submitted: int
+    to_read: int
+    exercises: list[ExerciseResults]
+
+
 class TopologySummary(BaseModel):
     id: str
     name: str
@@ -95,6 +125,11 @@ class TopologySummary(BaseModel):
     # What there is to do in it (a copy: its lesson's exercises).
     tutorials: int = 0
     exercises: int = 0
+    # Staff, in the list only: how the class is doing on its exercises (None: nobody
+    # has started one).
+    results: LessonResults | None = None
+    # A submitted lab its instructor opened.
+    submission: SubmissionOf | None = None
 
     model_config = {"from_attributes": True}
 

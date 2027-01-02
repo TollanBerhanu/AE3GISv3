@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  Activity, Boxes, Copy, EyeOff, FilePlus2, FolderOpen, GraduationCap, LayoutTemplate, MessageSquare, Plus, RefreshCw, RotateCcw,
+  Activity, Boxes, ClipboardCheck, Copy, EyeOff, FilePlus2, FolderOpen, GraduationCap, LayoutTemplate, MessageSquare, Plus, RefreshCw, RotateCcw,
   SearchX, Server, ShieldCheck, Square, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import * as api from '@/api/client';
-import { createNewTopology } from '@/features/deployment/actions';
+import { createNewTopology, forgetTopology } from '@/features/deployment/actions';
+import { ProgressSheet } from '@/features/exercises/ProgressSheet';
 import {
   Button, Dialog, DropdownMenuItem, DropdownMenuSeparator, EmptyState, IconButton, Select, Spinner, Switch, Tooltip, toast,
 } from '@/ui';
@@ -86,6 +87,8 @@ export function LibraryRoute() {
   const [unpublishTarget, setUnpublishTarget] = useState<api.TopologySummary | null>(null);
   // A student's "Start over" on a lesson they started: { lesson, their copy }.
   const [startOver, setStartOver] = useState<{ lesson: api.TopologySummary; copy: api.TopologySummary } | null>(null);
+  // The class's results on a lesson's exercises.
+  const [results, setResults] = useState<NonNullable<api.TopologySummary['results']> | null>(null);
   const [destroyTarget, setDestroyTarget] = useState<api.TopologySummary | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [labsOpen, setLabsOpen] = useState(false);
@@ -107,7 +110,7 @@ export function LibraryRoute() {
 
   useEffect(() => { void refresh(); void loadPresets(); }, [refresh, loadPresets]);
 
-  const live = loc.section === 'running' || loc.section === 'students' || loc.section === 'staff';
+  const live = (loc.section === 'lessons' && canManageClass) || loc.section === 'running' || loc.section === 'students' || loc.section === 'staff';
   useEffect(() => {
     if (!live) return;
     const timer = setInterval(() => void refresh(true), POLL_MS);
@@ -221,6 +224,7 @@ export function LibraryRoute() {
     if (!deleteTarget) return;
     try {
       await api.deleteTopology(deleteTarget.id);
+      forgetTopology(deleteTarget.id);
       toast.success('Deleted', { description: deleteTarget.name });
       await refresh(); // a lesson takes its students' copies with it
     } catch (err) {
@@ -295,8 +299,16 @@ export function LibraryRoute() {
     );
   };
 
+  /** A student's lab opened from the results, among the instructor's own. */
+  const submissionMarker = (t: api.TopologySummary) => (t.submission ? (
+    <Tooltip content={`${t.submission.username}’s lab as they submitted it: your copy`}>
+      <span className="flex shrink-0 text-fg-subtle"><ClipboardCheck className="size-3.5" /></span>
+    </Tooltip>
+  ) : undefined);
+
   const ownItem = (t: api.TopologySummary, { publish = true } = {}): TopologyItem => ({
     t,
+    marker: submissionMarker(t),
     onOpen: () => open(t.id),
     flags: ownFlags(t),
     primary: openButton(() => open(t.id)),
@@ -337,9 +349,16 @@ export function LibraryRoute() {
       onOpen: () => open(t.id),
       primary: openButton(() => open(t.id)),
       trailing: canManageClass ? (
-        <Button size="xs" variant="ghost" onClick={() => loc.go('students', { lesson: t.id })} title="See who started it">
-          <Users /> {stats.started} started{stats.running ? ` · ${stats.running} running` : ''}
-        </Button>
+        <>
+          {t.results ? (
+            <Button size="xs" variant="ghost" className={t.results.to_read ? 'text-accent' : undefined} onClick={() => setResults(t.results!)} title={`${t.results.submitted} submitted: see how the class did on its exercises`}>
+              <ClipboardCheck /> {t.results.to_read ? `${t.results.to_read} to read` : `${t.results.submitted} submitted`}
+            </Button>
+          ) : null}
+          <Button size="xs" variant="ghost" onClick={() => loc.go('students', { lesson: t.id })} title="See who started it">
+            <Users /> {stats.started} started{stats.running ? ` · ${stats.running} running` : ''}
+          </Button>
+        </>
       ) : undefined,
       menu: (
         <>
@@ -694,6 +713,12 @@ export function LibraryRoute() {
           This cannot be undone. A deployed topology should be destroyed first.
           {deleteTarget && startedBy(deleteTarget.id) > 0 ? ` ${studentsText(startedBy(deleteTarget.id))}` : ''}
         </p>
+        {deleteTarget?.results ? (
+          <p className="mt-2 text-xs text-danger">Its exercises go too, with every student’s answers, your comments and the labs they submitted. To keep them, stop publishing instead.</p>
+        ) : null}
+        {deleteTarget?.submission ? (
+          <p className="mt-2 text-xs text-fg-muted">This is your copy of {deleteTarget.submission.username}’s lab: what they submitted stays in the results.</p>
+        ) : null}
       </Dialog>
 
       <Dialog
@@ -710,7 +735,18 @@ export function LibraryRoute() {
         }
       >
         <p className="text-xs text-fg-muted">{unpublishTarget ? studentsText(startedBy(unpublishTarget.id)) : null}</p>
+        {unpublishTarget?.results ? (
+          <p className="mt-2 text-xs text-fg-muted">Results stay: their answers, your comments and the labs they submitted are still there from the topology’s Exercises, and when you publish it again.</p>
+        ) : null}
       </Dialog>
+
+      {results ? (
+        <ProgressSheet
+          exercises={results.exercises}
+          start={(results.exercises.find((e) => e.to_read) ?? results.exercises.find((e) => e.submitted) ?? results.exercises[0]).id}
+          onClose={() => { setResults(null); void refresh(true); }}
+        />
+      ) : null}
 
       <Dialog
         open={!!startOver}

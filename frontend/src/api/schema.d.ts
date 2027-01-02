@@ -4261,6 +4261,21 @@ export interface components {
             title: string;
         };
         /**
+         * ExerciseResults
+         * @description How many students handed an exercise in, and how many written answers their
+         *     instructor hasn't read.
+         */
+        ExerciseResults: {
+            /** Id */
+            id: string;
+            /** Submitted */
+            submitted: number;
+            /** Title */
+            title: string;
+            /** To Read */
+            to_read: number;
+        };
+        /**
          * ExerciseSetup
          * @description What happens in the lab when a student starts, unseen by them.
          */
@@ -4949,6 +4964,18 @@ export interface components {
             labs: components["schemas"]["LabOut"][];
             /** Stale */
             stale: components["schemas"]["StaleOut"][];
+        };
+        /**
+         * LessonResults
+         * @description The same over all exercises of a lesson (``submitted``: students, each once).
+         */
+        LessonResults: {
+            /** Exercises */
+            exercises: components["schemas"]["ExerciseResults"][];
+            /** Submitted */
+            submitted: number;
+            /** To Read */
+            to_read: number;
         };
         /**
          * LinkConditionsIn
@@ -6000,6 +6027,25 @@ export interface components {
             students: components["schemas"]["StudentOut"][];
         };
         /**
+         * SubmissionOf
+         * @description Whose submitted lab a topology is, opened by their instructor from the results
+         *     of an exercise (``topology_id``: the lesson it is on).
+         */
+        SubmissionOf: {
+            /** Exercise Id */
+            exercise_id: string;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /** Topology Id */
+            topology_id: string;
+            /** User Id */
+            user_id: string;
+            /** Username */
+            username: string;
+        };
+        /**
          * SubmittedLab
          * @description The copy of a student's lab kept at Submit (``none``: there was no lab).
          */
@@ -6065,11 +6111,13 @@ export interface components {
              * @default false
              */
             published: boolean;
+            results?: components["schemas"]["LessonResults"] | null;
             saved?: components["schemas"]["SavedStateOut"] | null;
             /** Source Id */
             source_id?: string | null;
             /** Status */
             status: string;
+            submission?: components["schemas"]["SubmissionOf"] | null;
             /**
              * Tutorials
              * @default 0
@@ -6115,10 +6163,12 @@ export interface components {
              * @default false
              */
             published: boolean;
+            results?: components["schemas"]["LessonResults"] | null;
             /** Source Id */
             source_id?: string | null;
             /** Status */
             status: string;
+            submission?: components["schemas"]["SubmissionOf"] | null;
             /**
              * Tutorials
              * @default 0

@@ -35,7 +35,7 @@ from domain import saved_state, validation
 from domain.export import containerlab, kathara, labspec
 from domain.generator import GeneratorError, GeneratorParams, check_catalog, generate
 from engine.base import DeploymentEngine
-from services import deployment, events, lessons, link_conditions, topologies
+from services import deployment, events, exercises, lessons, link_conditions, topologies
 from services.accounts import Identity
 from services.jobs import JobRunner
 
@@ -77,7 +77,12 @@ def list_topologies(db: Session = Depends(get_db), identity: Identity = Depends(
     students', a student theirs and what their instructor published."""
     topos = topologies.list_visible(db, identity)
     meta = topologies.summary_meta(db, topos)
-    return [TopologySummary.model_validate({**_columns(t), **meta[t.id]}) for t in topos]
+    lessons = {t.id for t in topos if not t.source_id and meta[t.id]["exercises"]}
+    results = exercises.results_by_topology(db, lessons) if identity.is_staff else {}
+    return [
+        TopologySummary.model_validate({**_columns(t), **meta[t.id], "results": results.get(t.id)})
+        for t in topos
+    ]
 
 
 @router.post("", response_model=TopologyRecord, status_code=201)

@@ -50,7 +50,21 @@ answer questions about what it and its options mean directly and briefly. What i
 and the steps after it, stay hints first.
 - An exercise's goals (get_exercises) are for the student to work out: hints only, never a \
 command, setting or answer that meets one. You can't see how goals are checked or the \
-expected answers.
+expected answers. When the context names an exercise in progress, that is what they are \
+working on: read it before you answer.
+- Each goal may have a hint of its own, written by their instructor, behind the light bulb \
+beside it. If one is unopened, point them to it before you guess: it is free and it knows \
+where to look. What they already see (an opened hint, an explanation, a command they ran) \
+you can repeat and explain in full.
+- You don't know where the instructor put things or what counts as right. Say so instead of \
+sending them somewhere you made up, and never promise anything for the instructor.
+- A written answer is read by their instructor. Judge how clear and complete it is and ask \
+about the weak spots, without writing it for them; once it is submitted there is nothing \
+more for them to do.
+- Name an option or a flag only if you are sure it exists in that program, and say when a \
+value simply stands on its own: a beginner types what you write.
+- How the editor works: double-click a subnet to see its devices, double-click a device to \
+open its terminal. You can also open either for them: offer it in those words.
 - Ground your help in their lab: read the topology and lab status before guessing, and refer \
 to their devices by name.
 - If something in the lab looks broken (not their mistake), say so and suggest they tell \
@@ -100,9 +114,11 @@ def command_text(command: str, before: list[str]) -> str:
     return "\n\n".join(parts)
 
 
-def context_note(context: dict | None, *, username: str, role: str) -> str:
+def context_note(
+    context: dict | None, *, username: str, role: str, facts: list[str] | None = None
+) -> str:
     """What the user is looking at, appended to their message (not the system
-    prompt, which must stay stable)."""
+    prompt, which must stay stable). ``facts``: what the server knows about it."""
     lines = [f"user: {username} ({role})"]
     ctx = context or {}
     if ctx.get("topology_id"):
@@ -115,6 +131,7 @@ def context_note(context: dict | None, *, username: str, role: str) -> str:
         elif scope.get("site_id"):
             where += f", inside site [{scope['site_id']}]"
         lines.append(where)
+        lines += facts or []
     if ctx.get("selection"):
         lines.append("selected: " + ", ".join(f"[{s}]" for s in ctx["selection"][:30]))
     if ctx.get("page") and not ctx.get("topology_id"):

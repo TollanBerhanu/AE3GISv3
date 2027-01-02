@@ -312,6 +312,17 @@ def met(goal: Json, progress: Json | None) -> bool:
     return bool(current(goal, progress).get("met_at")) and not lost(goal, progress)
 
 
+def to_read(goal: Json, progress: Json | None) -> bool:
+    """A written answer the instructor hasn't looked at since it was written."""
+    p = current(goal, progress)
+    return (
+        goal["kind"] == "written"
+        and bool(p.get("answer"))
+        and not p.get("met_at")
+        and (p.get("reviewed_at") or "") < (p.get("answered_at") or "")
+    )
+
+
 def at_submit(goals: list[Json], progress: Json, *, hidden: bool = False) -> list[Json]:
     """The goals Submit looks at in the lab first: those not met, and the met ones
     that have to hold; all of them when results are ``hidden`` until then."""

@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import * as api from '@/api/client';
 import type { ExerciseDetail, ExerciseView, GoalView } from '@/api/client';
 import { applyCatalog } from '@/catalog/catalog';
+import { useAgentStore } from '@/features/agent/agentStore';
 import { setPulseSocket } from '@/features/pulse/pulse';
 import { useAppStore } from '@/store';
 import { CATALOG } from '@/test/catalogFixture';
@@ -85,6 +86,20 @@ describe('a student', () => {
     // Already open: whatever is being read stays.
     act(() => { S().setActiveExercise('e0'); openExercisesPanel(); });
     expect(S().activeExerciseId).toBe('e0');
+  });
+
+  it('has the tutor at hand while working, where the exercise allows it', () => {
+    useAgentStore.setState({ status: { mode: 'tutor' } as never });
+    try {
+      const { unmount } = show([view({ current_try: TRY, tutor_allowed: true })], 'e1');
+      fireEvent.click(screen.getByRole('button', { name: 'Ask the tutor' }));
+      expect(S().agentOpen).toBe(true);
+      expect(screen.queryByRole('button', { name: 'Ask the tutor' })).not.toBeInTheDocument();
+      unmount();
+      act(() => S().setAgentOpen(false));
+      show([view({ current_try: TRY })], 'e1'); // this one leaves the tutor out
+      expect(screen.queryByRole('button', { name: 'Ask the tutor' })).not.toBeInTheDocument();
+    } finally { useAgentStore.setState({ status: null }); S().setAgentOpen(false); }
   });
 
   it('needs a deployed lab only when a goal is checked there', () => {
