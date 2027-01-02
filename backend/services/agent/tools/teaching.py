@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import json
-
 from pydantic import BaseModel, Field
 
-from api import presets as presets_api
 from api.errors import Forbidden, NotFound
 from config import BASE_DIR
 from domain.agent_views import _dicts, clip, node_names, tutorial_text
-from services import exercises, lessons, topologies
+from services import exercises, lessons, presets, topologies
 from services.agent.tools.base import ToolContext, ToolResult, tool
 from services.agent.tools.common import TopologyArg, own_topology, view_topology
 
@@ -45,8 +42,9 @@ async def get_tutorial(ctx: ToolContext, args: TutorialIn) -> ToolResult:
 
 @tool(
     "get_exercises",
-    "A topology's exercises as a student sees them: the instructions, the goals and which "
-    "are met so far. What is checked, the answers, hints and explanations are not available.",
+    "A topology's exercises as its student sees them right now: the instructions, the clock, the "
+    "goals and which are met, what they answered, the hints they opened. How goals are checked, "
+    "the right answers and unopened hints are not available.",
     TopologyArg,
     tier="tutor",
 )
@@ -58,13 +56,54 @@ async def get_exercises(ctx: ToolContext, args: TopologyArg) -> ToolResult:
         return ToolResult("This topology has no exercises.")
     parts = []
     for ex in found:
-        state = (
-            "submitted" if ex["submitted"] else "in progress" if ex["started"] else "not started"
-        )
-        lines = [f"# {ex['title']} [{ex['id']}] ({state})", clip(ex["instructions"], 2000)]
-        lines += [f"- [{'x' if g['met'] else ' '}] {g['title']} ({g['kind']})" for g in ex["goals"]]
+        lines = [f"# {ex['title']} [{ex['id']}] ({ex['state']})", clip(ex["instructions"], 2000)]
+        if any(g["met"] is None for g in ex["goals"]):
+            lines.append("Which goals are met shows once it is submitted, not before.")
+        if ex["state"] != "submitted" and any(
+            g["met"] and g["kind"] == "check" for g in ex["goals"]
+        ):
+            lines.append(
+                "A ticked goal in the lab was true when it was checked; whether it still is, "
+                "nothing here tells."
+            )
+        box = {True: "[x] ", False: "[ ] ", None: ""}
+        for g in ex["goals"]:
+            lines.append(f"- {box[g['met']]}{g['title']} ({g['kind']})")
+            lines += [f"  {line}" for line in goal_lines(g)]
         parts.append("\n".join(line for line in lines if line))
     return ToolResult("\n\n".join(parts))
+
+
+def choice_lines(g: dict) -> list[str]:
+    if not g["choices"]:
+        return []
+    return [
+        ("pick all that apply: " if g["pick_many"] else "pick one: ") + " | ".join(g["choices"])
+    ]
+
+
+def goal_lines(g: dict) -> list[str]:
+    """What the student has in front of them for one goal."""
+    lines = choice_lines(g)
+    if g["answer"]:
+        lines.append("they answered: " + clip(" ".join(g["answer"].split()), 1500))
+    if g["waits"]:
+        lines.append("saved; their instructor reads it, and nothing else decides it")
+    if g["comment"]:
+        lines.append("their instructor wrote: " + clip(g["comment"], 1000))
+    if g["lost"]:
+        lines.append("it was met, and isn't any more")
+    if g["problem"]:
+        lines.append("could not be checked: " + g["problem"])
+    if g["unopened_hint"]:
+        lines.append("has a hint they haven't opened (the light bulb beside it)")
+    elif not g["hint"] and not g["met"]:
+        lines.append("has no hint")  # unsaid, it sent them looking for one
+    if g["hint"]:
+        lines.append("hint they opened: " + clip(g["hint"], 1000))
+    if g["explanation"]:
+        lines.append("explanation they see now: " + clip(g["explanation"], 1000))
+    return lines
 
 
 def doc_topics() -> list[str]:
@@ -91,15 +130,10 @@ async def read_docs(ctx: ToolContext, args: DocsIn) -> ToolResult:
     if not topic:
         return ToolResult("Topics: " + ", ".join(doc_topics()))
     if topic == "presets":
-        rows = []
-        for f in sorted(presets_api.PRESETS_DIR.glob("*.json")):
-            try:
-                preset = json.loads(f.read_text())
-            except (OSError, json.JSONDecodeError):
-                continue
-            rows.append(
-                f"- {f.stem}: {preset.get('name')} — {clip(str(preset.get('description') or ''), 300)}"
-            )
+        rows = [
+            f"- {p['id']}: {p['name']} — {clip(p['description'], 300)}"
+            for p in presets.summaries(ctx.identity)
+        ]
         return ToolResult("Presets (create_topology preset=<id>):\n" + "\n".join(rows))
     path = (DOCS_DIR / f"{topic}.md").resolve()
     if path.parent != DOCS_DIR.resolve() or not path.is_file():

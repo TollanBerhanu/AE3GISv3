@@ -30,6 +30,7 @@ const STAFF_STARTERS: [string, string][] = [
   ['Build a lab', 'Build a lab with an IT and an OT subnet, a web server, a PLC and an attacker'],
   ['Check connectivity', 'Deploy this topology and check that every host can reach its gateway'],
   ['Write a tutorial', 'Write a short tutorial that walks a student through this lab'],
+  ['Draft an exercise', 'Draft an exercise for this lab that checks what its tutorial teaches'],
 ];
 const TUTOR_STARTERS: [string, string][] = [
   ['Where do I start?', 'What should I look at first in this lab?'],
@@ -55,7 +56,7 @@ export function AgentPanel() {
   const othersChats = theirs?.chats.length ?? 0;
 
   return (
-    <aside className="ae-agent-panel flex h-full min-w-0 flex-col border-l border-border bg-surface" aria-label="Agent">
+    <aside className="ae-agent-panel flex h-full min-w-0 flex-col border-l border-border bg-surface" aria-label="Agent" data-own-keys>
       <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border px-2">
         <AgentMark className="size-4 shrink-0 text-accent" />
         <div className="min-w-0 flex-1 pl-1">

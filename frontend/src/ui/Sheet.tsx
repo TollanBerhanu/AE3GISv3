@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { IconButton } from './IconButton';
 import { LAYER } from './layers';
+import { useReturnFocus } from './returnFocus';
 
 export interface SheetProps extends Omit<React.ComponentProps<typeof RDialog.Content>, 'title'> {
   open: boolean;
@@ -24,7 +25,8 @@ const sideClass: Record<NonNullable<SheetProps['side']>, string> = {
 };
 
 /** Edge-anchored dialog for large content (Purdue view, logs, previews). */
-export function Sheet({ open, onOpenChange, title, description, side = 'right', size, headerAction, flush, className, children, ...props }: SheetProps) {
+export function Sheet({ open, onOpenChange, title, description, side = 'right', size, headerAction, flush, className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }: SheetProps) {
+  const focus = useReturnFocus();
   const style =
     side === 'right' || side === 'left' ? { width: size ?? '480px' } : side === 'bottom' ? { height: size ?? '60vh' } : undefined;
   return (
@@ -39,6 +41,15 @@ export function Sheet({ open, onOpenChange, title, description, side = 'right', 
             className,
           )}
           style={style}
+          onOpenAutoFocus={(e) => {
+            focus.remember();
+            onOpenAutoFocus?.(e);
+            if (e.defaultPrevented) return;
+            // On the panel, not on its first button: that one's tooltip would take the first Esc.
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).focus();
+          }}
+          onCloseAutoFocus={(e) => { onCloseAutoFocus?.(e); focus.giveBack(e); }}
           {...props}
         >
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">

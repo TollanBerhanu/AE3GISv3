@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Boxes, ChevronDown, ChevronRight, ExternalLink, MoreHorizontal, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import type { Registry } from '@/api/client';
-import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton, Input } from '@/ui';
+import { Badge, Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton, Input } from '@/ui';
 import { useCan } from '@/lib/permissions';
 import { addRegistry, removeRegistry, syncRegistry } from './actions';
 import { registrySummary } from './imagePolling';
@@ -50,9 +50,21 @@ export function AddRegistry({ onAdded }: { onAdded?: (namespace: string) => void
   );
 }
 
+/** What removing a registry changes, for everybody on this instance. */
+function whatGoes(reg: Registry): string {
+  const loaded = reg.loaded ?? [];
+  if (!loaded.length) return 'None of its images are loaded, so nothing else changes.';
+  const types = new Set(loaded.filter((i) => i.new_type).map((i) => i.type)).size;
+  return [
+    `${plural(loaded.length, 'image')} can no longer be picked, by anybody here. Nodes that use ${loaded.length === 1 ? 'it' : 'one'} keep it.`,
+    types ? `Nodes of the ${types === 1 ? 'type' : `${types} types`} it added deploy as plain hosts.` : null,
+  ].filter(Boolean).join(' ');
+}
+
 /** The selected registry: what its last sync loaded, Sync / Remove, and its problems on demand. */
 export function RegistryHeader({ registry: reg }: { registry: Registry }) {
   const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
   // Syncing or removing changes everyone's catalog: admins only.
   const manage = useCan('manageRegistries');
   const syncing = !!reg.active_job;
@@ -103,11 +115,25 @@ export function RegistryHeader({ registry: reg }: { registry: Registry }) {
                 <IconButton label="More" size="icon-xs"><MoreHorizontal /></IconButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem disabled={syncing} onSelect={() => void removeRegistry(reg)} className="text-danger">
-                  <Trash2 /> Remove registry
+                <DropdownMenuItem disabled={syncing} onSelect={() => setRemoving(true)} className="text-danger">
+                  <Trash2 /> Remove registry…
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            <Dialog
+              open={removing}
+              onOpenChange={setRemoving}
+              title={`Remove the registry ${reg.namespace}?`}
+              size="sm"
+              footer={
+                <>
+                  <Button variant="ghost" onClick={() => setRemoving(false)}>Cancel</Button>
+                  <Button variant="danger" onClick={() => { setRemoving(false); void removeRegistry(reg); }}>Remove</Button>
+                </>
+              }
+            >
+              <p className="text-xs text-fg-muted">{whatGoes(reg)}</p>
+            </Dialog>
           </>
         ) : null}
       </div>

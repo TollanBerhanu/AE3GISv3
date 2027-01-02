@@ -56,7 +56,7 @@ beforeEach(() => {
     agentListScope: 'all',
   });
   useAppStore.getState().setBackendInfo({ id: 'topo-1', name: 'Simple Lab', status: 'idle', version: 1 });
-  useAppStore.getState().setRecordMeta({ owner: { id: 'u-alice', username: 'alice' } as api.Owner, published: false, sourceId: null, updateAvailable: false });
+  useAppStore.getState().setRecordMeta({ owner: { id: 'u-alice', username: 'alice' } as api.Owner, published: false, sourceId: null, lessonUpdate: null });
 });
 
 describe('AgentPanel', () => {
@@ -74,7 +74,7 @@ describe('AgentPanel', () => {
   });
 
   it('shows nothing extra on your own topology', async () => {
-    useAppStore.getState().setRecordMeta({ owner: { id: 'u-tess', username: 'tess' } as api.Owner, published: false, sourceId: null, updateAvailable: false });
+    useAppStore.getState().setRecordMeta({ owner: { id: 'u-tess', username: 'tess' } as api.Owner, published: false, sourceId: null, lessonUpdate: null });
     renderPanel();
     await act(async () => {});
     expect(client.listAgentChats).not.toHaveBeenCalled();

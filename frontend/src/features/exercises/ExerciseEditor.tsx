@@ -3,6 +3,7 @@ import { ArrowRight, ChevronRight, FlaskConical, Plus, Trash2, TriangleAlert } f
 import type { ExerciseInput, ExerciseTest, ExerciseTraffic } from '@/api/client';
 import { errorMessage, getExerciseTest, testExercise } from '@/api/client';
 import { cn } from '@/lib/cn';
+import { AgentMark } from '@/features/agent/AgentMark';
 import { nodesOf } from '@/features/monitor/selection';
 import { PACES, paceHint, SERVICES } from '@/features/traffic/everyday';
 import { useAppStore } from '@/store';
@@ -12,9 +13,14 @@ import { saveExerciseDraft } from './actions';
 import { CommandRows } from './CommandRows';
 import { GoalEditor } from './GoalEditor';
 import { GrowingText } from './GrowingText';
-import { cleaned, draftDirty, newGoal, optionsSet, problemsOf } from './model';
+import { cleaned, draftDirty, namelessIn, newGoal, newValue, optionsSet, placeOf, problemsOf } from './model';
+import { PerStudent } from './PerStudent';
 
 const TEST_MS = 1000;
+const RESULTS: SelectOption<'now' | 'submit'>[] = [
+  { value: 'now', label: 'While they work' },
+  { value: 'submit', label: 'After Submit' },
+];
 
 /** Writing an exercise. What is typed lives in the store until it is saved, so
  *  looking at something else in the editor loses nothing. */
@@ -34,7 +40,7 @@ export function ExerciseEditor() {
   const [leaving, setLeaving] = useState(false);
   const problems = problemsOf(ex, nodes);
   const shown = asked ? problems : null;
-  const { test, tested, run } = useTest(topologyId, ex);
+  const { test, tested, forget, run } = useTest(topologyId, ex);
 
   const close = () => useAppStore.getState().setExerciseDraft(null);
   const checked = (then: () => void) => {
@@ -46,12 +52,18 @@ export function ExerciseEditor() {
     if (!(await saveExerciseDraft())) setSaving(false);
   };
   const testing = !!test?.running;
+  const amiss = test?.goals.filter((g) => tested(g.id) && g.status !== 'ok') ?? [];
 
   return (
     <>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        {draft.byAgent ? (
+          <p role="status" className="flex items-start gap-1.5 rounded-md bg-info-soft px-2.5 py-2 text-xs text-info">
+            <AgentMark className="mt-px size-3.5 shrink-0" /> The agent wrote this. Nothing is saved yet: read it, test it, then save it.
+          </p>
+        ) : null}
         <div className="space-y-1.5">
-          <Input className="h-7 text-sm font-semibold" value={ex.title} maxLength={200} autoFocus={!draft.id} onChange={(e) => edit((x) => { x.title = e.target.value; })} placeholder="Title" aria-label="Title" aria-invalid={!!shown?.title || undefined} />
+          <Input className="h-7 text-sm font-semibold" value={ex.title} maxLength={200} autoFocus={!draft.id && !draft.byAgent} onChange={(e) => edit((x) => { x.title = e.target.value; })} placeholder="Title" aria-label="Title" aria-invalid={!!shown?.title || undefined} />
           {shown?.title ? <p role="alert" className="text-2xs text-danger">{shown.title}</p> : null}
           <GrowingText className="text-[13px]" value={ex.instructions ?? ''} maxLength={20000} onValueChange={(v) => edit((x) => { x.instructions = v; })} placeholder="Instructions (optional, Markdown)" aria-label="Instructions" />
         </div>
@@ -66,10 +78,12 @@ export function ExerciseEditor() {
               last={i === ex.goals.length - 1}
               nodes={options}
               nodeIds={nodes}
+              perStudent={ex.per_student ?? []}
               topologyId={topologyId}
               deployed={deployed}
               problem={shown?.goals[g.id] ?? null}
               test={tested(g.id)}
+              onTry={() => forget(g.id)}
               onChange={(goal) => edit((x) => { x.goals[i] = goal; })}
               onMove={(by) => edit((x) => { const [goal] = x.goals.splice(i, 1); x.goals.splice(i + by, 0, goal); })}
               onDelete={ex.goals.length > 1 ? () => edit((x) => { x.goals.splice(i, 1); }) : null}
@@ -81,11 +95,23 @@ export function ExerciseEditor() {
           <Button size="xs" variant="outline" disabled={ex.goals.length >= 40} onClick={() => edit((x) => { x.goals.push(newGoal()); })}><Plus /> Goal</Button>
           <div className="h-px flex-1 bg-border" />
         </div>
-        <Options ex={ex} options={options} known={nodes} problem={shown?.setup ?? null} />
+        <Nameless ex={ex} />
+        <Options ex={ex} options={options} known={nodes} problem={shown?.setup ?? null} valuesProblem={shown?.values ?? null} />
       </div>
 
       <footer className="shrink-0 space-y-1.5 border-t border-border px-3 py-2">
         {test?.problem ? <p role="alert" className="flex items-start gap-1 text-2xs text-danger"><TriangleAlert className="mt-px size-3 shrink-0" aria-hidden /> {test.problem}</p> : null}
+        {draft.working && draftDirty(draft) ? (
+          <p role="status" className="text-2xs text-warning">
+            {draft.working === 1 ? '1 student is' : `${draft.working} students are`} working on it. They get the new words and goals as soon as you save, and keep their lab and the values they started with.
+          </p>
+        ) : null}
+        {test && !testing && amiss.length ? (
+          <button type="button" className="text-left text-2xs text-danger underline-offset-2 hover:underline" onClick={() => document.getElementById(`goal-${amiss[0].id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
+            {amiss.length} of {test.goals.length} goals need a look
+          </button>
+        ) : null}
+        {test?.again ? <p className="text-2xs text-fg-muted">This lab still has what your last test did in it. Deploy it again for a clean test.</p> : null}
         <div className="flex items-center gap-1.5">
           <Button size="sm" variant="primary" loading={saving} onClick={() => checked(() => void save())}>Save</Button>
           <Button size="sm" variant="ghost" onClick={() => (draftDirty(draft) ? setLeaving(true) : close())}>Cancel</Button>
@@ -135,11 +161,12 @@ function useTest(topologyId: string, ex: ExerciseInput) {
     return () => clearInterval(timer);
   }, [running, topologyId]);
 
-  const print = (goals: ExerciseInput['goals']) => Object.fromEntries(goals.map((g) => [g.id, JSON.stringify([g.kind, g.check, g.hold, g.answers, g.solution])]));
+  const print = (goals: ExerciseInput['goals']) => Object.fromEntries(goals.map((g) => [g.id, JSON.stringify([g.kind, g.check, g.hold, g.answers, g.choices, g.solution, ex.per_student])]));
   const now = print(ex.goals);
   return {
     test,
     tested: (id: string) => (of[id] === now[id] ? test?.goals.find((g) => g.id === id) : undefined),
+    forget: (id: string) => setOf((was) => Object.fromEntries(Object.entries(was).filter(([k]) => k !== id))),
     run: async () => {
       setOf(now);
       try {
@@ -151,12 +178,25 @@ function useTest(topologyId: string, ex: ExerciseInput) {
   };
 }
 
-/** What most exercises don't need: a time limit, the tutor, and what happens in a
- *  student's lab when they press Start. Closed, it says what is set. */
-function Options({ ex, options, known, problem }: { ex: ExerciseInput; options: SelectOption<string>[]; known: { has(id: string): boolean }; problem: string | null }) {
+/** `{{port}}` is written somewhere, and nothing says what it is. */
+function Nameless({ ex }: { ex: ExerciseInput }) {
+  const edit = useAppStore((s) => s.editExerciseDraft);
+  const [name] = namelessIn(ex);
+  if (!name) return null;
+  return (
+    <p role="status" className="flex items-center gap-2 rounded-md bg-warning-soft px-2.5 py-1.5 text-xs text-warning">
+      <span className="min-w-0 flex-1 break-words">Students would read <code className="font-mono">{placeOf(name)}</code> as it is.</span>
+      <Button size="xs" variant="secondary" onClick={() => edit((x) => { x.per_student = [...(x.per_student ?? []), newValue(name)]; })}>One per student</Button>
+    </p>
+  );
+}
+
+/** What most exercises don't need: a time limit, the tutor, when results show, what happens in a
+ *  student's lab when they press Start, and what differs per student. Closed, it says what is set. */
+function Options({ ex, options, known, problem, valuesProblem }: { ex: ExerciseInput; options: SelectOption<string>[]; known: { has(id: string): boolean }; problem: string | null; valuesProblem: string | null }) {
   const edit = useAppStore((s) => s.editExerciseDraft);
   const [opened, setOpen] = useState(false);
-  const open = opened || !!problem;
+  const open = opened || !!problem || !!valuesProblem;
   const steps = ex.setup?.steps ?? [];
   const traffic = ex.setup?.traffic ?? [];
   const setup = (recipe: (s: { steps: typeof steps; traffic: ExerciseTraffic[] }) => void) => edit((x) => {
@@ -182,10 +222,10 @@ function Options({ ex, options, known, problem }: { ex: ExerciseInput; options: 
         <div className="space-y-2.5 border-t border-border/70 px-2.5 pb-2.5 pt-2">
           <Field inline label="Time limit">
             {(ctl) => (
-              <span className="flex items-center gap-1.5 text-xs text-fg-muted" title="Going over is marked. Nothing locks.">
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
                 <Input
                   {...ctl}
-                  className="h-6 w-14 px-1.5 text-xs"
+                  className="h-6 w-14 shrink-0 px-1.5 text-xs"
                   inputMode="numeric"
                   value={ex.time_limit_min ?? ''}
                   onChange={(e) => {
@@ -194,12 +234,26 @@ function Options({ ex, options, known, problem }: { ex: ExerciseInput; options: 
                   }}
                   placeholder="None"
                 />
-                min
+                min{ex.time_limit_min ? <span className="min-w-0 text-2xs">Going over is marked, nothing locks</span> : null}
               </span>
             )}
           </Field>
           <Field inline label="AI tutor while they work">
             {(ctl) => <Switch {...ctl} checked={!!ex.tutor_allowed} onCheckedChange={(on) => edit((x) => { x.tutor_allowed = on; })} />}
+          </Field>
+          <Field inline label="Show results">
+            {(ctl) => (
+              <span title="After Submit: until then nothing tells them what is right, and they can change every answer">
+                <Select
+                  {...ctl}
+                  size="sm"
+                  className="h-6 w-auto text-xs"
+                  value={ex.results_at_submit ? 'submit' : 'now'}
+                  onValueChange={(when) => edit((x) => { x.results_at_submit = when === 'submit'; })}
+                  options={RESULTS}
+                />
+              </span>
+            )}
           </Field>
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-fg-muted" title="Runs in the student’s lab, without showing them">Prepare the lab when they start</p>
@@ -232,6 +286,7 @@ function Options({ ex, options, known, problem }: { ex: ExerciseInput; options: 
             />
             {problem ? <p role="alert" className="text-2xs text-danger">{problem}</p> : null}
           </div>
+          <PerStudent values={ex.per_student ?? []} problem={valuesProblem} onChange={(values) => edit((x) => { x.per_student = values; })} />
         </div>
       ) : null}
     </section>

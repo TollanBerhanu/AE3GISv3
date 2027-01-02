@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Lightbulb, Play, Square, TriangleAlert, X } from 'lucide-react';
 import { useAppStore, type CellStatus } from '@/store';
 import type { TutorialCommandCell } from '@/types/topology';
@@ -55,6 +55,12 @@ export function CommandCell({ tutorialId, cell, node, nodeOptions, editing, isNe
   const [explaining, setExplaining] = useState(false);
   const helpShown = helpable && helpOpen && (!!explanation || explaining || tutor);
   const helpId = useId();
+  const help = useRef<HTMLDivElement>(null);
+  // Under a step at the bottom of the panel it would open out of sight, and so would
+  // the text that takes the place of "Explaining…".
+  useEffect(() => {
+    if (helpShown) help.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [helpShown, explaining]);
 
   const explain = async (keep: 'step' | 'session') => {
     if (explaining) return false;
@@ -72,11 +78,11 @@ export function CommandCell({ tutorialId, cell, node, nodeOptions, editing, isNe
     if (!helpShown && editing && !explanation && !explaining && !(await explain('step'))) setHelpOpen(false);
   };
 
-  const run = async () => {
+  const run = async (follow = false) => {
     if (reason || pending || running) return;
     setPending(true);
     try {
-      if (await runTutorialCell(tutorialId, cell.id)) onRan?.();
+      if (await runTutorialCell(tutorialId, cell.id, { follow }) && !follow) onRan?.();
     } finally {
       setPending(false);
     }
@@ -151,8 +157,9 @@ export function CommandCell({ tutorialId, cell, node, nodeOptions, editing, isNe
               tooltip={reason ?? (editing ? 'Run this step' : 'Run this step (Shift+Enter)')}
               size="icon-xs"
               variant={isNext && !reason ? 'primary' : 'ghost'}
-              disabled={!!reason || pending}
-              onClick={() => void run()}
+              disabled={!!reason}
+              // By mouse they look at the terminal next, by keyboard at the next step.
+              onClick={(e) => void run(e.detail > 0 && !editing)}
             >
               {pending ? <Spinner className="size-3" /> : <Play />}
             </IconButton>
@@ -177,7 +184,7 @@ export function CommandCell({ tutorialId, cell, node, nodeOptions, editing, isNe
         </pre>
       )}
       {helpShown ? (
-        <div id={helpId} className={cn('border-t border-border/70', editing && explanation ? 'p-1.5' : 'space-y-2 px-3 py-2')}>
+        <div ref={help} id={helpId} className={cn('border-t border-border/70', editing && explanation ? 'p-1.5' : 'space-y-2 px-3 py-2')}>
           {explaining ? (
             <Explaining />
           ) : editing && explanation ? (

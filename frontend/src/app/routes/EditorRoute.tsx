@@ -6,7 +6,10 @@ import { createNewTopology, deployFresh, deployTopology, exportLab, exportTopolo
 import { DestroyDialog } from '@/features/deployment/DestroyDialog';
 import { useLinkSync } from '@/features/deployment/linkSync';
 import { useExercises } from '@/features/exercises/useExercises';
+import { useLessonStart } from '@/features/exercises/useLessonStart';
+import { useTutorialProgress } from '@/features/tutorials/useTutorialProgress';
 import { useServerValidation } from '@/features/deployment/useServerValidation';
+import { useStayCurrent } from '@/features/deployment/useStayCurrent';
 import { UnsavedChangesGuard } from '@/features/topology/UnsavedChangesGuard';
 import { AddEntityProvider } from '@/features/topology/AddEntityProvider';
 import { Dock } from '@/features/dock/Dock';
@@ -14,9 +17,12 @@ import { PurdueSheet } from '@/features/purdue/PurdueSheet';
 import { ImagesSheet } from '@/features/images/ImagesSheet';
 import { StartCaptureDialog } from '@/features/capture/StartCaptureDialog';
 import { RunsSheet } from '@/features/runs/RunsSheet';
+import { VisitBanner } from '@/features/class/now/VisitBanner';
 import { RequiredImagesBanner } from '@/features/images/RequiredImagesBanner';
+import { NotInLabBanner } from '@/features/deployment/NotInLabBanner';
 import { RequiredRegistriesBanner } from '@/features/images/RequiredRegistriesBanner';
 import { SourceBanner } from '@/features/topology/SourceBanner';
+import { SubmissionBanner } from '@/features/exercises/SubmissionBanner';
 import { AgentWorkingBanner } from '@/features/agent/AgentWorkingBanner';
 import { TopologyCanvas } from '@/canvas/TopologyCanvas';
 import { EditorShell } from '@/shell/EditorShell';
@@ -45,9 +51,12 @@ export function EditorRoute() {
   useServerValidation();
   useLinkSync();
   useExercises();
+  useLessonStart();
+  useTutorialProgress();
 
   const isDraft = topologyId === 'draft';
   const ready = isDraft ? backendId === null : backendId === topologyId;
+  useStayCurrent(ready ? backendId : null); // not the last one's, which may be deleted by now
 
   // Make sure the topology in the store matches the URL.
   useEffect(() => {
@@ -60,6 +69,7 @@ export function EditorRoute() {
     const openedAtRoot = !siteId;
     void loadTopology(topologyId).then((loaded) => {
       if (inflight.current === topologyId) inflight.current = null;
+      if (loaded === undefined) return; // nobody answered: the app waits for the server
       if (!loaded) {
         void navigate('/', { replace: true });
         return;
@@ -98,6 +108,10 @@ export function EditorRoute() {
     return !!id;
   }, [isDraft, navigate, scope]);
 
+  const deploy = async () => {
+    if (backendId || (await save())) await deployTopology(); // a new topology is saved first
+  };
+
   if (!ready) {
     return (
       <div className="flex h-full items-center justify-center bg-app">
@@ -114,7 +128,7 @@ export function EditorRoute() {
             onSave={() => void save()}
             onExport={exportTopologyJson}
             onExportLab={(f) => void exportLab(f)}
-            onDeploy={() => void deployTopology()}
+            onDeploy={() => void deploy()}
             onDestroy={requestDestroy}
             onDeployFresh={() => void deployFresh()}
             onLibrary={() => void navigate('/')}
@@ -122,7 +136,7 @@ export function EditorRoute() {
           />
         }
         breadcrumb={<Breadcrumb scope={scope} onNavigate={onNavigate} />}
-        notice={<><AgentWorkingBanner /><SourceBanner /><RequiredRegistriesBanner /><RequiredImagesBanner /></>}
+        notice={<><AgentWorkingBanner /><VisitBanner /><SourceBanner /><SubmissionBanner /><RequiredRegistriesBanner /><RequiredImagesBanner /><NotInLabBanner /></>}
         sidebar={<Sidebar scope={scope} onNavigate={onNavigate} />}
         canvas={<TopologyCanvas scope={scope} onNavigate={onNavigate} onSave={() => void save()} readOnly={locked} />}
         inspector={<Inspector scope={scope} onNavigate={onNavigate} />}
@@ -138,7 +152,7 @@ export function EditorRoute() {
       <ImagesSheet />
       <RunsSheet />
       <StartCaptureDialog />
-      <CommandPalette scope={scope} onNavigate={onNavigate} onSave={() => void save()} />
+      <CommandPalette scope={scope} onNavigate={onNavigate} onSave={() => void save()} onDeploy={() => void deploy()} />
       <UnsavedChangesGuard onSave={save} />
       <DestroyDialog />
     </AddEntityProvider>

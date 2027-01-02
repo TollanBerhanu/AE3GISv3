@@ -120,6 +120,20 @@ def test_tools_run_and_their_results_go_back_to_the_model(agent_client):
     assert c.get(f"{V1}/chats", params={"topology_id": topo["id"]}).json()[0]["id"] == chat["id"]
 
 
+def test_the_demo_drafts_an_exercise_into_the_form(agent_client):
+    c = agent_client
+    topo = c.post("/api/v1/topologies", json={"name": "demo", "data": TWO_SUBNETS}).json()
+    chat = new_chat(c, topology_id=topo["id"])
+    send(c, chat["id"], "Draft an exercise", context={"topology_id": topo["id"]})
+    wait_idle(c)
+    results = [r for m in messages(c, chat["id"]) for r in m["content"].get("results") or []]
+    assert [(r["name"], r["is_error"]) for r in results] == [
+        ("get_topology", False),
+        ("draft_exercise", False),
+    ]
+    assert c.get(f"/api/v1/topologies/{topo['id']}/exercises").json() == []
+
+
 def test_an_edit_reaches_the_editor_as_a_ui_action(agent_client):
     c = agent_client
     topo = c.post("/api/v1/topologies", json={"name": "demo", "data": TWO_SUBNETS}).json()
@@ -292,6 +306,48 @@ def test_students_get_the_tutor_only_once_it_is_on(agent_classroom):
     assert "hints first" in FakeProvider.calls[0]["system"].lower()
     result = messages(c, chat["id"], alice)[2]["content"]["results"][0]
     assert result["is_error"] and "no tool named edit_topology" in result["text"]
+
+
+def test_a_students_message_says_how_their_lab_stands(agent_classroom):
+    cr = agent_classroom
+    alice = cr.student("alice", teacher="tess")
+    _tutor_on(cr, "tess")
+    lab = cr.create(alice, "Mine")["id"]
+    FakeProvider.script.append(reply("Deploy it first."))
+    chat = new_chat(cr.client, alice)
+    send(cr.client, chat["id"], "Ping fails", alice, context={"topology_id": lab})
+    cr.wait()
+    (said,) = [m.content for m in FakeProvider.calls[0]["history"] if m.role == "user"]
+    assert "lab: not deployed\nlinks with conditions now: none\ntutorials here: 0" in said["text"]
+
+
+def test_a_message_says_which_links_are_slow_now_and_what_time_it_is_for_them(agent_classroom):
+    cr = agent_classroom
+    c, tess = cr.client, cr.teacher("tess")
+    topo = cr.create(tess, "Mine")
+    data = topo["data"]
+    subnet = data["sites"][0]["subnets"][0]
+    subnet["containers"] = [
+        {"id": f"h{i}", "name": f"Host {i}", "type": "workstation", "ip": f"10.0.0.{i}"}
+        for i in (1, 2)
+    ]
+    subnet["connections"] = [
+        {"id": "slow", "from": "h1", "to": "h2", "conditions": {"delayMs": 300}}
+    ]
+    url = f"/api/v1/topologies/{topo['id']}"
+    assert c.put(url, json={"data": data}, headers=tess).status_code == 200
+    chat = new_chat(c, tess)
+    context = {"topology_id": topo["id"], "utc_offset_min": -420}
+    for conditions in ({"delayMs": 300}, None):
+        subnet["connections"][0]["conditions"] = conditions
+        assert c.put(url, json={"data": data}, headers=tess).status_code == 200
+        FakeProvider.script.append(reply("Look again."))
+        send(c, chat["id"], "Ping is slow", tess, context=context)
+        cr.wait()
+    first, second = [m.content for m in FakeProvider.calls[-1]["history"] if m.role == "user"]
+    assert "links with conditions now: [slow] 300 ms" in first["text"]
+    assert "links with conditions now: none" in second["text"]
+    assert ", UTC-07:00 (times from tools are UTC)" in second["text"]
 
 
 def test_staff_read_their_students_chats_but_cannot_drive_them(agent_classroom):

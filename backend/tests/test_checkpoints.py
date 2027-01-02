@@ -8,6 +8,7 @@ import subprocess
 import pytest
 
 from domain import saved_state
+from services import deployment
 from tests.conftest import TWO_SUBNETS
 
 
@@ -114,6 +115,22 @@ def test_the_same_checkpoint_works_again_after_a_destroy(lab):
     assert set(lab.engine.snapshots) == refs
     assert lab.restore(point)["status"] == "succeeded"
     assert set(lab.running_images().values()) == refs
+
+
+def test_going_back_removes_a_node_the_engine_missed(lab, monkeypatch):
+    point = lab.save("Clean")
+    monkeypatch.setattr(deployment, "DESTROY_RETRY_S", (0.0, 0.0, 0.0))
+    real, calls = lab.engine.destroy, []
+
+    async def destroy(state):
+        calls.append(1)
+        if len(calls) > 1:
+            await real(state)
+
+    monkeypatch.setattr(lab.engine, "destroy", destroy)
+    done = lab.restore(point)
+    assert done["status"] == "succeeded", done["error"]
+    assert len(calls) == 2
 
 
 def test_save_first_keeps_the_current_lab(lab):
@@ -254,7 +271,9 @@ def test_students_checkpoint_their_own_copy(classroom, fake_engine):
 
     # The lesson moves on and alice resets to it; her checkpoint is still hers,
     # and going back shows that there is a newer version again.
-    classroom.client.put(url, json={"name": "lab 2", "data": TWO_SUBNETS}, headers=classroom.admin)
+    newer = copy.deepcopy(TWO_SUBNETS)
+    _drop_host_b(newer)
+    classroom.client.put(url, json={"name": "lab 2", "data": newer}, headers=classroom.admin)
     lab.job("/destroy")
     assert lab.call("POST", "/reset").status_code == 200
     assert lab.record()["update_available"] is False
@@ -278,6 +297,7 @@ def test_a_live_nodes_pid_files_are_only_out_of_the_way_during_the_commit(tmp_pa
         for d in ("/run", "/var/run", "/usr/local/apache2/logs"):
             script = script.replace(f" {d}", f" {tmp_path}{d}")
         script = script.replace(saved_state.RULES_PATH, f"{tmp_path}/rules")
+        script = script.replace(saved_state.NFT_PATH, f"{tmp_path}/nft-rules")
         subprocess.run(["sh", "-c", script], check=True)
 
     run = tmp_path / "run"

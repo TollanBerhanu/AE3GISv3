@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow, ReactFlowProvider, Background, BackgroundVariant, MiniMap, Controls,
-  applyNodeChanges, applyEdgeChanges, useReactFlow, useNodesInitialized, useStoreApi,
+  applyNodeChanges, applyEdgeChanges, useReactFlow, useNodesInitialized, useStore, useStoreApi,
   SelectionMode, ConnectionMode,
-  type NodeChange, type EdgeChange, type Connection, type OnNodeDrag, type NodeMouseHandler, type EdgeMouseHandler,
+  type NodeChange, type EdgeChange, type Connection, type OnConnectEnd, type OnNodeDrag, type NodeMouseHandler, type EdgeMouseHandler,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Plus } from 'lucide-react';
 import type { Position } from '@/types/topology';
-import { locate, locateConnection, type Scope } from '@/lib/topology';
+import { areLinked, countContainers, locate, locateConnection, type Scope } from '@/lib/topology';
 import { choiceOf, CONDITION_CHOICES } from '@/lib/linkConditions';
 import { applySelectChanges } from './interactions/selection';
 import { useAppStore, undo, redo } from '@/store';
+import { useIsStudent } from '@/lib/permissions';
 import { useAppShallow } from '@/store/selectors';
 import { colorFor } from '@/catalog/catalog';
 import { useResolvedTheme } from '@/app/theme';
@@ -27,12 +28,15 @@ import { groupColor } from '@/features/datasets/groups';
 import { addToGroup } from '@/features/datasets/actions';
 import { nodeTypes } from './nodes';
 import { edgeTypes, ConnectionLine } from './edges';
+import { routed } from './edges/routing';
+import { useLabelScale } from './useZoomLevel';
 import { CanvasActionsContext, type CanvasActions } from './CanvasContext';
 import { CanvasToolbar } from './CanvasToolbar';
 import { CanvasContextMenu, type ContextTarget } from './CanvasContextMenu';
 import { useCanvasHotkeys } from './interactions/useCanvasHotkeys';
 import { readDragPayload, type PaletteItem } from './interactions/dnd';
-import { GRID, NODE_SIZE } from './constants';
+import { FIT, GRID, NODE_SIZE, SMALL_LAB } from './constants';
+import { expandInPlace } from './layout/expand';
 import { lastLayout, type LayoutMode } from './layout';
 import { useAddEntity } from '@/features/topology/AddEntityContext';
 
@@ -56,6 +60,9 @@ const scopeKeyOf = (s: Scope) => (s.level === 'root' ? 'root' : s.level === 'sit
 function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCanvasProps) {
   const rf = useReactFlow<CanvasNode, CanvasEdge>();
   const theme = useResolvedTheme();
+  // With the dock open on a laptop there is little canvas left: the map would cover the
+  // devices it maps.
+  const tall = useStore((s) => s.height > 520);
   const topology = useAppStore((s) => s.topology);
   const expanded = useAppStore((s) => s.expanded);
   const containerStatus = useAppStore((s) => s.containerStatus);
@@ -133,6 +140,10 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
     setEdges(projection.edges);
   }
 
+  // No link lies on top of another, also while a card is dragged.
+  const labelScale = useLabelScale();
+  const drawnEdges = useMemo(() => routed(nodes, edges, labelScale), [nodes, edges, labelScale]);
+
   // Selection has one writer: select changes go to the store, and the
   // projection sets `selected` from it (see interactions/selection.ts). Every
   // other change (dimensions, positions while dragging) stays local.
@@ -190,7 +201,7 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   useEffect(() => {
     if (nodesInitialized && fittedKey.current !== fitKey) {
       fittedKey.current = fitKey;
-      void rf.fitView({ padding: 0.2, maxZoom: 1.25, duration: 0 });
+      void rf.fitView({ ...FIT, duration: 0 });
     }
   }, [fitKey, nodesInitialized, rf]);
 
@@ -226,33 +237,15 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
     else if (hit?.kind === 'subnet') onNavigate({ level: 'subnet', siteId: hit.site.id, subnetId: id });
   }, [onNavigate]);
 
-  /** Expand/collapse in place; when expanding, nudge siblings so the grown group does not cover them. */
+  /** Open these in place, parents first, and make room around each. The room is made for
+   *  looking, not an edit: nothing to save or undo, and a lesson just opened stays as it was. */
+  const expand = useCallback((ids: readonly string[]) => expandInPlace(ids, scope, readOnly), [scope, readOnly]);
+
   const toggleExpand = useCallback((id: string) => {
     const st = useAppStore.getState();
-    const wasExpanded = !!st.expanded[id];
-    st.toggleExpanded(id);
-    if (wasExpanded || readOnly) return;
-    const before = rf.getNodes().find((n) => n.id === id);
-    const after = project({ topology: st.topology, scope, expanded: { ...st.expanded, [id]: true } }).nodes.find((n) => n.id === id);
-    if (!before || !after) return;
-    const oldW = before.width ?? 0, oldH = before.height ?? 0;
-    const newW = after.width ?? 0, newH = after.height ?? 0;
-    const dx = newW - oldW, dy = newH - oldH;
-    if (dx <= 0 && dy <= 0) return;
-    const gx = before.position.x, gy = before.position.y;
-    const moves: { id: string; position: Position }[] = [];
-    for (const n of rf.getNodes()) {
-      if (n.id === id || n.parentId !== before.parentId) continue;
-      const w = n.width ?? 0, h = n.height ?? 0;
-      const overlapsX = n.position.x < gx + newW && n.position.x + w > gx;
-      const overlapsY = n.position.y < gy + newH && n.position.y + h > gy;
-      let nx = n.position.x, ny = n.position.y;
-      if (dy > 0 && n.position.y >= gy + oldH - 1 && overlapsX) ny += dy;
-      else if (dx > 0 && n.position.x >= gx + oldW - 1 && overlapsY) nx += dx;
-      if (nx !== n.position.x || ny !== n.position.y) moves.push({ id: n.id, position: toStoredPosition({ position: { x: nx, y: ny }, parentId: n.parentId }, rf.getNodes()) });
-    }
-    if (moves.length) st.moveNodes(moves);
-  }, [rf, scope, readOnly]);
+    if (st.expanded[id]) st.toggleExpanded(id);
+    else expand([id]);
+  }, [expand]);
 
   const actions = useMemo<CanvasActions>(() => ({
     drillInto,
@@ -276,14 +269,15 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
 
   /** Lay out the scope's top-level nodes using their rendered sizes (expanded
    *  groups included). Without a mode: the scope's last layout, else the last one used anywhere. */
-  const autoLayout = useCallback((expandedOverride?: Record<string, true>, mode?: LayoutMode) => {
+  const autoLayout = useCallback((mode?: LayoutMode) => {
     if (readOnly) return;
     const st = useAppStore.getState();
-    const expanded = expandedOverride ?? st.expanded;
+    const { expanded } = st;
     const top = project({ topology: st.topology, scope, expanded }).nodes.filter((n) => !n.parentId);
     const sizes = new Map(top.map((n) => [n.id, { width: n.width ?? 0, height: n.height ?? 0 }]));
-    st.applyLayout(scope, mode ?? lastLayout(st.topology, scope) ?? st.layoutMode, sizes, expanded);
-    window.setTimeout(() => void rf.fitView({ padding: 0.2, maxZoom: 1.25, duration: 200 }), 30);
+    // What is inside the expanded groups too.
+    st.applyLayout(scope, mode ?? lastLayout(st.topology, scope) ?? st.layoutMode, sizes, expanded, true);
+    window.setTimeout(() => void rf.fitView({ ...FIT, duration: 200 }), 30);
   }, [scope, rf, readOnly]);
 
   // ── Adding entities (toolbar, context menu, drop) ──
@@ -348,11 +342,20 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   }), [removeItems, actions, rf, readOnly, onSave, autoLayout, scope, drillInto, toggleExpand]));
 
   // ── React Flow event handlers ──
-  const onConnect = useCallback((c: Connection) => {
-    if (readOnly) return;
-    const id = useAppStore.getState().addConnection({ from: c.source, to: c.target });
-    if (!id) toast.error("These can't be linked directly", { description: 'Hosts link within their subnet; routers link subnets and sites.' });
+  const link = useCallback((from: string, to: string) => {
+    if (readOnly || from === to) return;
+    const st = useAppStore.getState();
+    if (areLinked(st.topology, from, to)) { toast.info('These are already linked'); return; }
+    if (!st.addConnection({ from, to })) toast.error("These can't be linked directly", { description: 'Hosts link within their subnet; routers link subnets and sites.' });
   }, [readOnly]);
+  const onConnect = useCallback((c: Connection) => link(c.source, c.target), [link]);
+  // Released on a card, away from its handles, counts as well.
+  const onConnectEnd = useCallback<OnConnectEnd>((e, state) => {
+    if (state.toHandle || !state.fromNode) return;
+    const at = 'changedTouches' in e ? e.changedTouches[0] : e;
+    const target = document.elementFromPoint(at.clientX, at.clientY)?.closest<HTMLElement>('.react-flow__node')?.dataset.id;
+    if (target) link(state.fromNode.id, target);
+  }, [link]);
 
   const onNodeDragStop = useCallback<OnNodeDrag<CanvasNode>>((_e, _node, dragged) => {
     const all = rf.getNodes();
@@ -408,6 +411,18 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   // ── Derived bits for chrome ──
   const expandable = useMemo(() => expandableIds(topology, scope), [topology, scope]);
   const expandedCount = expandable.filter((id) => expanded[id]).length;
+  // A student's lab opens with its devices in sight: what they are asked to do names
+  // them, and nothing says that they are inside the subnets.
+  const student = useIsStudent();
+  const backendId = useAppStore((s) => s.backendId);
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!student || !backendId || openedFor.current === backendId) return;
+    openedFor.current = backendId;
+    if (expandedCount || countContainers(topology) > SMALL_LAB) return;
+    expand(expandable);
+    window.setTimeout(() => void rf.fitView({ ...FIT, duration: 0 }), 30);
+  }, [student, backendId, expandedCount, topology, expandable, expand, rf]);
   const emptyLabel = scope.level === 'root' ? 'site' : scope.level === 'site' ? 'subnet' : 'device';
 
   return (
@@ -451,13 +466,14 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
         <div className="relative h-full w-full" data-testid="topology-canvas">
           <ReactFlow<CanvasNode, CanvasEdge>
             nodes={nodes}
-            edges={edges}
+            edges={drawnEdges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             colorMode={theme.scheme}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
+            onConnectEnd={onConnectEnd}
             onNodeDragStop={onNodeDragStop}
             onNodeDoubleClick={onNodeDoubleClick}
             onPaneClick={onPaneClick}
@@ -491,8 +507,8 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
             className={tool === 'pan' ? 'cursor-grab' : undefined}
           >
             <Background variant={BackgroundVariant.Dots} gap={GRID * 2} size={1.2} />
-            <Controls position="bottom-left" showInteractive={false} className="!m-3" />
-            {showMinimap ? (
+            <Controls position="bottom-left" showInteractive={false} fitViewOptions={FIT} className="!m-3" />
+            {showMinimap && tall ? (
               <MiniMap
                 position="bottom-right"
                 className="!m-3"
@@ -509,15 +525,12 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
               onAdd={(item) => handleAdd(item)}
               onBulkDevices={scope.level === 'subnet' ? () => requestBulkDevices(scope.subnetId) : undefined}
               onBulkConnections={() => requestBulkConnections(scope)}
-              onApplyLayout={(mode) => autoLayout(undefined, mode)}
+              onApplyLayout={(mode) => autoLayout(mode)}
               expandableCount={expandable.length}
               expandedCount={expandedCount}
               onExpandAll={() => {
-                const st = useAppStore.getState();
-                st.setExpanded(expandable, true);
-                const next: Record<string, true> = { ...st.expanded };
-                for (const id of expandable) next[id] = true;
-                autoLayout(next);
+                expand(expandable);
+                window.setTimeout(() => void rf.fitView({ ...FIT, duration: 200 }), 30);
               }}
               onCollapseAll={() => useAppStore.getState().setExpanded(expandable, false)}
             />

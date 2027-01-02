@@ -7,6 +7,7 @@ import { GraduationCap, LogIn } from 'lucide-react';
 import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { restoreSession, signIn, signUp } from '@/features/auth/actions';
+import { DemoSignIns } from '@/features/auth/DemoSignIns';
 import { AppearanceMenu } from '@/shell/AppearanceMenu';
 import { Button, Checkbox, Field, Input, Spinner, Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui';
 
@@ -36,6 +37,7 @@ export function LoginRoute() {
   const status = useAppStore((s) => s.authStatus);
   const authRequired = useAppStore((s) => s.authRequired);
   const signupOpen = useAppStore((s) => s.signupOpen);
+  const demo = useAppStore((s) => s.demo !== null);
   const [params] = useSearchParams();
   const next = safeNext(params.get('next'));
 
@@ -60,7 +62,14 @@ export function LoginRoute() {
       </header>
       <div className="flex min-h-0 flex-1 items-start justify-center overflow-y-auto px-4 py-16">
         <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-6 shadow-sm">
-          <h1 className="text-base font-semibold">Welcome</h1>
+          {demo ? (
+            <>
+              <DemoSignIns next={next} />
+              <h2 className="text-sm font-semibold">Or as someone else</h2>
+            </>
+          ) : (
+            <h1 className="text-base font-semibold">Welcome</h1>
+          )}
           <p className="mt-1 text-xs text-fg-muted">Sign in, or join your class with its code.</p>
           <Tabs defaultValue="signin" className="mt-5">
             <TabsList variant="pills" className="w-full">
@@ -86,10 +95,13 @@ export function LoginRoute() {
 
 function RememberMe({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-muted">
-      <Checkbox checked={checked} onCheckedChange={(v) => onChange(v === true)} />
-      Keep me signed in on this device
-    </label>
+    <div className="flex flex-col gap-1 text-xs text-fg-muted">
+      <label className="flex cursor-pointer items-center gap-2">
+        <Checkbox checked={checked} onCheckedChange={(v) => onChange(v === true)} />
+        Keep me signed in on this device
+      </label>
+      <p className="pl-6 text-2xs text-fg-subtle">Otherwise closing this tab signs you out.</p>
+    </div>
   );
 }
 
@@ -121,6 +133,7 @@ function SignInForm({ next }: { next: string }) {
       <RememberMe checked={remember} onChange={setRemember} />
       {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
       <Button type="submit" variant="primary" loading={isSubmitting}>Sign in</Button>
+      <p className="text-2xs text-fg-subtle">Forgot your password? Ask your instructor for a new one. Staff ask an admin.</p>
     </form>
   );
 }

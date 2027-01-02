@@ -12,9 +12,10 @@ a goal they met (of every goal once they submitted), and their own answers.
 Checks, accepted answers, solutions, the lab setup, unopened hints and
 unearned explanations never leave the server for a student. They are in no
 topology JSON (so in no record, export or copy), no job, event or log, and the
-agent's tools read ``agent_view``, which has less than the student's.
+agent's tools read ``agent_view``, which never has more than the student's.
 
-**A try** runs from Start to Submit; the first and the latest one are kept.
+**A try** runs from Start to Submit. Starting over makes another and keeps the ones
+before, with what the instructor said about them (``KEEP_TRIES``).
 Everything that changes one goes through ``_edit``, which re-reads the row under
 a lock: a check that finishes while the student opens a hint loses neither.
 
@@ -28,19 +29,29 @@ import copy
 import threading
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import delete as sql_delete
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy import update as sql_update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
-from api.errors import Conflict, Forbidden, NotFound
-from db.models import STAFF_ROLES, Exercise, ExerciseTry, Topology, User, utcnow
+from api.errors import Conflict, Forbidden, Invalid, NotFound
+from db.models import (
+    STAFF_ROLES,
+    AppSetting,
+    Class,
+    Exercise,
+    ExerciseTry,
+    Topology,
+    User,
+    utcnow,
+)
+from domain import exercise_values
 from domain import exercises as domain
 from services import jobs
-from services.accounts import Identity, student_ids_of, teacher_of
+from services.accounts import Identity, class_paused_at, student_ids_of, teacher_of
 
 if TYPE_CHECKING:
     from services.jobs import JobRunner
@@ -49,6 +60,14 @@ Json = dict[str, Any]
 
 # Whoever has no account (accounts off).
 NOBODY = ""
+
+# Tries kept per student and exercise: the first one and the newest. Nobody gets here
+# by working; it bounds what starting over again and again can store.
+KEEP_TRIES = 20
+
+# An instructor goes through a try goal by goal. The student is told once, when they
+# have been done for this long.
+FEEDBACK_AFTER = timedelta(seconds=20)
 
 # Tries are read, changed and written back whole; requests (threads) and checks
 # (the loop) both do it.
@@ -73,15 +92,89 @@ def tryer(topo: Topology) -> str:
 
 
 def for_topology(db: Session, topo: Topology) -> list[Exercise]:
+    """The exercises a topology shows, as they are for the person whose tries it shows."""
     source = home(db, topo)
     if source is None:
         return []
-    return list(
-        db.scalars(
-            select(Exercise)
-            .where(Exercise.topology_id == source.id)
-            .order_by(Exercise.created_at, Exercise.id)
+    found = db.scalars(
+        select(Exercise)
+        .where(Exercise.topology_id == source.id)
+        .order_by(Exercise.created_at, Exercise.id)
+    )
+    return [theirs(ex, tryer(topo)) for ex in found]
+
+
+class Theirs:
+    """An exercise as it is for one person: with their own values in place of every
+    ``{{name}}`` (``domain.exercise_values``). Anything else is the exercise's."""
+
+    def __init__(self, ex: Exercise, values: dict[str, str]) -> None:
+        self._ex = ex
+        self.values = values
+        self.instructions = exercise_values.fill(ex.instructions or "", values)
+        self.goals = [exercise_values.fill_goal(g, values) for g in ex.goals or []]
+        self.setup = exercise_values.fill(ex.setup, values)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._ex, name)
+
+
+def _secret(db: Session) -> str:
+    """What this server's values follow from (made by migration 0017)."""
+    return db.get(AppSetting, "exercise_secret").value
+
+
+def theirs(
+    ex: Exercise | Theirs, person: str, t: ExerciseTry | None = None, *, anew: bool = False
+) -> Exercise | Theirs:
+    """The exercise as one person has it: what they read, and what their lab and their
+    answers are held to. Everything about a try goes through here.
+
+    A try (``t``, else their latest) keeps the values it began with, whatever its author
+    changes about them: they are in the student's lab. ``anew``: as the next one begins."""
+    if isinstance(ex, Theirs) or not ex.per_student:
+        return ex
+    db = object_session(ex)
+    mine = values_of(db, ex.topology_id, ex.per_student, person)
+    if not anew:
+        mine = _kept(mine, ex.per_student, t or latest_try(db, ex, person))
+    return Theirs(ex, mine)
+
+
+def _kept(mine: dict[str, str], specs: list[Json], t: ExerciseTry | None) -> dict[str, str]:
+    """``mine``, but for what this try began with."""
+    had = (t.own_values or {}) if t is not None else {}
+    fits = (s for s in specs if s["name"] in had and exercise_values.still_fits(s, had[s["name"]]))
+    return {**mine, **{s["name"]: had[s["name"]] for s in fits}}
+
+
+def values_in_lab(db: Session, topo: Topology, specs: list[Json]) -> dict[str, str]:
+    """The author's own values, for a test on their lab: of the try they are in the
+    middle of there, if they are, so that both ask the same of it."""
+    person = tryer(topo)
+    going = db.scalars(
+        select(ExerciseTry)
+        .join(Exercise, Exercise.id == ExerciseTry.exercise_id)
+        .where(
+            Exercise.topology_id == topo.id,
+            ExerciseTry.user_id == person,
+            ExerciseTry.submitted_at.is_(None),
         )
+        .order_by(ExerciseTry.started_at.desc())
+    ).first()
+    return _kept(values_of(db, topo.id, specs, person), specs, going)
+
+
+def values_in(ex: Exercise | Theirs) -> dict[str, str]:
+    return ex.values if isinstance(ex, Theirs) else {}
+
+
+def values_of(db: Session, topology_id: str, specs: list[Json], person: str) -> dict[str, str]:
+    """A person's values in the exercises of a topology."""
+    if not specs:
+        return {}
+    return exercise_values.values_for(
+        specs, secret=_secret(db), topology_id=topology_id, person=person
     )
 
 
@@ -115,24 +208,41 @@ def check_authored(db: Session, topo: Topology) -> Topology:
 # ── writing ─────────────────────────────────────────────────────────
 
 
+# What its author writes (``api.schemas.ExerciseIn``).
+FIELDS = (
+    "title",
+    "instructions",
+    "goals",
+    "setup",
+    "per_student",
+    "time_limit_min",
+    "tutor_allowed",
+    "results_at_submit",
+)
+
+
 def author_view(ex: Exercise) -> Json:
     """Everything, for whoever writes it."""
     return {
+        **{k: getattr(ex, k) for k in FIELDS},
         "id": ex.id,
         "topology_id": ex.topology_id,
-        "title": ex.title,
-        "instructions": ex.instructions or "",
-        "goals": ex.goals or [],
         "setup": ex.setup or {"steps": [], "traffic": []},
-        "time_limit_min": ex.time_limit_min,
-        "tutor_allowed": bool(ex.tutor_allowed),
+        "per_student": ex.per_student or [],
         "version": ex.version,
         "created_at": ex.created_at,
         "updated_at": ex.updated_at,
+        "working": object_session(ex).scalar(
+            select(func.count())
+            .select_from(ExerciseTry)
+            .join(User, User.id == ExerciseTry.user_id)
+            .where(
+                ExerciseTry.exercise_id == ex.id,
+                ExerciseTry.submitted_at.is_(None),
+                User.role == "student",
+            )
+        ),
     }
-
-
-FIELDS = ("title", "instructions", "goals", "setup", "time_limit_min", "tutor_allowed")
 
 
 def create(db: Session, topo: Topology, body: Json, *, limit: int) -> Exercise:
@@ -178,15 +288,17 @@ def copy_all(db: Session, source_id: str, target_id: str) -> None:
     for ex in db.scalars(
         select(Exercise).where(Exercise.topology_id == source_id).order_by(Exercise.created_at)
     ):
-        db.add(
-            Exercise(
-                topology_id=target_id,
-                version=1,
-                created_at=ex.created_at,  # their order
-                **{k: copy.deepcopy(getattr(ex, k)) for k in FIELDS},
-            )
-        )
+        db.add(copy_one(ex, target_id))
     db.commit()
+
+
+def copy_one(ex: Exercise, target_id: str) -> Exercise:
+    return Exercise(
+        topology_id=target_id,
+        version=1,
+        created_at=ex.created_at,  # their order
+        **{k: copy.deepcopy(getattr(ex, k)) for k in FIELDS},
+    )
 
 
 # ── tries ───────────────────────────────────────────────────────────
@@ -220,24 +332,27 @@ def running_try(db: Session, ex: Exercise, user_id: str) -> ExerciseTry:
     return t
 
 
-def begin(db: Session, ex: Exercise, user_id: str, *, setup_at: datetime | None) -> ExerciseTry:
+def begin(
+    db: Session,
+    ex: Exercise,
+    user_id: str,
+    *,
+    setup_at: datetime | None,
+    values: dict[str, str] | None = None,
+) -> ExerciseTry:
     """A new try, its clock starting now; the one in progress if there is one
-    (a second click). Of the finished ones only the first is kept beside it."""
+    (a second click). ``values``: the student's own, where a lab was prepared with them."""
     with _LOCK:
         db.expire_all()
-        last = latest_try(db, ex, user_id)
+        before = tries_of(db, [ex.id], user_id).get(ex.id, [])
+        last = before[-1] if before else None
         if last is not None and last.submitted_at is None:
             if setup_at is not None:
                 last.setup_at = setup_at
             db.commit()
             return last
-        db.execute(
-            sql_delete(ExerciseTry).where(
-                ExerciseTry.exercise_id == ex.id,
-                ExerciseTry.user_id == user_id,
-                ExerciseTry.number > 1,
-            )
-        )
+        for old in before[1 : 2 - KEEP_TRIES]:
+            db.delete(old)
         t = ExerciseTry(
             exercise_id=ex.id,
             user_id=user_id,
@@ -245,6 +360,9 @@ def begin(db: Session, ex: Exercise, user_id: str, *, setup_at: datetime | None)
             started_at=utcnow(),
             setup_at=setup_at,
             progress={},
+            own_values=values
+            if values is not None
+            else values_of(db, ex.topology_id, ex.per_student or [], user_id),
         )
         db.add(t)
         db.commit()
@@ -286,13 +404,15 @@ def record_checks(
     *,
     at: datetime | None = None,
     count: bool = True,
+    fresh: bool = False,
 ) -> None:
     """What a check of ``goals`` (as they were when it started) found: goal id ->
     ``{"status": "met" | "unmet" | "error", "reason": …}``. Dropped for a try
     submitted meanwhile. The result carries the key of the goal it checked, so it
     doesn't count for one that was edited meanwhile. For a goal that was met it says
     whether it still holds. ``at``: when the student asked, if that is what counts
-    (Submit); ``count``: whether an unmet goal is one more try."""
+    (Submit); ``count``: whether an unmet goal is one more try; ``fresh``: what an
+    earlier look found doesn't count, only this one."""
     now = (at or utcnow()).isoformat()
 
     def change(t: ExerciseTry, progress: Json) -> None:
@@ -303,6 +423,8 @@ def record_checks(
             if res is None:
                 continue
             p = domain.current(goal, progress.get(goal["id"]))
+            if fresh and p.get("met_by") != "instructor":
+                p = {k: v for k, v in p.items() if k not in domain.STALE}
             if p.get("met_at"):
                 if res["status"] != "error":
                     p.update(held="yes" if res["status"] == "met" else "no", held_at=now)
@@ -326,20 +448,33 @@ def record_checks(
 
 
 def answer(db: Session, ex: Exercise, t: ExerciseTry, goal_id: str, text: str) -> None:
-    """A short answer is compared at once; a written one waits for a person."""
-    goal = _goal(ex, goal_id, ("answer", "written"))
+    """A short answer or a choice (one per line) is compared at once; a written one
+    waits for a person. Until results show, any can be changed, and an empty one
+    takes it back."""
+    goal = _goal(theirs(ex, t.user_id, t), goal_id, (*domain.COMPARED, "written"))
     text = text.strip()
+    if goal["kind"] == "choice":
+        choices = domain.picked(goal, text)
+        if choices is None:
+            raise Invalid("Pick from this question's choices", code="not_a_choice")
+        text = "\n".join(choices)
+    hidden = bool(ex.results_at_submit)
     now = utcnow().isoformat()
 
     def change(row: ExerciseTry, progress: Json) -> None:
         _still_running(row)
         p = domain.current(goal, progress.get(goal_id))
-        if p.get("met_at"):
+        if hidden and p.get("met_by") != "instructor":
+            p = {k: v for k, v in p.items() if k not in (*domain.STALE, "tries")}
+        if p.get("met_at") and not hidden:
             raise Conflict("This goal is already met", code="goal_met")
         p.update(key=domain.goal_key(goal), answer=text, answered_at=now)
-        if goal["kind"] == "answer":
+        if not text:
+            for k in ("answer", "answered_at", "outcome"):
+                p.pop(k, None)
+        elif goal["kind"] in domain.COMPARED and not p.get("met_at"):
             p["tries"] = p.get("tries", 0) + 1
-            if domain.accepts(goal.get("answers") or [], text):
+            if domain.right(goal, text):
                 p.pop("outcome", None)
                 p.update(met_at=now, met_by="answer")
             else:
@@ -361,10 +496,38 @@ def open_hint(db: Session, ex: Exercise, t: ExerciseTry, goal_id: str) -> None:
     _edit(db, t.id, change)
 
 
+def pauses_of(
+    t: ExerciseTry, paused_at: datetime | None, now: datetime | None = None
+) -> domain.Pauses:
+    """What doesn't count on a try's clock: the class's pauses so far, and the one it
+    is in (``paused_at``)."""
+    pauses = domain.read_pauses(t.pauses)
+    if paused_at is not None and t.submitted_at is None:
+        pauses.append((paused_at, now or utcnow()))
+    return pauses
+
+
+def add_pause(db: Session, class_id: str, since: datetime, until: datetime) -> None:
+    """A class went on: take its pause off every try that was open (the caller commits)."""
+    with _LOCK:
+        for t in db.scalars(
+            select(ExerciseTry)
+            .where(
+                ExerciseTry.submitted_at.is_(None),
+                ExerciseTry.user_id.in_(select(User.id).where(User.class_id == class_id)),
+            )
+            .execution_options(populate_existing=True)
+        ):
+            at = max(since, t.started_at)
+            t.pauses = [*(t.pauses or []), [at.isoformat(), until.isoformat()]]
+        db.flush()
+
+
 def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = None) -> bool:
     """Stop the clock (``at``: when the student pressed Submit) and keep the goals as
     they are now. A second click is the same (False: nothing was submitted by this one)."""
     ended = False
+    ex = theirs(ex, t.user_id, t)
 
     def change(row: ExerciseTry, progress: Json) -> None:
         nonlocal ended
@@ -372,7 +535,12 @@ def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = N
             return
         ended = True
         row.submitted_at = at or utcnow()
+        # As they count now: what is kept of the goals can't compare an answer again.
+        for g in ex.goals or []:
+            if g["id"] in progress:
+                progress[g["id"]] = domain.current(g, progress[g["id"]])
         row.goals = domain.snapshot(ex.goals or [])
+        row.own_values = values_in(ex)
         row.time_limit_min = ex.time_limit_min
 
     return _edit(db, t.id, change) and ended
@@ -430,10 +598,12 @@ def review(
 
 
 def _goals_of(ex: Exercise, t: ExerciseTry | None) -> list[Json]:
-    """The goals a try is about: as submitted, else as they are now."""
-    if t is not None and t.submitted_at is not None and t.goals is not None:
+    """The goals a try is about: as submitted, else as they are now for whose it is."""
+    if t is None:
+        return ex.goals or []
+    if t.submitted_at is not None and t.goals is not None:
         return t.goals
-    return ex.goals or []
+    return theirs(ex, t.user_id, t).goals or []
 
 
 # ── what a student sees ─────────────────────────────────────────────
@@ -447,13 +617,15 @@ def student_view(
     problem: str | None = None,
     deployed_at: datetime | None = None,
     ended: bool = False,
+    paused_at: datetime | None = None,
 ) -> Json:
     """The exercise as whoever works on it sees it: never a check, an accepted
     answer, a solution or the setup's commands. ``deployed_at``: since when the
     lab on screen is up (None: it is not). ``ended``: what the setup had running in
-    it isn't any more."""
+    it isn't any more. ``paused_at``: since when their class is paused."""
     t = tries[-1] if tries else None
     submitted = t is not None and t.submitted_at is not None
+    hidden = bool(ex.results_at_submit) and not submitted
     now_by_id = {g["id"]: g for g in ex.goals or []}
     goals = []
     for g in _goals_of(ex, t):
@@ -465,6 +637,10 @@ def student_view(
         unseen = met and p.get("held") == "error"
         code = p.get("held_reason") if unseen else p.get("reason")
         failed = unseen or p.get("outcome") == "error"
+        outcome = "error" if failed else p.get("outcome")
+        if hidden:  # only that a goal couldn't be looked at, which tells nothing
+            met, earned = False, False
+            outcome = "error" if failed else None
         hint = (now.get("hint") or "").strip()
         goals.append(
             {
@@ -474,26 +650,34 @@ def student_view(
                 "has_hint": bool(hint),
                 "hint": hint if hint and (p.get("hint_at") or submitted) else None,
                 "explanation": ((now.get("explanation") or "").strip() or None) if earned else None,
-                "hold": bool(g.get("hold")),
-                "lost": domain.lost(g, p),
+                "hold": bool(g.get("hold")) and not hidden,
+                "lost": domain.lost(g, p) and not hidden,
                 "met": met,
-                "met_at": p.get("met_at"),
-                "outcome": "error" if unseen else p.get("outcome"),
+                "met_at": None if hidden else p.get("met_at"),
+                "outcome": outcome,
                 "problem": domain.REASONS.get(code or "", domain.REASONS["failed"])
                 if failed
                 else None,
                 "answer": p.get("answer"),
+                "choices": g.get("choices") or [],
+                "pick_many": g["kind"] == "choice" and domain.picks_many(g),
                 "comment": p.get("comment") or None,
+                "reviewed": domain.reviewed(p),
+                "new": domain.unseen(p),
             }
         )
     limit = t.time_limit_min if submitted else ex.time_limit_min
     current = None
     if t is not None:
+        now, past = utcnow(), domain.read_pauses(t.pauses)
+        end = t.submitted_at or now
         current = {
             "number": t.number,
             "started_at": t.started_at,
             "submitted_at": t.submitted_at,
-            "over_by_s": domain.over_by(t.started_at, t.submitted_at or utcnow(), limit),
+            "over_by_s": domain.over_by(t.started_at, end, limit, pauses_of(t, paused_at, now)),
+            "paused_s": round(domain.paused_s(t.started_at, end, past)),
+            "paused_at": None if submitted else paused_at,
         }
     # The setup runs again on a lab deployed since it last ran, or where what it had
     # running has ended.
@@ -506,18 +690,232 @@ def student_view(
     )
     return {
         "id": ex.id,
+        "version": ex.version,
         "title": ex.title,
         "instructions": ex.instructions or "",
         "time_limit_min": limit,
         "tutor_allowed": bool(ex.tutor_allowed),
+        "results_at_submit": bool(ex.results_at_submit),
         "needs_lab": domain.needs_lab(ex.goals or [], ex.setup),
         "has_setup": domain.has_setup(ex.setup),
         "needs_setup_again": stale,
         "goals": goals,
         "current_try": current,
+        "earlier": [_earlier(ex, old) for old in reversed(tries[:-1])],
         "busy": busy,
         "problem": problem,
         "now": utcnow(),
+    }
+
+
+def _earlier(ex: Exercise, t: ExerciseTry) -> Json:
+    """A try they handed in before the one on screen: what they wrote and what was
+    said about it. Without the hints and explanations, which starting over closed."""
+    goals = []
+    for g in _goals_of(ex, t):
+        p = domain.current(g, (t.progress or {}).get(g["id"]))
+        goals.append(
+            {
+                **{k: g[k] for k in ("id", "title", "kind")},
+                "met": domain.met(g, p),
+                "answer": p.get("answer"),
+                "comment": p.get("comment") or None,
+                "new": domain.unseen(p),
+            }
+        )
+    return {
+        "number": t.number,
+        "started_at": t.started_at,
+        "submitted_at": t.submitted_at,
+        "met": sum(g["met"] for g in goals),
+        "total": len(goals),
+        "goals": goals,
+    }
+
+
+# ── what the instructor said ────────────────────────────────────────
+
+
+def _feedback(ex: Exercise, t: ExerciseTry) -> Json | None:
+    """What the student hasn't read yet of their instructor's look at a try."""
+    goals = _goals_of(ex, t)
+    now = {g["id"]: domain.current(g, (t.progress or {}).get(g["id"])) for g in goals}
+    fresh = [p for p in now.values() if domain.unseen(p)]
+    at = max((domain.parse(p["reviewed_at"]) for p in fresh), default=None)
+    if at is None or utcnow() - at < FEEDBACK_AFTER:
+        return None
+    told = t.submitted_at is not None or not ex.results_at_submit
+    return {
+        "exercise_id": ex.id,
+        "title": ex.title,
+        "topology_id": ex.topology_id,
+        "number": t.number,
+        "at": at,
+        "met": sum(domain.met(g, now[g["id"]]) for g in goals) if told else None,
+        "total": len(goals),
+        "comments": sum(bool(p.get("comment")) for p in fresh),
+    }
+
+
+def feedback_for(db: Session, user_id: str, teacher_id: str) -> list[Json]:
+    """The tries their instructor looked at since this student last read what was said,
+    the newest first. Only of lessons they can open."""
+    rows = db.execute(
+        select(Exercise, ExerciseTry)
+        .join(Exercise, Exercise.id == ExerciseTry.exercise_id)
+        .join(Topology, Topology.id == Exercise.topology_id)
+        .where(
+            ExerciseTry.user_id == user_id,
+            Topology.owner_id == teacher_id,
+            Topology.published.is_(True),
+        )
+    )
+    found = [f for f in (_feedback(ex, t) for ex, t in rows) if f is not None]
+    return sorted(found, key=lambda f: f["at"], reverse=True)
+
+
+def read_feedback(
+    db: Session, user_id: str, exercise_id: str, number: int, *, until: datetime
+) -> None:
+    """They read what their instructor said about a try, up to a moment: what was said
+    since is still new."""
+    ex = db.get(Exercise, exercise_id)
+    if ex is None:
+        raise NotFound("Exercise")
+
+    def change(_: ExerciseTry, progress: Json) -> None:
+        for p in progress.values():
+            at = domain.parse(p.get("reviewed_at"))
+            if at is not None and at <= until:
+                p["seen_at"] = p["reviewed_at"]
+
+    _edit(db, numbered_try(db, ex, user_id, number).id, change)
+
+
+def work_by_topology(db: Session, topology_ids: set[str], user_id: str) -> dict[str, Json]:
+    """For a student, per lesson: how many of its exercises they handed in or are at for
+    the first time, the goals met in that first try (the one their instructor goes by),
+    and how many tries have something new from their instructor. Lessons they have started
+    none of are left out."""
+    found = db.scalars(select(Exercise).where(Exercise.topology_id.in_(topology_ids))).all()
+    tries = tries_of(db, [ex.id for ex in found], user_id)
+    out: dict[str, Json] = {}
+    for ex in found:
+        mine = tries.get(ex.id)
+        if not mine:
+            continue
+        row = out.setdefault(
+            ex.topology_id,
+            {"handed_in": 0, "in_progress": 0, "met": 0, "total": 0, "feedback": 0},
+        )
+        row["feedback"] += sum(_feedback(ex, t) is not None for t in mine)
+        done = next((t for t in mine if t.submitted_at is not None), None)
+        row["in_progress"] += done is None
+        if done is not None:
+            seen = _earlier(ex, done)
+            row["handed_in"] += 1
+            row["met"] += seen["met"]
+            row["total"] += seen["total"]
+    return out
+
+
+def to_read(ex: Exercise, t: ExerciseTry) -> int:
+    """How many answers of a submitted try wait for the instructor."""
+    if t.submitted_at is None or all(g["kind"] != "written" for g in ex.goals or []):
+        return 0
+    return sum(
+        domain.to_read(g, (t.progress or {}).get(g["id"]), handed_in=True) for g in _goals_of(ex, t)
+    )
+
+
+def count_by_topology(db: Session, topology_ids: set[str]) -> dict[str, int]:
+    """How many exercises each topology has (none: left out)."""
+    if not topology_ids:
+        return {}
+    rows = db.execute(
+        select(Exercise.topology_id, func.count())
+        .where(Exercise.topology_id.in_(topology_ids))
+        .group_by(Exercise.topology_id)
+    )
+    return dict(rows.all())
+
+
+def results_by_topology(db: Session, topology_ids: set[str]) -> dict[str, Json]:
+    """For the instructor, per lesson and for each of its exercises: how many students
+    handed it in, and how many written answers nobody has read. Lessons whose exercises
+    nobody has started are left out."""
+    found = db.scalars(
+        select(Exercise)
+        .where(Exercise.topology_id.in_(topology_ids))
+        .order_by(Exercise.created_at, Exercise.id)
+    ).all()
+    of_students = (
+        ExerciseTry.exercise_id.in_([ex.id for ex in found]),
+        ExerciseTry.user_id.in_(select(User.id).where(User.role == "student")),
+    )
+    started: set[str] = set()
+    handed_in: dict[str, set[str]] = defaultdict(set)
+    for ex_id, user_id, at in db.execute(
+        select(ExerciseTry.exercise_id, ExerciseTry.user_id, ExerciseTry.submitted_at).where(
+            *of_students
+        )
+    ):
+        started.add(ex_id)
+        if at is not None:
+            handed_in[ex_id].add(user_id)
+    # Only these have anything to read; what a try holds is large enough to skip the rest.
+    by_id = {ex.id: ex for ex in found if any(g["kind"] == "written" for g in ex.goals or [])}
+    unread: dict[str, int] = defaultdict(int)
+    for t in db.scalars(
+        select(ExerciseTry).where(
+            *of_students,
+            ExerciseTry.exercise_id.in_(list(by_id)),
+            ExerciseTry.submitted_at.is_not(None),
+        )
+    ):
+        unread[t.exercise_id] += to_read(by_id[t.exercise_id], t)
+    lessons: dict[str, list[Exercise]] = defaultdict(list)
+    for ex in found:
+        lessons[ex.topology_id].append(ex)
+    return {
+        tid: {
+            "submitted": len(set().union(*(handed_in[ex.id] for ex in exs))),
+            "to_read": sum(unread[ex.id] for ex in exs),
+            "exercises": [
+                {
+                    "id": ex.id,
+                    "title": ex.title,
+                    "submitted": len(handed_in[ex.id]),
+                    "to_read": unread[ex.id],
+                }
+                for ex in exs
+            ],
+        }
+        for tid, exs in lessons.items()
+        if any(ex.id in started for ex in exs)
+    }
+
+
+def submissions_of(db: Session, try_ids: set[str]) -> dict[str, Json]:
+    """Whose submitted lab each of these tries is, and for which exercise."""
+    if not try_ids:
+        return {}
+    rows = db.execute(
+        select(ExerciseTry, Exercise, User.username)
+        .join(Exercise, Exercise.id == ExerciseTry.exercise_id)
+        .join(User, User.id == ExerciseTry.user_id)
+        .where(ExerciseTry.id.in_(try_ids))
+    )
+    return {
+        t.id: {
+            "topology_id": ex.topology_id,
+            "exercise_id": ex.id,
+            "title": ex.title,
+            "user_id": t.user_id,
+            "username": name,
+            "number": t.number,
+        }
+        for t, ex, name in rows
     }
 
 
@@ -529,6 +927,7 @@ def student_views(
     tries = tries_of(db, [e.id for e in found], who)
     up = jobs.last_deploy_finished(db, topo.id) if topo.status == "deployed" else None
     runs = runner.exercises
+    paused = class_paused_at(db, who)
     return [
         student_view(
             e,
@@ -537,25 +936,68 @@ def student_views(
             problem=runs.problem(e.id, who) if runs else None,
             deployed_at=up,
             ended=bool(runs and up and runs.ended(db, topo.id, e)),
+            paused_at=paused,
         )
         for e in found
     ]
 
 
+def _told(v: Json) -> bool:
+    """Whether this student is told which goals are met."""
+    return not v["results_at_submit"] or bool((v["current_try"] or {}).get("submitted_at"))
+
+
 def agent_view(views: list[Json]) -> list[Json]:
-    """What the agent and the tutor get: the goals and whether they are met.
-    Not even hints the student opened, or the explanations they earned."""
+    """What the agent and the tutor get: what is on the student's screen, and that a
+    goal has a hint they haven't opened (never what it says). ``met`` is None while
+    the student isn't told."""
     return [
         {
             "id": v["id"],
             "title": v["title"],
             "instructions": v["instructions"],
-            "started": v["current_try"] is not None,
-            "submitted": bool(v["current_try"] and v["current_try"]["submitted_at"]),
-            "goals": [{k: g[k] for k in ("title", "kind", "met")} for g in v["goals"]],
+            "state": _state(v),
+            "goals": [
+                {
+                    **{k: g[k] for k in ("title", "kind", "hint", "explanation", "answer")},
+                    **{k: g[k] for k in ("comment", "problem", "lost", "choices", "pick_many")},
+                    "met": g["met"] if _told(v) else None,
+                    "unopened_hint": g["has_hint"] and g["hint"] is None,
+                    "waits": bool(
+                        g["kind"] == "written"
+                        and g["answer"]
+                        and not g["met"]
+                        and not g["reviewed"]
+                    ),
+                }
+                for g in v["goals"]
+            ],
         }
         for v in views
     ]
+
+
+def _state(v: Json) -> str:
+    t = v["current_try"]
+    if t is None:
+        return "not started"
+    if t["submitted_at"]:
+        return "submitted"
+    now = t["paused_at"] or v["now"]
+    minutes = int(((now - t["started_at"]).total_seconds() - t["paused_s"]) // 60)
+    limit = f" of {v['time_limit_min']}" if v["time_limit_min"] else ""
+    return f"in progress, {minutes}{limit} min on the clock"
+
+
+def note_lines(views: list[Json]) -> list[str]:
+    """A line for each exercise, sent with a student's message to the tutor: without
+    it, it asked whether there was an exercise while one was open beside it."""
+    lines = []
+    for v in views:
+        met = sum(g["met"] for g in v["goals"])
+        count = f", {met} of {len(v['goals'])} goals met" if v["current_try"] and _told(v) else ""
+        lines.append(f"exercise here: {v['title']} [{v['id']}] ({_state(v)}{count})")
+    return lines
 
 
 # ── the tutor while a student is working ────────────────────────────
@@ -594,8 +1036,11 @@ def refuse_tutor(db: Session, identity: Identity, topology_id: str | None) -> No
 # ── what the instructor sees ────────────────────────────────────────
 
 
-def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
+def try_out(ex: Exercise, t: ExerciseTry, paused_at: datetime | None = None) -> Json:
+    """One try as the instructor reads it (``paused_at``: the class stands still)."""
     goals = _goals_of(ex, t)
+    now = utcnow()
+    pauses = pauses_of(t, paused_at, now)
     rows, done = [], []
     for g in goals:
         p = domain.current(g, (t.progress or {}).get(g["id"]))
@@ -622,13 +1067,10 @@ def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
                 "answer": p.get("answer"),
                 "answered_at": p.get("answered_at"),
                 "comment": p.get("comment") or None,
-                "to_read": g["kind"] == "written"
-                and bool(p.get("answer"))
-                and not p.get("met_at")
-                and (p.get("reviewed_at") or "") < (p.get("answered_at") or ""),
+                "to_read": domain.to_read(g, p, handed_in=t.submitted_at is not None),
             }
         )
-    took = domain.goal_times(t.started_at, done)
+    took = domain.goal_times(t.started_at, done, pauses)
     for row in rows:
         row["took_s"] = took.get(row["id"])
     limit = t.time_limit_min if t.submitted_at is not None else ex.time_limit_min
@@ -638,21 +1080,24 @@ def _try_out(ex: Exercise, t: ExerciseTry) -> Json:
         "number": t.number,
         "started_at": t.started_at,
         "submitted_at": t.submitted_at,
-        "over_by_s": domain.over_by(t.started_at, t.submitted_at or utcnow(), limit),
-        "time_s": max(0, round((end - t.started_at).total_seconds())) if end else None,
+        "over_by_s": domain.over_by(t.started_at, t.submitted_at or now, limit, pauses),
+        "time_s": round(domain.worked_s(t.started_at, end, pauses)) if end else None,
         "met": sum(r["met"] for r in rows),
         "total": len(rows),
+        "values": (t.own_values or {}) if t.submitted_at else values_in(theirs(ex, t.user_id, t)),
         "goals": rows,
     }
 
 
 def class_progress(db: Session, runner: JobRunner, topo: Topology, ex: Exercise) -> Json:
-    """Every student of the class the topology is taught to, with their first
-    try and, if they started over, their latest."""
+    """Every student of the class the topology is taught to, with their tries, the
+    first one first."""
+
+    paused = db.scalar(select(Class.paused_at).where(Class.instructor_id == topo.owner_id))
 
     def shown(t: ExerciseTry) -> Json:
         lab = runner.submissions.view(t.id) if t.submitted_at is not None else None
-        return {**_try_out(ex, t), "lab": lab}
+        return {**try_out(ex, t, paused), "lab": lab}
 
     students = (
         db.execute(
@@ -679,8 +1124,7 @@ def class_progress(db: Session, runner: JobRunner, topo: Topology, ex: Exercise)
             {
                 "id": uid,
                 "username": name,
-                "first": shown(tries[uid][0]) if tries.get(uid) else None,
-                "latest": shown(tries[uid][-1]) if len(tries.get(uid, [])) > 1 else None,
+                "tries": [shown(t) for t in tries.get(uid, [])],
             }
             for uid, name in students
         ],

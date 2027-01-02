@@ -4,7 +4,6 @@ import { getToken, notifyUnauthorized, setToken } from '@/api/session';
 import { useAppStore } from '@/store';
 import { restoreSession, signIn, signOut } from '../actions';
 
-vi.mock('@/features/terminal/sessions', () => ({ disposeAllSessions: vi.fn() }));
 vi.mock('@/features/deployment/statusPolling', () => ({ stopPolling: vi.fn() }));
 
 const health = (auth_required: boolean, signup_open = false) =>
@@ -48,6 +47,22 @@ describe('restoreSession', () => {
     await restoreSession();
     expect(S().authStatus).toBe('signedOut');
     expect(getToken()).toBeNull();
+  });
+
+  it('keeps the sign-in while nobody answers, and picks it up again after', async () => {
+    setToken('tok', false);
+    const away = new api.ApiError(0, "Can't reach the server", 'unreachable');
+    const ask = vi.spyOn(api, 'getHealth').mockRejectedValue(away);
+    await restoreSession();
+    expect([S().authStatus, getToken()]).toEqual(['unreachable', 'tok']);
+    // Up again, but not for the second question: still not a "no".
+    ask.mockResolvedValue(health(true));
+    const me = vi.spyOn(api, 'getMe').mockRejectedValue(new api.ApiError(503, 'x', 'unreachable'));
+    await restoreSession();
+    expect([S().authStatus, getToken()]).toEqual(['unreachable', 'tok']);
+    me.mockResolvedValue({ user: student, auth_required: true });
+    await restoreSession();
+    expect([S().authStatus, S().user?.username]).toEqual(['signedIn', 'alice']);
   });
 });
 

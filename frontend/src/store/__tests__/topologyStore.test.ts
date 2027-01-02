@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { useAppStore, undo, redo, clearHistory } from '../index';
 import { findSite, findSubnet, locate, locateConnection } from '@/lib/topology';
 import { currentLayout, lastLayout } from '@/canvas/layout';
+import { subnetRect } from '@/canvas/layout/placement';
 import type { TopologyData } from '@/types/topology';
 
 const store = useAppStore;
@@ -19,6 +20,20 @@ describe('topology store — sites/subnets/containers', () => {
     expect(site.name).toBe('HQ');
     expect(site.position).toBeDefined();
     expect(S().dirty).toBe(true);
+  });
+
+  it('puts a new device where its subnet, opened, stays clear of the one beside it', () => {
+    const siteId = S().addSite({ name: 'S1' });
+    const place = (name: string, x: number) => S().addSubnet({ siteId, name, cidr: '10.0.1.0/24', position: { x, y: 0 } })!;
+    const a = place('A', 0);
+    const of = (id: string) => subnetRect(findSubnet(S().topology, siteId, id)!, true);
+    const b = place('B', of(a).width + 40); // as close as Expand all leaves them
+    const clear = () => of(a).x + of(a).width <= of(b).x;
+    expect(clear()).toBe(true);
+    for (let i = 0; i < 4; i++) S().addContainer({ subnetId: a, type: 'workstation' });
+    expect(clear()).toBe(true);
+    const at = findSubnet(S().topology, siteId, a)!.containers.map((c) => `${c.position!.x},${c.position!.y}`);
+    expect(new Set(at).size).toBe(6);
   });
 
   it('addSubnet auto-creates a router + switch wired together with positions', () => {

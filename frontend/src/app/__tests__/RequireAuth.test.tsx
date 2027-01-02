@@ -49,4 +49,19 @@ describe('RequireAuth', () => {
     renderApp();
     expect(screen.getByText('The library')).toBeInTheDocument();
   });
+
+  it('waits for a server that does not answer, and comes back by itself', async () => {
+    vi.useFakeTimers();
+    try {
+      const ask = vi.spyOn(api, 'getHealth').mockRejectedValue(new api.ApiError(0, 'x', 'unreachable'));
+      vi.spyOn(api, 'getMe').mockResolvedValue({ user: user(false), auth_required: false });
+      await act(async () => { renderApp(); });
+      expect(screen.getByRole('status')).toHaveTextContent('Can’t reach the AE3GIS server');
+      ask.mockResolvedValue({ auth_required: false } as api.Health);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByText('The library')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

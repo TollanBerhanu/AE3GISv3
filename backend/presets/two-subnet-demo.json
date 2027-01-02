@@ -1,6 +1,7 @@
 {
   "name": "Two-Subnet Demo",
-  "description": "Two routed subnets with a host each, connected router-to-router. A minimal example that deploys on the Kathara engine using default catalog images.",
+  "description": "Two hosts in two networks, with a router at the edge of each. The place to start: a short tutorial follows a packet from one to the other, and an exercise puts it to use.",
+  "order": 1,
   "topology": {
     "name": "Two-Subnet Demo",
     "sites": [
@@ -15,6 +16,7 @@
             "name": "Subnet A",
             "cidr": "10.0.1.0/24",
             "gateway": "10.0.1.1",
+            "position": { "x": 0, "y": 0 },
             "containers": [
               { "id": "router-a", "name": "Router A", "type": "router", "ip": "10.0.1.1" },
               { "id": "switch-a", "name": "Switch A", "type": "switch", "ip": "10.0.1.2" },
@@ -30,6 +32,7 @@
             "name": "Subnet B",
             "cidr": "10.0.2.0/24",
             "gateway": "10.0.2.1",
+            "position": { "x": 384, "y": 0 },
             "containers": [
               { "id": "router-b", "name": "Router B", "type": "router", "ip": "10.0.2.1" },
               { "id": "switch-b", "name": "Switch B", "type": "switch", "ip": "10.0.2.2" },
@@ -46,6 +49,186 @@
         ]
       }
     ],
-    "siteConnections": []
-  }
+    "siteConnections": [],
+    "tutorials": [
+      {
+        "id": "first-steps",
+        "title": "First steps: how a packet crosses two networks",
+        "cells": [
+          {
+            "id": "t1",
+            "kind": "markdown",
+            "source": "This lab has two small networks. **Host A** lives in Subnet A, **Host B** in Subnet B, and a router stands at the edge of each. You will follow a packet from one to the other.\n\nPress **Deploy** at the top if the lab is not running yet. Then press **Run** on each step: it types the command into that device's terminal, and you read what comes back."
+          },
+          {
+            "id": "t2",
+            "kind": "markdown",
+            "source": "### Who am I?\nEvery device on a network has an address."
+          },
+          {
+            "id": "t3",
+            "kind": "command",
+            "containerId": "host-a",
+            "command": "ip -brief address show eth0",
+            "explanation": "`ip address` shows the addresses of a network interface; `-brief` keeps it to one line. `eth0` is the cable into Subnet A, with the address `10.0.1.5`. The `/24` means that every address starting with `10.0.1.` is on the same network."
+          },
+          {
+            "id": "t4",
+            "kind": "markdown",
+            "source": "### Where do packets go?\nHost A can hand a packet straight to a neighbour. For anything further away it needs to know whom to give it to."
+          },
+          {
+            "id": "t5",
+            "kind": "command",
+            "containerId": "host-a",
+            "command": "ip route",
+            "explanation": "The line that starts with `default` is the **default gateway**: whatever is not on `10.0.1.0/24` goes to `10.0.1.1`, which is Router A."
+          },
+          {
+            "id": "t6",
+            "kind": "markdown",
+            "source": "### Is Host B there?\nHost B is on the other network, `10.0.2.0/24`."
+          },
+          {
+            "id": "t7",
+            "kind": "command",
+            "containerId": "host-a",
+            "command": "ping -c 3 10.0.2.5",
+            "explanation": "`ping` asks a device to answer; `-c 3` asks three times. `0% packet loss` means that every question got its answer. `ttl` is what is left of a counter that goes down by one at every router on the way."
+          },
+          {
+            "id": "t8",
+            "kind": "markdown",
+            "source": "### Which way did it go?"
+          },
+          {
+            "id": "t9",
+            "kind": "command",
+            "containerId": "host-a",
+            "command": "traceroute -n 10.0.2.5",
+            "explanation": "`traceroute` shows each router on the way, then the destination. `-n` shows addresses instead of looking up names. You should see three lines: Router A (`10.0.1.1`), Router B, which answers with its address on the link between the routers (`10.255.0.2`), and Host B."
+          },
+          {
+            "id": "t10",
+            "kind": "markdown",
+            "source": "### Look at it from the middle\nRouter A has one leg in Subnet A and one on the link to Router B. Its table says where each network is."
+          },
+          {
+            "id": "t11",
+            "kind": "command",
+            "containerId": "router-a",
+            "command": "ip route",
+            "explanation": "`10.0.2.0/24 via …` is the route to Subnet B: hand it to Router B. Router B has the same for Subnet A. If either one were missing, the ping would fail, because the answer has to find its way back too."
+          },
+          {
+            "id": "t12",
+            "kind": "markdown",
+            "source": "**Try it:** right-click the link between the routers, open *Link conditions* and pick *Satellite*. Run the ping again and compare the times. Afterwards set the link back to *LAN (no limits)*, the same way.\n\nReady? The **exercise** *Share a page across two subnets* asks you to put this to use."
+          }
+        ]
+      }
+    ]
+  },
+  "exercises": [
+    {
+      "title": "Share a page across two subnets",
+      "instructions": "**Host B** has to offer a small web page that **Host A**, in the other subnet, can open.\n\nEverything you need is on the two hosts. Work in any order, and press **Check my work** as often as you like.",
+      "time_limit_min": 30,
+      "tutor_allowed": true,
+      "setup": {
+        "steps": [
+          {
+            "node": "host-b",
+            "command": "mkdir -p /srv/site && echo \"maintenance code: HERON-42\" > /srv/site/notes.txt"
+          }
+        ]
+      },
+      "goals": [
+        {
+          "id": "reach",
+          "title": "Host A can reach Host B",
+          "kind": "check",
+          "check": {
+            "type": "reach",
+            "node": "host-a",
+            "to": "host-b"
+          },
+          "hold": true,
+          "hint": "Ping it from Host A. If it fails, look at the routes on both routers."
+        },
+        {
+          "id": "web",
+          "title": "Host B serves a web page on port 8080",
+          "kind": "check",
+          "check": {
+            "type": "reach",
+            "node": "host-a",
+            "to": "host-b",
+            "port": 8080
+          },
+          "hold": true,
+          "hint": "Python has a one-line web server: `python3 -m http.server 8080`. It serves the folder you start it in.",
+          "explanation": "`python3 -m http.server 8080` serves the current folder to anyone who can reach the host. With `&` at the end it keeps running while you use the terminal.",
+          "solution": [
+            {
+              "node": "host-b",
+              "command": "cd /srv/site && (nohup python3 -m http.server 8080 >/dev/null 2>&1 &)"
+            }
+          ]
+        },
+        {
+          "id": "hello",
+          "title": "The page says \"hello from B\"",
+          "kind": "check",
+          "check": {
+            "type": "command",
+            "node": "host-a",
+            "command": "curl -s --max-time 5 http://10.0.2.5:8080/",
+            "contains": "hello from B"
+          },
+          "hold": true,
+          "hint": "A web server shows the file `index.html` first. What is in the folder you serve? `echo \"some text\" > file.txt` makes a file with that text in the folder you are in.",
+          "explanation": "Without an `index.html` the server lists the folder instead, which also gave away the notes lying in it.",
+          "solution": [
+            {
+              "node": "host-b",
+              "command": "echo \"hello from B\" > /srv/site/index.html"
+            }
+          ]
+        },
+        {
+          "id": "code",
+          "title": "Which maintenance code was left on Host B?",
+          "kind": "answer",
+          "answers": [
+            "HERON-42",
+            "HERON 42"
+          ],
+          "hint": "Look under `/srv`. `ls /srv` lists what is in that folder."
+        },
+        {
+          "id": "hops",
+          "title": "How many routers does a packet cross from Host A to Host B?",
+          "kind": "choice",
+          "choices": [
+            "None",
+            "One",
+            "Two",
+            "Three"
+          ],
+          "answers": [
+            "Two"
+          ],
+          "hint": "`traceroute` shows each of them.",
+          "explanation": "Router A and Router B. The switches pass packets on without showing up as a hop."
+        },
+        {
+          "id": "why",
+          "title": "In two or three sentences: why does Host A need a default gateway to reach Host B?",
+          "kind": "written",
+          "explanation": "Host B's address is not in Host A's own network, so Host A cannot deliver to it directly. It hands the packet to the router it knows, and the routers know the way from there."
+        }
+      ]
+    }
+  ]
 }

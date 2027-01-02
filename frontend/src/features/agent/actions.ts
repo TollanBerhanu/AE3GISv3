@@ -4,7 +4,9 @@ import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { toast } from '@/ui';
 import { saveTopology } from '@/features/deployment/actions';
-import { useAgentStore } from './agentStore';
+import { toldAgent } from '@/features/exercises/actions';
+import { cleaned, draftDirty } from '@/features/exercises/model';
+import { edits, useAgentStore } from './agentStore';
 import { followRun, resync, unfollow } from './stream';
 
 /** The server's name for a chat from its first message (services/agent/store.py). */
@@ -16,19 +18,38 @@ function titleFrom(text: string): string {
 /** What the user is looking at, sent with each message. */
 export function buildContext(pathname = window.location.pathname): api.AgentContext {
   const st = useAppStore.getState();
+  const utc_offset_min = -new Date().getTimezoneOffset();
   const m = /^\/t\/([^/]+)(?:\/site\/([^/]+)(?:\/subnet\/([^/]+))?)?/.exec(pathname);
   if (!m || m[1] === 'draft' || !st.backendId || st.backendId !== m[1]) {
-    return { page: pathname === '/' ? 'library' : 'editor (unsaved draft)', selection: [] };
+    return { page: pathname === '/' ? 'library' : 'editor (unsaved draft)', selection: [], utc_offset_min };
   }
   const scope: Record<string, string> = {};
   if (m[2]) scope.site_id = m[2];
   if (m[3]) scope.subnet_id = m[3];
+  const exercise = openExercise();
   return {
     topology_id: st.backendId,
     topology_name: st.backendName ?? st.topology.name ?? null,
     scope,
     selection: st.selection.nodeIds.slice(0, 50),
+    utc_offset_min,
+    ...(exercise ? { exercise } : {}),
   };
+}
+
+/** The exercise its author has open, with the form as it is while that isn't saved. */
+function openExercise(): api.AgentContext['exercise'] {
+  const { exerciseDraft: draft, exercisesOpen, exercises, activeExerciseId } = useAppStore.getState();
+  if (useAgentStore.getState().status?.mode !== 'full') return undefined;
+  if (draft && draftDirty(draft)) return { id: draft.id, title: draft.value.title, draft: cleaned(draft.value) };
+  const open = exercises.find((e) => e.id === (draft ? draft.id : exercisesOpen ? activeExerciseId : null));
+  return open ? { id: open.id, title: open.title } : undefined;
+}
+
+/** Open a new chat with a message ready to send, for whoever wants to change it first. */
+export function askAgent(text: string): void {
+  useAppStore.getState().openAgentChat(null);
+  useAgentStore.getState().setDraft(text);
 }
 
 export async function loadAgentStatus(): Promise<api.AgentStatus | null> {
@@ -103,6 +124,7 @@ export async function sendMessage(chatId: string | null, text: string, under?: S
     }
     const chatIdNow = id;
     store.patchChat(chatIdNow, () => ({ sending: text, error: null }));
+    toldAgent(useAppStore.getState().exerciseDraft?.value ?? null);
     const res = await api.sendAgentMessage(chatIdNow, text, under ? { ...buildContext(), step: under.step } : buildContext());
     const s = useAgentStore.getState();
     s.addMessage(chatIdNow, res.message);
@@ -116,8 +138,7 @@ export async function sendMessage(chatId: string | null, text: string, under?: S
     }
     followRun(chatIdNow, res.job_id);
     const now = useAppStore.getState();
-    // The tutor only reads, so a question under a step doesn't pause editing.
-    if (!under && now.backendId && !now.agentLock) now.setAgentLock({ topologyId: now.backendId, chatId: chatIdNow, jobId: res.job_id });
+    if (edits(chatIdNow) && now.backendId && !now.agentLock) now.setAgentLock({ topologyId: now.backendId, chatId: chatIdNow, jobId: res.job_id });
     return chatIdNow;
   } catch (err) {
     if (id) useAgentStore.getState().patchChat(id, () => ({ sending: null, error: api.errorMessage(err) }));

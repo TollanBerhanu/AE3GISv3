@@ -9,9 +9,13 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
+from api.accounts import client_address
+from config import Settings
 from db.models import User, UserSession, utcnow
 from domain import passwords
+from engine.fake import FakeEngine
 from main import create_app
 from services.accounts import LoginLimiter
 from tests.conftest import (
@@ -284,6 +288,7 @@ def test_removing_staff_hands_their_work_on(classroom):
     assert r.status_code == 422 and r.json()["code"] == "bad_transfer"
     r = c.delete(f"/api/v1/users/{tid}?transfer_to={tid}", headers=classroom.admin)
     assert r.json()["code"] == "bad_transfer"
+    before = c.get(f"/api/v1/topologies/{lesson['id']}", headers=tess).json()["updated_at"]
     r = c.delete(f"/api/v1/users/{tid}?transfer_to={classroom.ids['uma']}", headers=classroom.admin)
     assert r.status_code == 204
     assert c.get("/api/v1/auth/me", headers=tess).status_code == 401
@@ -291,6 +296,7 @@ def test_removing_staff_hands_their_work_on(classroom):
     uma = classroom.teacher("uma")
     rec = c.get(f"/api/v1/topologies/{lesson['id']}", headers=uma).json()
     assert rec["owner"]["username"] == "uma" and rec["status"] == "deployed"  # still running
+    assert rec["updated_at"] == before  # nobody edited it
     students = c.get("/api/v1/class/students", headers=uma).json()["students"]
     assert [(s["username"], s["instructor"]["username"]) for s in students] == [("bob", "uma")]
     # bob's lesson copy follows: it is a copy of what is now uma's lesson.
@@ -302,6 +308,33 @@ def test_removing_staff_hands_their_work_on(classroom):
     assert r.json()["code"] == "admin_only"
     r = c.delete(f"/api/v1/users/{classroom.ids['admin']}", headers=classroom.admin)
     assert r.json()["code"] == "cannot_delete_self"
+
+
+@pytest.mark.parametrize("signup_open", [True, False])
+def test_a_join_code_goes_to_who_takes_the_class_over(classroom, signup_open):
+    c = classroom.client
+    code = classroom.open_signup("tess")
+    classroom.teacher("uma")
+    c.put("/api/v1/class", json={"signup_open": signup_open}, headers=classroom.teacher("tess"))
+    url = f"/api/v1/users/{classroom.ids['tess']}?transfer_to={classroom.ids['uma']}"
+    assert c.delete(url, headers=classroom.admin).status_code == 204
+    settings = c.get("/api/v1/class", headers=classroom.teacher("uma")).json()
+    assert (settings["join_code"], settings["signup_open"]) == (code, signup_open)
+    r = _signup(c, "late", code)
+    assert r.status_code == (201 if signup_open else 403)
+
+
+def test_a_class_with_a_join_code_keeps_its_own_when_it_takes_another_over(classroom):
+    c = classroom.client
+    tess_code, uma_code = classroom.open_signup("tess"), classroom.open_signup("uma")
+    staff = c.get("/api/v1/users", headers=classroom.admin).json()["staff"]
+    codes = {s["username"]: s["join_code"] for s in staff}
+    assert codes == {"admin": None, "tess": tess_code, "uma": uma_code}
+    url = f"/api/v1/users/{classroom.ids['tess']}?transfer_to={classroom.ids['uma']}"
+    assert c.delete(url, headers=classroom.admin).status_code == 204
+    settings = c.get("/api/v1/class", headers=classroom.teacher("uma")).json()
+    assert (settings["join_code"], settings["signup_open"]) == (uma_code, True)
+    assert _signup(c, "late", tess_code).json()["code"] == "bad_join_code"
 
 
 # ── students ────────────────────────────────────────────────────────
@@ -340,6 +373,21 @@ def test_sign_up_is_closed_until_the_instructor_opens_it(classroom):
     assert _signup(c, "carol", new).status_code == 201
     # Signed-up students can still sign in.
     assert _login(c, "alice", STUDENT_PASSWORD).status_code == 200
+
+
+def test_an_admin_manages_any_class_an_instructor_only_their_own(classroom):
+    c = classroom.client
+    tess, uma = classroom.teacher("tess"), classroom.teacher("uma")
+    of_tess = f"/api/v1/class?instructor={classroom.ids['tess']}"
+    code = c.put(of_tess, json={"signup_open": True}, headers=classroom.admin).json()["join_code"]
+    assert c.get(of_tess, headers=classroom.admin).json()["join_code"] == code
+    assert c.get("/api/v1/class", headers=tess).json()["join_code"] == code
+    assert c.get("/api/v1/class", headers=classroom.admin).json()["join_code"] is None
+    for method in ("get", "put"):
+        r = c.request(method, of_tess, json={"signup_open": False}, headers=uma)
+        assert r.status_code == 403 and r.json()["code"] == "admin_only"
+    r = c.get(f"/api/v1/class?instructor={classroom.ids['admin']}x", headers=classroom.admin)
+    assert r.status_code == 404
 
 
 def test_students_cannot_manage_the_class(classroom):
@@ -386,7 +434,8 @@ def test_each_class_has_its_own_join_code(classroom):
 def test_wrong_join_codes_are_refused_for_a_while(classroom):
     c = classroom.client
     code = classroom.open_signup()
-    for _ in range(10):
+    # Far more than a class behind one address mistypes.
+    for _ in range(100):
         assert _signup(c, "eve", "zzzz-zzzz").json()["code"] == "bad_join_code"
     r = _signup(c, "eve", code)
     assert r.status_code == 429 and r.json()["code"] == "too_many_attempts"
@@ -413,6 +462,43 @@ def test_repeated_failed_sign_ins_are_refused_for_a_while(classroom):
         assert _login(c, "admin", "guess").status_code == 401
     r = _login(c, "admin", ADMIN_PASSWORD)
     assert r.status_code == 429 and r.json()["code"] == "too_many_attempts"
+
+
+@pytest.mark.parametrize(
+    ("hops", "header", "expected"),
+    [
+        (0, "9.9.9.9", "testclient"),  # nobody is believed
+        (1, "10.0.0.7", "10.0.0.7"),
+        (1, "1.1.1.1, 10.0.0.7", "10.0.0.7"),  # the first is the caller's claim
+        (2, "1.1.1.1, 10.0.0.7, 172.18.0.1", "10.0.0.7"),
+        (2, "10.0.0.7", "testclient"),  # did not come through both
+        (1, "", "testclient"),
+    ],
+)
+def test_who_is_calling_behind_proxies(hops, header, expected):
+    scope = {
+        "type": "http",
+        "client": ("testclient", 1),
+        "headers": [(b"x-forwarded-for", header.encode())],
+    }
+    settings = Settings(_env_file=None, proxy_hops=hops)
+    assert client_address(Request(scope), settings) == expected
+
+
+def test_wrong_guesses_elsewhere_do_not_lock_someone_out(tmp_path):
+    settings = make_settings(tmp_path, admin_password=ADMIN_PASSWORD, proxy_hops=1)
+    with TestClient(create_app(settings, FakeEngine())) as c:
+
+        def sign_in(password, address):
+            return c.post(
+                "/api/v1/auth/login",
+                json={"username": "admin", "password": password},
+                headers={"X-Forwarded-For": address},
+            ).status_code
+
+        assert {sign_in("guess", "10.0.0.7") for _ in range(10)} == {401}
+        assert sign_in(ADMIN_PASSWORD, "10.0.0.7") == 429
+        assert sign_in(ADMIN_PASSWORD, "10.0.0.8") == 200
 
 
 def test_students_change_their_password_and_other_sign_ins_end(classroom):

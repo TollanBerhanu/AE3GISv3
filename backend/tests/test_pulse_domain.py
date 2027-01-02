@@ -131,7 +131,10 @@ def test_display_names_a_script_after_what_it_runs():
 def test_node_processes_keep_what_was_started_since_the_deploy():
     rows = [
         [20, 7, 100, "nginx", "nginx: worker"],  # before the deploy finished
-        [30, 7, 5000, "bash", "bash -il"],  # an idle terminal (started from outside)
+        [29, 7, 5000, "sh", pulse.TERMINAL_KEEPER],  # an idle terminal (started from outside)
+        [30, 29, 5000, "bash", "bash -il"],
+        [32, 7, 5000, "sh", pulse.TERMINAL_KEEPER],  # one that waits for its background
+        [33, 32, 9000, "sleep", "sleep 2"],
         [31, 30, 5100, "zeek", "zeek -i eth0"],  # typed into it
         [40, 7, 5200, "sh", "sh -lc while sleep 1; do curl -s 10.0.2.5; done"],
         [41, 40, 5300, "sleep", "sleep 1"],  # its child: not listed on its own

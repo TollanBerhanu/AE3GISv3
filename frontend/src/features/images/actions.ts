@@ -67,7 +67,7 @@ export async function syncRegistry(reg: api.Registry): Promise<void> {
 export async function removeRegistry(reg: api.Registry): Promise<void> {
   try {
     await api.removeRegistry(reg.id);
-    toast.info(`Removed ${reg.namespace}`, { description: 'Nodes that use its images keep them; types it added deploy as plain hosts.' });
+    toast.info(`Removed ${reg.namespace}`);
     await Promise.all([refreshImages(), useAppStore.getState().refreshCatalog()]);
   } catch (err) {
     toast.error(`Could not remove ${reg.namespace}`, { description: api.errorMessage(err) });

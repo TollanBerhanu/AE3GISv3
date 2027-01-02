@@ -41,8 +41,9 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 import catalog
-from api.errors import ApiError, Conflict
+from api.errors import ApiError, Conflict, Invalid
 from db.models import Exercise, ExerciseTry, Job, Topology, utcnow
+from domain import exercise_values
 from domain import exercises as domain
 from domain.agent_views import node_names
 from domain.topology import find_container
@@ -139,6 +140,9 @@ class ExerciseRuns:
         self._problems: dict[Key, str] = {}
         # An instructor's test of an exercise, by topology (the last one stays).
         self._tests: dict[str, Json] = {}
+        # Topology -> when the lab was deployed that a test ran solutions in: what they
+        # did is still there until the next deploy.
+        self._tested: dict[str, datetime | None] = {}
         # Topology -> node -> until when what started there is a lab setup's (unix
         # seconds): the live lab view leaves it out. In memory: after a restart it
         # goes by ``hidden_commands`` alone.
@@ -209,10 +213,16 @@ class ExerciseRuns:
 
     # ── checks ──
     async def evaluate(self, topology_id: str, goals: list[Json]) -> dict[str, Result]:
-        """Run the goals' checks in the lab, side by side. One entry per goal,
-        whatever happens."""
+        """Run the goals' checks in the lab, side by side, once it has been up long
+        enough for its services. One entry per goal, whatever happens."""
         try:
             before = await self._lab(topology_id)
+            if goals and before is not None and before.deployed_at is not None:
+                up = (utcnow() - before.deployed_at).total_seconds()
+                wait = self.runner.settings.exercise_settle_seconds - up
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                    before = await self._lab(topology_id)
         except Exception as exc:
             log.warning("Exercise check: cannot see the lab of %s: %s", topology_id, exc)
             return {g["id"]: Result("error", "failed", str(exc)) for g in goals}
@@ -262,6 +272,26 @@ class ExerciseRuns:
                 return Result("error", "down", f"{lab.name(node)} is not running")
         return None
 
+    async def run_in(self, topology_id: str, node: str, command: str, limit: float) -> Result:
+        """A command in a device, for someone who works in the lab from here (the AI
+        student): how it ended and what it printed."""
+        lab = await self._lab(topology_id)
+        if lab is None:
+            return Result("error", "changed", "The lab isn't up")
+        bad = self._unusable(lab, {"type": "command", "node": node})
+        return bad or (await self._run(lab, node, command, limit))[0]
+
+    async def start_in(self, topology_id: str, node: str, command: str) -> str | None:
+        """Start something there that keeps running; why it couldn't be, else None."""
+        lab = await self._lab(topology_id)
+        if lab is None:
+            return "The lab isn't up"
+        bad = self._unusable(lab, {"type": "command", "node": node})
+        if bad is not None:
+            return bad.detail
+        argv = marked.argv_for(command)
+        return (await self.runner.engine.exec_detached(lab.state, [(node, argv)]))[0]
+
     async def _command_check(self, lab: Lab, check: Json) -> Result:
         limit = self.runner.settings.exercise_check_max_seconds
         async with self.gate:
@@ -269,18 +299,27 @@ class ExerciseRuns:
         if res.status == "error":
             return res
         wanted = (check.get("contains") or "").strip()
-        ok = domain.normalize(wanted) in domain.normalize(raw) if wanted else res.exit_code == 0
-        res.status = "met" if ok else "unmet"
+        if not wanted:
+            return res
+        res.status = "met" if domain.normalize(wanted) in domain.normalize(raw) else "unmet"
+        if res.status == "unmet" and domain.normalize(wanted) in domain.normalize(res.output):
+            # "cat: /etc/hmi.nft: No such file": naming what it didn't find is no answer.
+            res.detail = "the text is only in an error message, which doesn't count. If it should, end the command with 2>&1"
         return res
 
     async def _run(self, lab: Lab, node: str, command: str, limit: float) -> tuple[Result, str]:
         """A command in a node: (``met`` when it exited 0, else ``unmet``; or why it
-        did not run to its end), and its output for matching."""
-        buf = bytearray()
+        did not run to its end), and what it printed, error messages left out, for
+        matching."""
+        both, printed = bytearray(), bytearray()
 
-        def feed(data: bytes) -> None:
+        def keep(buf: bytearray, data: bytes) -> None:
             if len(buf) < MATCH_CAP:
                 buf.extend(data[: MATCH_CAP - len(buf)])
+
+        def out(data: bytes) -> None:
+            keep(both, data)
+            keep(printed, data)
 
         try:
             stream = await self.runner.engine.exec_stream(lab.state, node, marked.argv_for(command))
@@ -289,7 +328,7 @@ class ExerciseRuns:
         except Exception as exc:
             log.warning("Exercise command could not start in %s: %s", node, exc)
             return Result("error", "failed", str(exc)), ""
-        pump = asyncio.ensure_future(stream.pump(feed, feed))
+        pump = asyncio.ensure_future(stream.pump(out, lambda data: keep(both, data)))
         try:
             done, _ = await asyncio.wait({pump}, timeout=limit)
         finally:
@@ -297,8 +336,10 @@ class ExerciseRuns:
                 with contextlib.suppress(Exception):
                     await stream.remove()
                 pump.cancel()
-        text = bytes(buf).decode("utf-8", "replace")
-        shown = text if len(text) <= SHOW_CAP else text[:SHOW_CAP] + "\n…"
+        text = bytes(printed).decode("utf-8", "replace")
+        shown = bytes(both).decode("utf-8", "replace")
+        if len(shown) > SHOW_CAP:
+            shown = shown[:SHOW_CAP] + "\n…"
         if not done:
             return Result(
                 "error",
@@ -445,8 +486,15 @@ class ExerciseRuns:
             return False
         return self._prepared_for.get(topology_id, ex.id) != ex.id
 
-    def _begin(self, db: Session, ex: Exercise, who: str, setup_at: datetime | None) -> None:
-        exercises.begin(db, ex, who, setup_at=setup_at)
+    def _begin(
+        self,
+        db: Session,
+        ex: Exercise,
+        who: str,
+        setup_at: datetime | None,
+        values: dict[str, str] | None = None,
+    ) -> None:
+        exercises.begin(db, ex, who, setup_at=setup_at, values=values)
         self.runner.submissions.schedule_prune()  # a practice try it replaced
 
     async def _start(self, topology_id: str, exercise_id: str, key: Key, again: bool) -> None:
@@ -454,9 +502,13 @@ class ExerciseRuns:
         try:
             with self.runner.session_factory() as db:
                 ex = db.get(Exercise, exercise_id)
-                setup = dict(ex.setup or {}) if ex else None
-            if setup is None:
-                return
+                if ex is None:
+                    return
+                last = exercises.latest_try(db, ex, key[1])
+                mine = exercises.theirs(
+                    ex, key[1], last, anew=last is None or bool(last.submitted_at)
+                )
+                setup, values = dict(mine.setup or {}), exercises.values_in(mine)
             if again:
                 setup["steps"] = domain.kept_steps(setup)
             at = utcnow()
@@ -471,7 +523,7 @@ class ExerciseRuns:
             with self.runner.session_factory() as db:
                 ex = db.get(Exercise, exercise_id)
                 if ex is not None:
-                    self._begin(db, ex, key[1], at)
+                    self._begin(db, ex, key[1], at, values)
             problem = None
         except Exception:
             log.exception("Exercise setup failed unexpectedly")
@@ -595,17 +647,21 @@ class ExerciseRuns:
         return {node: frozenset(found) for node, found in out.items()}
 
     def check(self, db: Session, topo: Topology, ex: Exercise) -> None:
-        """Check every goal the server can check and that isn't met yet. While one
-        runs, another click joins it."""
+        """Check every goal the server can check and that isn't met yet, and look again
+        at the met ones that have to hold. While one runs, another click joins it."""
         who = exercises.tryer(topo)
+        ex = exercises.theirs(ex, who)
         key = (ex.id, who)
         t = exercises.running_try(db, ex, who)
+        if ex.results_at_submit:
+            raise Conflict("This exercise is checked when you submit it", code="results_at_submit")
         if key in self._busy:
             return
         goals = [
             g
             for g in ex.goals or []
-            if g["kind"] == "check" and not domain.met(g, (t.progress or {}).get(g["id"]))
+            if g["kind"] == "check"
+            and (g.get("hold") or not domain.met(g, (t.progress or {}).get(g["id"])))
         ]
         if not goals:
             return
@@ -635,6 +691,7 @@ class ExerciseRuns:
         try goes on, unless they said ``anyway``. The look is always taken, so no
         call gets around it; the clock stops at the press, not when it is over."""
         who = exercises.tryer(topo)
+        ex = exercises.theirs(ex, who)
         key = (ex.id, who)
         t = exercises.latest_try(db, ex, who)
         if t is None:
@@ -648,12 +705,15 @@ class ExerciseRuns:
             return
         pressed = utcnow()
         progress = t.progress or {}
-        goals = domain.at_submit(ex.goals or [], progress)
+        hidden = bool(ex.results_at_submit)
+        goals = domain.at_submit(ex.goals or [], progress, hidden=hidden)
         if topo.status != "deployed":
-            # Nothing to look at: what isn't met stays so, what has to hold is unknown.
-            goals = [g for g in goals if domain.met(g, progress.get(g["id"]))]
+            # Nothing to look at: what isn't met stays so, what has to hold is unknown,
+            # and so is everything nobody has looked at yet.
+            if not hidden:
+                goals = [g for g in goals if domain.met(g, progress.get(g["id"]))]
             unseen = {g["id"]: {"status": "error", "reason": "no_lab"} for g in goals}
-            exercises.record_checks(db, t.id, goals, unseen, at=pressed)
+            exercises.record_checks(db, t.id, goals, unseen, at=pressed, fresh=hidden)
             if anyway or not goals:
                 self._end(db, topo.id, ex, t, pressed)
             return
@@ -693,9 +753,14 @@ class ExerciseRuns:
                 if ex is None or t is None:
                     return
                 # The press that asks "submit anyway?" already counted as a try.
-                exercises.record_checks(db, try_id, goals, results, at=pressed, count=not anyway)
+                hidden = bool(ex.results_at_submit)
+                exercises.record_checks(
+                    db, try_id, goals, results, at=pressed, count=not anyway, fresh=hidden
+                )
                 db.refresh(t)
-                if anyway or all(domain.settled(g, t.progress.get(g["id"])) for g in goals):
+                if anyway or all(
+                    domain.settled(g, t.progress.get(g["id"]), hidden=hidden) for g in goals
+                ):
                     self._end(db, topology_id, ex, t, pressed)
         except Exception:
             log.exception("Submitting an exercise failed unexpectedly")
@@ -704,8 +769,13 @@ class ExerciseRuns:
             self._busy.pop(key, None)
 
     # ── the instructor's ──
-    async def try_goal(self, db: Session, topo: Topology, goal: Json) -> Json:
+    async def try_goal(self, db: Session, topo: Topology, goal: Json, specs: list[Json]) -> Json:
+        """One check now, with the author's own values: those of their own try, too."""
         self.require_lab(db, topo)
+        mine = exercises.values_in_lab(db, topo, specs)
+        goal = exercise_values.fill_goal(goal, mine)
+        if isinstance(goal["check"].get("port"), str):
+            raise Invalid(f"{goal['check']['port']} isn't one of the exercise's values")
         return (await self.evaluate(topo.id, [goal]))[goal["id"]].to_dict()
 
     def test(self, db: Session, topo: Topology, body: Json) -> Json:
@@ -716,11 +786,22 @@ class ExerciseRuns:
         if running is not None and running["running"]:
             return running
         self.require_lab(db, topo)
+        mine = exercises.values_in_lab(db, topo, body.get("per_student") or [])
+        body = {
+            **body,
+            "goals": [exercise_values.fill_goal(g, mine) for g in body["goals"]],
+            "setup": exercise_values.fill(body.get("setup"), mine),
+        }
         if topo.id in self._preparing:
             raise _preparing("prepared")
         self._refuse_other_traffic(db, topo.id, body.get("setup"))
+        deployed_at = jobs.last_deploy_finished(db, topo.id)
+        again = topo.id in self._tested and self._tested[topo.id] == deployed_at
+        if any(g.get("solution") for g in body["goals"]):
+            self._tested[topo.id] = deployed_at
         state: Json = {
             "running": True,
+            "again": again,
             "started_at": utcnow(),
             "finished_at": None,
             "problem": None,
@@ -748,7 +829,9 @@ class ExerciseRuns:
             for goal in body["goals"]:
                 rows[goal["id"]]["status"] = "running"
                 rows[goal["id"]].update(
-                    await self._test_goal(topology_id, goal, before.get(goal["id"]))
+                    await self._test_goal(
+                        topology_id, goal, before.get(goal["id"]), again=state["again"]
+                    )
                 )
             await self._test_holds(topology_id, body["goals"], rows)
         except asyncio.CancelledError:
@@ -794,7 +877,9 @@ class ExerciseRuns:
                     message=f"Met, but it couldn't be checked again at the end: {res.detail}",
                 )
 
-    async def _test_goal(self, topology_id: str, goal: Json, before: Result | None) -> Json:
+    async def _test_goal(
+        self, topology_id: str, goal: Json, before: Result | None, *, again: bool
+    ) -> Json:
         limit = self.runner.settings.exercise_step_max_seconds
         outputs: list[str] = []
         for step in goal.get("solution") or []:
@@ -815,7 +900,7 @@ class ExerciseRuns:
         output = "\n\n".join(outputs)[-SHOW_CAP:]
         if goal["kind"] == "written":
             return {"status": "ok", "message": "You read this one", "output": output}
-        if goal["kind"] == "answer":
+        if goal["kind"] in domain.COMPARED:
             return {"status": "ok", "message": "Compared with your answers", "output": output}
         after = (await self.evaluate(topology_id, [goal]))[goal["id"]]
         output = "\n\n".join(x for x in (output, after.output) if x)[-SHOW_CAP:]
@@ -832,13 +917,20 @@ class ExerciseRuns:
                 "message": f"Not met {why}" + (f": {after.detail}" if after.detail else ""),
                 "output": output,
             }
-        if before is not None and before.status == "met" and not goal.get("hold"):
+        already = before is not None and before.status == "met"
+        if already and again and goal.get("solution"):
+            return {
+                "status": "already",
+                "message": "Met before the solution ran, maybe by your last test. "
+                "Destroy and deploy the lab, then test again to see if the solution works",
+                "output": output,
+            }
+        if already and not goal.get("hold"):
             return {
                 "status": "already",
                 "message": "Met before the solution ran: students get it without doing anything. "
                 "If it's something they mustn't break, turn on “Check again at Submit”",
                 "output": output,
             }
-        already = before is not None and before.status == "met"
         said = "Met from the start, and has to stay so" if already else "Met by the solution"
         return {"status": "ok", "message": said, "output": output}

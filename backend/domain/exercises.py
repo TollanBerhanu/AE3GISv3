@@ -1,8 +1,9 @@
 """Exercises: goals a student meets in their lab, and how a try is read (pure).
 
-A goal is one of three kinds: ``check`` (the server looks at the lab: can one
+A goal is one of four kinds: ``check`` (the server looks at the lab: can one
 node reach another, or does a command on a node succeed or print something),
-``answer`` (what the student types matches an accepted answer) or ``written``
+``answer`` (what the student types matches an accepted answer), ``choice`` (what
+they pick from ``choices`` is exactly what is in ``answers``) or ``written``
 (a person reads it). Its check, accepted answers, hint, explanation and
 solution are the instructor's; ``services.exercises`` decides what a student
 sees of them, and when.
@@ -21,9 +22,14 @@ A goal stays met once it is met. One with ``hold`` is checked again at Submit
 longer counts (``lost``); "error", that it could not be looked at again, so it
 still does.
 
+An exercise with ``results_at_submit`` tells a student nothing before Submit: a
+question can be answered again until then, right or wrong, and every lab goal is
+looked at once, at Submit, as the lab is then (``fresh`` in
+``services.exercises.record_checks``), so ``hold`` changes nothing there.
+
 ``key`` covers what decides the goal (its kind, check and accepted answers), so
-rewording a goal keeps what was met, and changing how it is checked asks for a
-new check.
+rewording a goal keeps what was met, changing how it is checked asks for a new
+check, and changing what is accepted compares the given answer again.
 """
 
 from __future__ import annotations
@@ -33,7 +39,7 @@ import json
 import re
 import shlex
 from collections.abc import Iterable
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 Json = dict[str, Any]
@@ -70,13 +76,40 @@ def accepts(answers: list[str], given: str) -> bool:
     return normalize(given) in wanted
 
 
+# Kinds whose answer the server compares by itself.
+COMPARED = ("answer", "choice")
+
+
+def picks_many(goal: Json) -> bool:
+    """Whether several choices are right (or were, for a submitted try's goal)."""
+    return bool(goal.get("pick_many")) or len(goal.get("answers") or []) > 1
+
+
+def picked(goal: Json, text: str) -> list[str] | None:
+    """The goal's choices named in ``text``, one per line, in the goal's order;
+    None if it names anything else, or several where one is right."""
+    named = {normalize(line) for line in text.splitlines()} - {""}
+    found = [c for c in goal.get("choices") or [] if normalize(c) in named]
+    if len(found) != len(named) or (len(found) > 1 and not picks_many(goal)):
+        return None
+    return found
+
+
+def right(goal: Json, text: str) -> bool:
+    """Whether this answers a goal the server compares by itself."""
+    answers = goal.get("answers") or []
+    if goal.get("kind") != "choice":
+        return accepts(answers, text)
+    return {normalize(x) for x in text.splitlines()} - {""} == {normalize(a) for a in answers}
+
+
 def goal_key(goal: Json) -> str:
     """Fingerprint of what decides the goal (not its wording, hint or explanation)."""
     kind = goal.get("kind")
     what: Any = None
     if kind == "check":
         what = goal.get("check")
-    elif kind == "answer":
+    elif kind in COMPARED:
         what = sorted({normalize(a) for a in goal.get("answers") or []})
     blob = json.dumps([kind, what], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
@@ -240,12 +273,26 @@ STALE = ("met_at", "met_by", "outcome", "reason", "checked_at", *HELD)
 
 
 def current(goal: Json, progress: Json | None) -> Json:
-    """A goal's progress as it counts for the goal as it is now: results
-    recorded for an older check or other accepted answers no longer do."""
+    """A goal's progress as it counts for the goal as it is now: what an older
+    check found no longer does, and an answer is compared again with what is
+    accepted now. What the instructor marked met for it stays."""
     p = dict(progress or {})
-    if p.get("key") != (goal.get("key") or goal_key(goal)):
-        for stale in STALE:
-            p.pop(stale, None)
+    key = goal.get("key") or goal_key(goal)
+    if p.get("key") == key:
+        return p
+    before = {k: p.pop(k) for k in STALE if k in p}
+    # A submitted try's goals hold no accepted answers: nothing left to compare.
+    if goal.get("kind") not in COMPARED or not p.get("answer") or "answers" not in goal:
+        return p
+    if goal["kind"] == "choice" and picked(goal, p["answer"]) is None:
+        return p  # picked among other choices than these
+    p["key"] = key
+    if before.get("met_by") == "instructor":
+        p.update(met_at=before["met_at"], met_by="instructor")
+    elif right(goal, p["answer"]):
+        p.update(met_at=before.get("met_at") or p.get("answered_at"), met_by="answer")
+    else:
+        p["outcome"] = "unmet"
     return p
 
 
@@ -265,27 +312,57 @@ def met(goal: Json, progress: Json | None) -> bool:
     return bool(current(goal, progress).get("met_at")) and not lost(goal, progress)
 
 
-def at_submit(goals: list[Json], progress: Json) -> list[Json]:
+def to_read(goal: Json, progress: Json | None, *, handed_in: bool) -> bool:
+    """A written answer the instructor hasn't looked at since it was written. One is
+    saved as it is typed, so it only waits for them once the try was handed in."""
+    p = current(goal, progress)
+    return (
+        handed_in
+        and goal["kind"] == "written"
+        and bool(p.get("answer"))
+        and not p.get("met_at")
+        and (p.get("reviewed_at") or "") < (p.get("answered_at") or "")
+    )
+
+
+def reviewed(progress: Json) -> bool:
+    """Whether the instructor looked at the goal since it was last answered."""
+    return bool(progress.get("reviewed_at")) and (
+        progress["reviewed_at"] >= (progress.get("answered_at") or "")
+    )
+
+
+def unseen(progress: Json) -> bool:
+    """Whether the instructor looked at the goal since the student last read what
+    they said (``seen_at``: the review they read)."""
+    return (progress.get("reviewed_at") or "") > (progress.get("seen_at") or "")
+
+
+def at_submit(goals: list[Json], progress: Json, *, hidden: bool = False) -> list[Json]:
     """The goals Submit looks at in the lab first: those not met, and the met ones
-    that have to hold."""
+    that have to hold; all of them when results are ``hidden`` until then."""
     out = []
     for g in goals:
         if g.get("kind") != "check":
             continue
         p = progress.get(g["id"])
-        if not met(g, p) or (g.get("hold") and current(g, p).get("met_by") != "instructor"):
+        again = (hidden or g.get("hold")) and current(g, p).get("met_by") != "instructor"
+        if again or not met(g, p):
             out.append(g)
     return out
 
 
-def settled(goal: Json, progress: Json | None) -> bool:
-    """Whether Submit's look leaves nothing to tell the student about the goal."""
+def settled(goal: Json, progress: Json | None, *, hidden: bool = False) -> bool:
+    """Whether Submit's look leaves nothing to tell the student about the goal.
+    With ``hidden`` results, only that it couldn't be looked at."""
+    if hidden:
+        return current(goal, progress).get("outcome") != "error"
     return met(goal, progress) and current(goal, progress).get("held") != "error"
 
 
 def snapshot(goals: list[Json]) -> list[Json]:
     """What a submitted try keeps of its goals, so a later edit doesn't change
-    what it was about. Nothing secret: titles and kinds."""
+    what it was about. Nothing secret: titles, kinds and what there was to pick."""
     return [
         {
             "id": g["id"],
@@ -293,6 +370,11 @@ def snapshot(goals: list[Json]) -> list[Json]:
             "kind": g["kind"],
             "key": goal_key(g),
             "hold": bool(g.get("hold")),
+            **(
+                {"choices": g["choices"], "pick_many": picks_many(g)}
+                if g["kind"] == "choice"
+                else {}
+            ),
         }
         for g in goals
     ]
@@ -302,7 +384,27 @@ def parse(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
-def goal_times(started: datetime | None, goals: list[tuple[str, datetime | None]]) -> dict:
+Pauses = list[tuple[datetime, datetime]]
+
+
+def read_pauses(stored: list | None) -> Pauses:
+    """A try's ``pauses`` ([[from, to], ...] in iso)."""
+    return [(datetime.fromisoformat(a), datetime.fromisoformat(b)) for a, b in stored or []]
+
+
+def paused_s(start: datetime, end: datetime, pauses: Pauses = ()) -> float:
+    """How long the class stood still between two moments."""
+    return sum(max(0.0, (min(end, b) - max(start, a)).total_seconds()) for a, b in pauses)
+
+
+def worked_s(start: datetime, end: datetime, pauses: Pauses = ()) -> float:
+    """Seconds between two moments that count: pauses of the class don't."""
+    return max(0.0, (end - start).total_seconds() - paused_s(start, end, pauses))
+
+
+def goal_times(
+    started: datetime | None, goals: list[tuple[str, datetime | None]], pauses: Pauses = ()
+) -> dict:
     """Seconds each goal took: from the goal met before it (the first: from the
     start). ``goals``: (id, when it was met or handed in)."""
     out: dict[str, int] = {}
@@ -310,13 +412,15 @@ def goal_times(started: datetime | None, goals: list[tuple[str, datetime | None]
     if last is None:
         return out
     for gid, at in sorted(((g, a) for g, a in goals if a is not None), key=lambda x: x[1]):
-        out[gid] = max(0, round((at - last).total_seconds()))
+        out[gid] = round(worked_s(last, at, pauses))
         last = max(last, at)
     return out
 
 
-def over_by(started: datetime | None, ended: datetime, limit_min: int | None) -> int:
+def over_by(
+    started: datetime | None, ended: datetime, limit_min: int | None, pauses: Pauses = ()
+) -> int:
     """Seconds past the time limit (0: within it, or there is none)."""
     if started is None or not limit_min:
         return 0
-    return max(0, round((ended - started - timedelta(minutes=limit_min)).total_seconds()))
+    return max(0, round(worked_s(started, ended, pauses) - limit_min * 60))

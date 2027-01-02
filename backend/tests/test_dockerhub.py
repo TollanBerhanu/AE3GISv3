@@ -55,8 +55,19 @@ def test_an_unknown_namespace():
         async with FakeHub().client() as c:
             await c.repositories("nobody")
 
-    with pytest.raises(NamespaceNotFound):
+    with pytest.raises(NamespaceNotFound, match="check the spelling"):
         run(go())
+
+
+def test_a_namespace_without_repositories_is_no_mistake():
+    hub = FakeHub()
+    hub.namespaces["empty"] = {}
+
+    async def go():
+        async with hub.client() as c:
+            return await c.repositories("empty")
+
+    assert run(go()) == []
 
 
 def test_latest_wins_else_the_newest_tag():

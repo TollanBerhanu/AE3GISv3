@@ -2,9 +2,9 @@ name: CI + Deploy
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
   pull_request:
-    branches: [main]
+    branches: [main, next]
 
 jobs:
   secret-scan:
@@ -39,7 +39,7 @@ jobs:
         run: ruff format --check .
       - name: Run backend tests
         working-directory: backend
-        run: python -m pytest -q
+        run: python -m pytest -q -n auto --dist worksteal
       - name: OpenAPI spec is current
         working-directory: backend
         run: python scripts/export_openapi.py --check
@@ -69,12 +69,64 @@ jobs:
         working-directory: frontend
         run: npm run test
 
+  # The main paths of a student, an instructor and the admin in a browser, on the
+  # demo (simulated labs, a class that is filled in).
+  browser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Start the demo
+        run: ./start.sh --demo
+      - name: Install Playwright and its browser
+        working-directory: frontend
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: Browser tests
+        working-directory: frontend
+        run: npm run test:e2e
+      - name: Demo logs
+        if: failure()
+        run: docker compose -f docker-compose.demo.yml logs --no-color --tail 300
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-tests
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7
+
+  # One lab on real containers, in the production setup: deployed, pinged across its
+  # subnets, its exercise solved and checked, destroyed, and nothing left in Docker.
+  real-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AE3GIS_BIND: 127.0.0.1
+      AE3GIS_DEFAULT_REGISTRIES: ""
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick a password
+        run: echo "AE3GIS_ADMIN_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+      - name: Start AE3GIS as a server
+        run: ./start.sh --prod
+      - name: Run a lab
+        run: python3 backend/scripts/smoke_lab.py
+      - name: Backend logs
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --no-color --tail 300 backend
+
   # Off until there is a server to deploy to: set the repository variable
   # DEPLOY_ENABLED to "true" (Settings → Secrets and variables → Actions →
   # Variables) once the DEPLOY_* secrets below are in place. Without it the
   # job is skipped rather than failing on empty secrets.
   deploy:
-    needs: [secret-scan, backend-tests, frontend-checks]
+    needs: [secret-scan, backend-tests, frontend-checks, browser-tests, real-lab]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     steps:

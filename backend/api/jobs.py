@@ -88,10 +88,14 @@ async def stop_job(
 
 @router.get("/topologies/{topology_id}/jobs", response_model=list[JobOut])
 def list_topology_jobs(
-    topology_id: str, db: Session = Depends(get_db), _: Topology = Depends(owned_topology)
+    topology_id: str,
+    kind: list[str] = Query(default=[], description="Only these kinds, e.g. `deploy`"),
+    db: Session = Depends(get_db),
+    _: Topology = Depends(owned_topology),
 ):
+    """The topology's last 20 jobs, the newest first."""
     topologies.get_or_404(db, topology_id)
-    return [jobs.job_to_dict(j) for j in jobs.list_jobs(db, topology_id)]
+    return [jobs.job_to_dict(j) for j in jobs.list_jobs(db, topology_id, kinds=tuple(kind))]
 
 
 @router.get("/jobs/{job_id}/artifacts", response_model=list[ArtifactOut])

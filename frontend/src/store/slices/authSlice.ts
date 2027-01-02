@@ -5,6 +5,7 @@ import type { AuthSlice, SliceCreator } from '../types';
 export const createAuthSlice: SliceCreator<AuthSlice> = (set) => ({
   authRequired: null,
   signupOpen: false,
+  demo: null,
   user: null,
   authStatus: 'unknown',
 

@@ -3,6 +3,7 @@ import { devtools, persist } from 'zustand/middleware';
 import { immer } from 'zustand/middleware/immer';
 import { temporal } from 'zundo';
 import type { AppState } from './types';
+import type { TopologyData } from '@/types/topology';
 import { createTopologySlice } from './slices/topologySlice';
 import { createDocumentSlice } from './slices/documentSlice';
 import { createViewSlice } from './slices/viewSlice';
@@ -146,6 +147,50 @@ function refusedWhileLocked(): boolean {
 function afterTimeTravel() {
   const s = useAppStore.getState();
   useAppStore.setState({ dirty: s.topology !== s.savedTopology });
+}
+
+/** Move things out of the way of something opened on the canvas. Not an edit: nothing
+ *  becomes unsaved, and undo goes back to the edit before it. */
+export function arrangeQuietly(move: () => void): void {
+  const t = useAppStore.temporal.getState();
+  const wasClean = !useAppStore.getState().dirty;
+  t.pause();
+  try {
+    move();
+  } finally {
+    t.resume();
+  }
+  if (wasClean && useAppStore.getState().dirty) useAppStore.getState().markClean();
+}
+
+/** What of a lesson's copy is the student's, whatever the lesson does (the backend's OWN_KEYS). */
+const OWN_KEYS = ['sites', 'siteConnections', 'layout', 'view', 'traffic'] as const;
+
+/** Put a lesson's new words under the open topology, as the server just did with the
+ *  saved one (`data`). Not an edit: the drawing and every unsaved change stay as they
+ *  are, and undo goes on working without bringing the old words back. */
+export function takeText(data: TopologyData): void {
+  const { topology, savedTopology } = useAppStore.getState();
+  const done = new Map<TopologyData, TopologyData>();
+  const withText = (t: TopologyData): TopologyData => {
+    const known = done.get(t);
+    if (known) return known;
+    const next: Record<string, unknown> = { ...data };
+    for (const k of OWN_KEYS) {
+      delete next[k];
+      if (t[k] !== undefined) next[k] = t[k];
+    }
+    // A name or description typed since the last save is still to be saved.
+    for (const k of ['name', 'description'] as const) if (savedTopology && t[k] !== savedTopology[k]) next[k] = t[k];
+    done.set(t, next as unknown as TopologyData);
+    return next as unknown as TopologyData;
+  };
+  const time = useAppStore.temporal;
+  time.getState().pause();
+  useAppStore.setState({ topology: withText(topology), savedTopology: savedTopology && withText(savedTopology) });
+  time.getState().resume();
+  const past = (states: Partial<Tracked>[]) => states.map((s) => (s.topology ? { topology: withText(s.topology) } : s));
+  time.setState((s) => ({ pastStates: past(s.pastStates), futureStates: past(s.futureStates) }));
 }
 
 export function undo(steps = 1) {

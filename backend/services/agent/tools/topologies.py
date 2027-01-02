@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import json
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
 import catalog
-from api import presets as presets_api
 from api.errors import Invalid
 from api.schemas import GenerateRequest
 from domain.agent_views import compact_json, topology_outline
 from domain.generator import GeneratorError, GeneratorParams, check_catalog, generate
 from domain.topology_edit import apply_ops
-from services import lessons, link_conditions, topologies
+from services import lessons, link_conditions, presets, topologies
 from services.agent.tools.base import ToolContext, ToolResult, tool
 from services.agent.tools.common import (
     TopologyArg,
@@ -183,19 +181,24 @@ async def create_topology(ctx: ToolContext, args: CreateIn) -> ToolResult:
             data = generate(params)
         except GeneratorError as exc:
             raise Invalid(str(exc), code="bad_generator") from exc
-    elif args.preset:
-        preset = presets_api._load_preset(args.preset.strip())
-        data = preset.get("topology") if isinstance(preset.get("topology"), dict) else {}
-        data = json.loads(json.dumps(data))
-    else:
+    elif not args.preset:
         data = {"sites": [], "siteConnections": [], "view": {"version": 2}}
-    data["name"] = args.name
-    if args.description:
-        data["description"] = args.description
     with ctx.db() as db:
-        topo, diags = topologies.create(
-            db, name=args.name, data=data, owner_id=ctx.identity.owner_id
-        )
+        if args.preset and args.generate is None:
+            topo, diags = presets.create(
+                db,
+                ctx.identity,
+                args.preset.strip(),
+                name=args.name,
+                description=args.description,
+            )
+        else:
+            data["name"] = args.name
+            if args.description:
+                data["description"] = args.description
+            topo, diags = topologies.create(
+                db, name=args.name, data=data, owner_id=ctx.identity.owner_id
+            )
         return ToolResult(
             f"Created topology {topo.name} [{topo.id}].\n" + _outline(topo, diags),
             data={"topology_id": topo.id, "version": topo.version},

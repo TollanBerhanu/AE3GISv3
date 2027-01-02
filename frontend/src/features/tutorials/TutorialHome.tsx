@@ -5,6 +5,7 @@ import type { Tutorial } from '@/types/topology';
 import { Button, EmptyState } from '@/ui';
 import { useCan } from '@/lib/permissions';
 import { createTutorial } from './actions';
+import { ExercisesLink } from './ExercisesLink';
 import { commandCells, progressOf } from './model';
 
 /** The topology's tutorials, to open one or start a new one. */
@@ -57,7 +58,8 @@ export function TutorialHome({ tutorials }: { tutorials: Tutorial[] }) {
           );
         })}
       </ul>
-      <p className="shrink-0 border-t border-border px-3 py-2 text-2xs text-fg-subtle">Tutorials are saved with this topology.</p>
+      <ExercisesLink className="border-t border-border" />
+      {author ? <p className="shrink-0 border-t border-border px-3 py-2 text-2xs text-fg-subtle">Tutorials are saved with this topology.</p> : null}
     </div>
   );
 }

@@ -6,7 +6,7 @@
 import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { refreshFromServer } from '@/features/deployment/actions';
-import { useAgentStore, type LiveRun } from './agentStore';
+import { edits, useAgentStore, type LiveRun } from './agentStore';
 import { handleUiAction, type UiAction } from './uiActions';
 
 interface Follow {
@@ -74,7 +74,7 @@ export async function resync(chatId: string) {
       followRun(chatId, detail.active_job_id);
       // Our own run (e.g. after a reload): lock the topology it was sent from.
       const st = useAppStore.getState();
-      if (detail.can_send && !st.agentLock) {
+      if (detail.can_send && edits(chatId) && !st.agentLock) {
         const lastUser = [...detail.messages].reverse().find((m) => m.role === 'user');
         const ctx = (lastUser?.content.context ?? null) as { topology_id?: string } | null;
         const topologyId = ctx?.topology_id ?? detail.topology_id;

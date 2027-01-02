@@ -17,6 +17,7 @@ from api.access import can_own, owned_topology
 from api.deps import get_db, get_runner, get_settings
 from api.errors import NotFound
 from api.schemas import (
+    AiTryOut,
     CheckResultOut,
     ExerciseAnswerIn,
     ExerciseDetail,
@@ -93,7 +94,7 @@ async def start_exercise(
     topo: Topology = Depends(owned_topology),
     ex: Exercise = Depends(working_on),
 ):
-    """Start the clock, or, after submitting, a new try (the first one is kept). An
+    """Start the clock, or, after submitting, a new try (the ones before are kept). An
     exercise with a lab setup runs that first (``busy``), and runs it again when the
     lab was deployed since; when only what it had running there ended, that starts
     again (``needs_setup_again`` says when either is due). 409 ``bad_state`` when it
@@ -110,9 +111,10 @@ async def check_exercise(
     topo: Topology = Depends(owned_topology),
     ex: Exercise = Depends(working_on),
 ):
-    """Check every lab goal that isn't met yet (``busy`` until done; another click
-    joins it). A goal once met stays met. One that could not be checked says so
-    (``outcome`` ``error``) and doesn't count as a try."""
+    """Check every lab goal that isn't met yet, and those met that have to hold until
+    Submit (``busy`` until done; another click joins it). Any other goal once met stays met. One that could not be checked says so
+    (``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``
+    when the exercise shows its results only then."""
     runner.exercises.check(db, topo, ex)
     return _view(db, runner, topo, ex)
 
@@ -126,8 +128,11 @@ def answer_goal(
     topo: Topology = Depends(owned_topology),
     ex: Exercise = Depends(working_on),
 ):
-    """Answer a question: a short answer is compared at once, a written one is kept
-    for the instructor (and can be changed until they mark it met)."""
+    """Answer a question: a short answer or the choices picked (one per line; 422
+    ``not_a_choice`` for any other) are compared at once, a written one is kept for
+    the instructor (and can be changed until they mark it met). With
+    ``results_at_submit`` every answer can be changed, and nothing says whether it is
+    right, until then. An empty one takes the answer back."""
     t = exercises.running_try(db, ex, exercises.tryer(topo))
     exercises.answer(db, ex, t, goal_id, body.answer)
     return _view(db, runner, topo, ex)
@@ -160,7 +165,9 @@ async def submit_exercise(
     The lab is looked at once more first (``busy`` until done): goals not met yet,
     and met ones with ``hold``. If one isn't met, no longer holds (``lost``) or
     couldn't be looked at again, nothing is submitted and the clock goes on, until
-    it is sent with ``anyway``. A try with nothing to look at ends at once."""
+    it is sent with ``anyway``. A try with nothing to look at ends at once. With
+    ``results_at_submit`` every lab goal is looked at, and only one that couldn't be
+    keeps the try going."""
     runner.exercises.submit(db, topo, ex, anyway=bool(body and body.anyway))
     return _view(db, runner, topo, ex)
 
@@ -199,7 +206,8 @@ async def try_goal(
     """Run one goal's check now, saved or not, on your own running lab."""
     if body.goal.check is None:
         raise NotFound("Check")
-    return await runner.exercises.try_goal(db, topo, body.goal.model_dump())
+    sent = body.model_dump()
+    return await runner.exercises.try_goal(db, topo, sent["goal"], sent["per_student"])
 
 
 @router.post(
@@ -261,9 +269,41 @@ async def delete_exercise(
     ex: Exercise = Depends(_own_exercise),
 ):
     """Delete it with every student's tries and the labs they submitted."""
+    runner.ai_student.stop(ex)
     exercises.delete(db, ex)
     runner.submissions.schedule_prune()
     return Response(status_code=204)
+
+
+# ── an AI student tries it ──────────────────────────────────────────
+
+
+@router.post("/exercises/{exercise_id}/ai-try", response_model=AiTryOut, status_code=202)
+async def start_ai_try(
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    identity: Identity = Depends(require_staff),
+    ex: Exercise = Depends(_own_exercise),
+):
+    """Let an AI with a student's view of the saved exercise try it, in a lab of its own
+    that is deployed for this and removed afterwards. Read it back with GET until
+    ``running`` is false. While one is at it, this returns that one. 409 ``agent_off``
+    without a model, ``ai_student_busy`` when enough are at work on this host."""
+    return runner.ai_student.start(db, identity, db.get(Topology, ex.topology_id), ex)
+
+
+@router.get("/exercises/{exercise_id}/ai-try", response_model=AiTryOut | None)
+def get_ai_try(runner: JobRunner = Depends(get_runner), ex: Exercise = Depends(_own_exercise)):
+    """The AI student at work on it, else the last one's report (null: none yet)."""
+    return runner.ai_student.state(ex)
+
+
+@router.post("/exercises/{exercise_id}/ai-try/stop", response_model=AiTryOut | None)
+async def stop_ai_try(
+    runner: JobRunner = Depends(get_runner), ex: Exercise = Depends(_own_exercise)
+):
+    """Stop it where it is; what it did so far stays readable, and its lab goes."""
+    return runner.ai_student.stop(ex)
 
 
 # ── how the class is doing ──────────────────────────────────────────

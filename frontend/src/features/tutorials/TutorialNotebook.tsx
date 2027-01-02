@@ -3,6 +3,8 @@ import { BookOpen, Check, ChevronDown, ChevronUp, Copy, Ellipsis, Pencil, Plus, 
 import { undo, useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import type { Tutorial, TutorialCell } from '@/types/topology';
+import { AgentMark } from '@/features/agent/AgentMark';
+import { askAgent } from '@/features/agent/actions';
 import { useAgentStore } from '@/features/agent/agentStore';
 import { pausesTutor } from '@/features/exercises/model';
 import { nodesOf } from '@/features/monitor/selection';
@@ -11,11 +13,12 @@ import { cn } from '@/lib/cn';
 import { useCan } from '@/lib/permissions';
 import { MOD } from '@/lib/keyboard';
 import {
-  Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, IconButton, Kbd, toast,
+  Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, EmptyState, IconButton, Kbd, toast,
 } from '@/ui';
 import { CommandCell, type NodeRef } from './CommandCell';
 import { MarkdownCell } from './MarkdownCell';
 import { runNextStep } from './actions';
+import { ExercisesLink } from './ExercisesLink';
 import { nodeColors } from './colors';
 import { LabSetup } from './setup/LabSetup';
 import { LabSetupEditor } from './setup/LabSetupEditor';
@@ -64,6 +67,13 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
     if (next) cellEl(next.id)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   }, [next?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The instructor rewrote something: from its first change on.
+  const rewritten = useAppStore((s) => s.rewrittenCells);
+  useEffect(() => {
+    const first = cells.find((c) => rewritten[c.id]);
+    if (first) cellEl(first.id)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  }, [rewritten, tutorial.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const add = (kind: TutorialCell['kind'], index: number) => {
     // A new command targets the node of the command before it (else after it):
     // consecutive steps usually share a terminal.
@@ -81,9 +91,9 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
     (editing ? el?.querySelector('textarea') : el)?.focus();
   };
 
-  const stepNext = async () => {
+  const stepNext = async (follow: boolean) => {
     setStepping(true);
-    try { await runNextStep(tutorial.id); } finally { setStepping(false); }
+    try { await runNextStep(tutorial.id, { follow }); } finally { setStepping(false); }
   };
 
   const remove = () => {
@@ -129,6 +139,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {author ? <DropdownMenuItem onSelect={() => { const id = st().duplicateTutorial(tutorial.id); if (id) st().openTutorial(id); }}><Copy /> Duplicate</DropdownMenuItem> : null}
+              {author && mode === 'full' ? <DropdownMenuItem onSelect={() => askAgent(`Draft an exercise that checks what the tutorial “${tutorial.title}” teaches`)}><AgentMark /> Draft an exercise from it…</DropdownMenuItem> : null}
               <DropdownMenuItem onSelect={() => st().resetTutorialProgress(tutorial.id)} disabled={!progress.run}><RotateCcw /> Reset progress</DropdownMenuItem>
               {author ? (
                 <>
@@ -151,7 +162,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
               </span>
             </div>
             {next ? (
-              <Button size="xs" variant="primary" disabled={!!nextBlocked || stepping} loading={stepping} title={nextBlocked ?? 'Run the next step'} onClick={() => void stepNext()}>
+              <Button size="xs" variant="primary" disabled={!!nextBlocked} loading={stepping} title={nextBlocked ?? 'Run the next step'} onClick={(e) => void stepNext(e.detail > 0)}>
                 {stepping ? null : <SkipForward />} Next step
               </Button>
             ) : (
@@ -161,8 +172,11 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
         ) : null}
 
         {blocked && progress.total > 0 ? <p className="text-2xs text-fg-subtle">{blocked}.</p> : null}
+        {/* Always there while editing: appearing on the first change, it would push
+            the button being pressed from under the pointer. */}
+        {!unsaved && editing ? <div className="flex h-5 items-center text-2xs text-fg-subtle">Saved</div> : null}
         {unsaved ? (
-          <div className="flex items-center gap-1.5 text-2xs text-fg-muted">
+          <div className="flex h-5 items-center gap-1.5 text-2xs text-fg-muted">
             <span className="size-1.5 rounded-full bg-warning" aria-hidden />
             Unsaved changes
             <Button size="xs" variant="link" className="h-auto px-1" onClick={onSave}>Save</Button>
@@ -187,6 +201,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
             {cells.map((cell, i) => (
               <Fragment key={cell.id}>
                 {editing ? <Inserter onAdd={(kind) => add(kind, i)} /> : null}
+                {!editing && rewritten[cell.id] ? <Badge tone="accent" className="-mb-2 self-start">{rewritten[cell.id] === 'new' ? 'New' : 'Changed'}</Badge> : null}
                 {cell.kind === 'markdown' ? (
                   <MarkdownCell
                     tutorialId={tutorial.id}
@@ -220,6 +235,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
           </div>
         )}
       </div>
+      {!editing && progress.total > 0 && !next ? <ExercisesLink className="border-t border-border" /> : null}
     </div>
   );
 }

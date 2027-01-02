@@ -1,7 +1,6 @@
-"""In-memory DeploymentEngine for tests and for running the UI without Docker.
-
-Select with ``AE3GIS_ENGINE=fake``. Deploys succeed instantly and every node
-reports running. Test hooks:
+"""In-memory DeploymentEngine for tests: deploys succeed instantly and every node
+reports running. ``AE3GIS_ENGINE=fake`` runs the engine built on this one,
+``engine.demo``, whose devices can be typed in. Test hooks:
 
 - ``fail_deploy`` / ``fail_destroy``: raise instead of deploying/destroying.
 - ``fail_after_create``: create the lab, then raise (a deploy that dies part-way).
@@ -9,7 +8,7 @@ reports running. Test hooks:
 - ``pull_gate`` / ``build_gate``: an ``asyncio.Event`` that pulls / builds wait on.
 - ``fail_build``: image ref -> error message.
 - ``fail_sidecar``: sidecar purpose -> stderr text; that sidecar exits 1 at once.
-- ``exec_results``: command line -> (exit code, stdout) for ``exec_stream`` (the
+- ``exec_results``: command line -> (exit code, stdout[, stderr]) for ``exec_stream`` (the
   scenario runner); unknown commands echo themselves and exit 0 (a background
   run's, which carry its marker, and a dataset recording's loops keep running),
   a ``None`` exit code models a command that runs until the step is stopped.
@@ -68,6 +67,7 @@ from engine.base import (
     NodeRuntimeInfo,
     NodeStatus,
     Progress,
+    Shell,
     SidecarInfo,
     SidecarSpec,
     normalize_ref,
@@ -264,9 +264,11 @@ class FakeExec:
                 not marker.startswith("ds-") or self.command.startswith("while ")
             )
             default = (None, "") if looping else (0, self.command + "\n")
-            code, output = self.engine.exec_results.get(self.command, default)
+            code, output, *errors = self.engine.exec_results.get(self.command, default)
             if output:
                 self.emit("stdout", output if isinstance(output, bytes) else output.encode())
+            if errors:
+                self.emit("stderr", errors[0].encode())
             if code is None:  # runs until stopped
                 self.engine.running_execs.append(self)
                 await self.signalled.wait()
@@ -327,7 +329,7 @@ class FakeEngine:
         self.fail_sidecar: dict[str, str] = {}
         # ``exec_stream`` output: command line -> (exit code, stdout). A ``None``
         # exit code models a command that runs until the step is stopped.
-        self.exec_results: dict[str, tuple[int | None, str | bytes]] = {}
+        self.exec_results: dict[str, tuple[Any, ...]] = {}
         # ``exec_output`` web-UI relay: node id -> the HTML its view returns.
         self.web_ui_pages: dict[str, str] = {}
         self.capture_packets: list[bytes] | None = None
@@ -373,8 +375,10 @@ class FakeEngine:
         # Saved state: snapshots committed (ref -> node id), images removed, and
         # a failure to raise from ``snapshot_nodes``.
         self.snapshots: dict[str, str] = {}
-        # Lab hash -> nodes a save left paused (as when the backend died during it).
+        # Lab hash -> nodes that stand still: their class is paused, or a save left
+        # them so (as when the backend died during it).
         self.paused: dict[str, set[str]] = {}
+        self.fail_pause: Exception | None = None
         self.removed_images: list[str] = []
         self.fail_snapshot: Exception | None = None
 
@@ -410,15 +414,18 @@ class FakeEngine:
         self.calls.append(("destroy", self._hash(state)))
         self.qdiscs = {k: v for k, v in self.qdiscs.items() if k[0] not in state.nodes}
         self.labs.pop(self._hash(state), None)
+        self.paused.pop(self._hash(state), None)
 
     async def status(self, state: EngineState) -> list[NodeStatus]:
         lab = self.labs.get(self._hash(state))
-        return [
-            NodeStatus(
-                node_id=nid, name=m, state="running" if lab and nid in lab.running else "stopped"
-            )
-            for nid, m in state.nodes.items()
-        ]
+        frozen = self.paused.get(self._hash(state), set())
+
+        def seen(nid: str) -> str:
+            if not lab or nid not in lab.running:
+                return "stopped"
+            return "paused" if nid in frozen else "running"
+
+        return [NodeStatus(node_id=nid, name=m, state=seen(nid)) for nid, m in state.nodes.items()]
 
     async def resolve_container(self, state: EngineState, node_id: str) -> str:
         lab = self.labs.get(self._hash(state))
@@ -533,6 +540,20 @@ class FakeEngine:
     async def end_interrupted_save(self, state: EngineState) -> int:
         return len(self.paused.pop(self._hash(state), ()))
 
+    async def pause_nodes(self, state: EngineState) -> int:
+        if self.fail_pause:
+            raise self.fail_pause
+        lab = self.labs.get(self._hash(state))
+        frozen = self.paused.setdefault(self._hash(state), set())
+        new = (lab.running if lab else set()) - frozen
+        frozen |= new
+        return len(new)
+
+    async def unpause_nodes(self, state: EngineState) -> int:
+        if self.fail_pause:
+            raise self.fail_pause
+        return len(self.paused.pop(self._hash(state), ()))
+
     async def snapshot_refs(self, repository: str) -> list[str]:
         return sorted(r for r in self.snapshots if r.startswith(f"{repository}:"))
 
@@ -603,6 +624,11 @@ class FakeEngine:
         self.started_sidecars.append(spec)
         sidecar.start()
         return sidecar
+
+    async def open_shell(
+        self, state: EngineState, node_id: str, container: str, name: str = ""
+    ) -> Shell:
+        raise LookupError("Terminals need a real lab.")
 
     async def exec_stream(self, state: EngineState, node_id: str, argv: list[str]) -> FakeExec:
         lab = self._lab_for(state)
@@ -757,7 +783,9 @@ class FakeEngine:
         h = lab.state.lab_hash
         for nid in sorted(lab.running):
             self._pids.setdefault((h, nid), 10_000 + len(self._pids))
-        return {nid: self._pids[(h, nid)] for nid in sorted(lab.running)}
+        return {
+            nid: self._pids[(h, nid)] for nid in sorted(lab.running - self.paused.get(h, set()))
+        }
 
     def node_address(self, pid: int) -> str | None:
         """The first planned IP of the node a fake pid belongs to."""
@@ -782,6 +810,50 @@ class FakeEngine:
             if p == pid and lab is not None and nid in lab.running:
                 return nid
         return None
+
+    # ── what the helpers ask: how the network behaves ──
+    # (``engine.demo`` works it out from the lab; here the test hooks decide)
+    def reaches(self, pid: int, address: str, port: int) -> bool:
+        """An exercise's reach check."""
+        return (address, port) not in self.no_answer and self.node_for_pid(
+            pid
+        ) not in self.unreachable
+
+    def carry(self, pid: int, address: str, port: int = 0, protocol: str = "tcp") -> bool:
+        """Some traffic from a node to an address: does it get there?"""
+        return True
+
+    def tc(self, pid: int, argv: list[str]) -> tuple[int, str]:
+        """A ``tc`` line in a node: exit code and output."""
+        key = (self.node_for_pid(pid) or "", argv[argv.index("dev") + 1] if "dev" in argv else "")
+        if "netem" in argv:
+            if self.no_netem:
+                return 2, "Error: Specified qdisc kind is unknown."
+            self.qdiscs[key] = " ".join(argv)
+        elif self.qdiscs.pop(key, None) is None:
+            return 2, "Error: Cannot delete qdisc with handle of zero."
+        return 0, ""
+
+    def moving(self, lab: _Lab, link: dict[str, Any], busy: set[str]) -> bool:
+        """Whether a link carries traffic now; ``busy``: nodes that send some."""
+        return any(ep["node"] in busy for ep in link["endpoints"])
+
+    def node_processes(self, lab: _Lab, node_id: str) -> list[tuple[str, str]]:
+        """(name, command line) of what was started in a node."""
+        return list(self.fake_procs.get(node_id, [])) + [
+            ("sh", f"sh -lc {e.command}") for e in self.running_execs if e.node_id == node_id
+        ]
+
+    def tap(
+        self, lab: _Lab | None, node_id: str, iface: str, on_frame: Callable[[bytes], None]
+    ) -> Callable[[], None] | None:
+        """Hear the frames on an interface's link; returns how to stop. None: this
+        engine has no frames, so a capture makes up pings."""
+        return None
+
+    def captures(self, argv: list[str], frame: bytes) -> bool:
+        """Whether a tcpdump command line's filter keeps a frame."""
+        return True
 
     async def list_containers(self) -> list[ContainerRef]:
         out = [
@@ -854,10 +926,9 @@ class FakeEngine:
 def make_engine(name: str, *, docker_timeout_s: float = 300):
     """Engine factory used by the app (``Settings.engine``)."""
     if name == "fake":
-        engine = FakeEngine()
-        engine.build_delay = 0.5  # visible progress when driving the UI
-        engine.traffic_interval = 1.0  # iperf3 reports once a second, as it does for real
-        return engine
+        from engine.demo.engine import DemoEngine
+
+        return DemoEngine()
     from engine.kathara.engine import KatharaEngine
 
     return KatharaEngine(docker_timeout_s=docker_timeout_s)

@@ -295,9 +295,6 @@ export interface TopologyData {
   [key: string]: unknown;
 }
 
-// An empty topology — the default app state (no bundled demo network).
-export const emptyTopology: TopologyData = { sites: [], siteConnections: [] };
-
 export function createEmptyTopology(name?: string): TopologyData {
   return { name, sites: [], siteConnections: [], view: { version: 2 } };
 }

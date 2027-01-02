@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from types import SimpleNamespace
 
 from fastapi import FastAPI
@@ -42,13 +43,14 @@ from api import (
 )
 from api import pulse as pulse_api
 from api.errors import install_error_handlers
+from api.request_log import hide_tokens
 from config import API_VERSION, Settings, get_settings
-from db.migrations import run_migrations
+from db.migrations import head_revision, run_migrations
 from db.models import Job
 from db.session import make_engine, make_session_factory
 from engine.base import DeploymentEngine, EngineState
 from engine.fake import make_engine as make_deployment_engine
-from services import accounts, capture, lessons, link_conditions, reconcile
+from services import accounts, backups, capture, demo, lessons, link_conditions, reconcile
 from services import background as background_service
 from services import benchmark as benchmark_service
 from services import monitor as monitor_service
@@ -57,8 +59,10 @@ from services import scenario as scenario_service
 from services import traffic as traffic_service
 from services.agent import mcp as agent_mcp
 from services.agent import runner as agent_runner
+from services.ai_student import AiStudent
 from services.artifacts import ArtifactStore
 from services.checkpoints import Checkpoints
+from services.class_live import ClassLive
 from services.datasets import build as dataset_build
 from services.datasets import recording as dataset_recording
 from services.deployment import register_handlers
@@ -70,6 +74,7 @@ from services.live import LiveHub
 from services.registries import RegistryManager
 from services.sources import Sources
 from services.submissions import Submissions
+from services.terminals import Terminals
 
 # Job kinds whose artifacts are kept until deleted, never garbage-collected
 # (datasets: a recording's pcaps and ledger, a build's tables).
@@ -102,9 +107,11 @@ log = logging.getLogger(__name__)
 def create_app(settings: Settings | None = None, engine: DeploymentEngine | None = None) -> FastAPI:
     settings = settings or get_settings()
     logging.basicConfig(level=settings.log_level.upper())
+    hide_tokens()
     settings.ensure_dirs()
     settings.ensure_instance_id()
 
+    backups.before_upgrade(settings, head=head_revision())
     run_migrations(settings.database_url)
     session_factory = make_session_factory(make_engine(settings.database_url))
     with session_factory() as db:
@@ -138,6 +145,9 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     runner.submissions = Submissions(settings.submissions_dir, runner)
     runner.submissions.register()
     runner.exercises = ExerciseRuns(runner)
+    runner.ai_student = AiStudent(runner)
+    runner.classes = ClassLive(runner)
+    runner.terminals = Terminals()
     image_manager = ImageManager(settings, runner, Sources(settings, node_catalog.sources()))
     image_manager.register()
     runner.images = image_manager
@@ -198,8 +208,20 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
             # Lesson copies retired before a restart: destroy and delete them.
             if retired := lessons.resume(runner, engine):
                 log.info("Settling %d retired lesson cop(ies)", retired)
+        longest_pause = timedelta(minutes=settings.class_pause_max_minutes)
+        always = [
+            asyncio.create_task(backups.daily(settings), name="daily-backup"),
+            asyncio.create_task(runner.classes.watch(longest_pause), name="class-pauses"),
+        ]
+        if settings.demo:
+            demo.start(runner)
+            always.append(asyncio.create_task(demo.attend(runner), name="demo-class"))
         yield
+        for task in always:
+            task.cancel()
         runner.exercises.cancel_all()
+        runner.ai_student.cancel_all()
+        await runner.terminals.shutdown()
         # Long builds are cancelled rather than awaited, so a restart (or a dev
         # reload) does not hang on them; everything else finishes.
         await runner.shutdown(cancel_kinds=SHUTDOWN_CANCEL_KINDS, stop_kinds=SHUTDOWN_STOP_KINDS)
@@ -221,6 +243,7 @@ def create_app(settings: Settings | None = None, engine: DeploymentEngine | None
     app.state.artifacts = artifacts
     app.state.live = runner.live
     app.state.pulse = pulse
+    app.state.terminals = runner.terminals
     app.state.login_limiter = accounts.LoginLimiter()
 
     app.add_middleware(

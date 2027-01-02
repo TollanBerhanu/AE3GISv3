@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { IconButton } from './IconButton';
 import { LAYER } from './layers';
+import { useReturnFocus } from './returnFocus';
 
 export const DialogRoot = RDialog.Root;
 export const DialogTrigger = RDialog.Trigger;
@@ -21,11 +22,14 @@ export interface DialogContentProps extends Omit<React.ComponentProps<typeof RDi
 
 const sizes: Record<string, string> = { sm: '360px', md: '460px', lg: '620px', xl: '820px' };
 
-export function DialogContent({ title, description, size = 'md', hideClose, footer, flush, className, children, ...props }: DialogContentProps) {
+export function DialogContent({ title, description, size = 'md', hideClose, footer, flush, className, children, onOpenAutoFocus, onCloseAutoFocus, ...props }: DialogContentProps) {
+  const focus = useReturnFocus();
   const width = sizes[size] ?? size;
   return (
     <RDialog.Portal>
-      <RDialog.Overlay className={cn("fixed inset-0 bg-black/50 backdrop-blur-[1px] animate-fade", LAYER.overlay)} />
+      {/* It fades rather than goes: the second click of a double click lands on it, not on
+          what is below. */}
+      <RDialog.Overlay className={cn("fixed inset-0 bg-black/50 backdrop-blur-[1px] animate-fade data-[state=closed]:[animation:ae-fade-out_250ms_ease-in_forwards]", LAYER.overlay)} />
       <RDialog.Content
         className={cn(
           'fixed left-1/2 top-1/2 flex max-h-[85vh] w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col',
@@ -34,6 +38,8 @@ export function DialogContent({ title, description, size = 'md', hideClose, foot
           className,
         )}
         style={{ maxWidth: width }}
+        onOpenAutoFocus={(e) => { focus.remember(); onOpenAutoFocus?.(e); }}
+        onCloseAutoFocus={(e) => { onCloseAutoFocus?.(e); focus.giveBack(e); }}
         {...props}
       >
         <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-3.5">

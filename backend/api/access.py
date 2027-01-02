@@ -27,15 +27,16 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import Depends, WebSocket
+from fastapi import Depends, Request, WebSocket
 from sqlalchemy.orm import Session
 
 from api.deps import get_db
-from api.errors import Forbidden, NotFound
+from api.errors import Conflict, Forbidden, NotFound
 from auth import current_identity, ws_identity
 from db.models import AgentChat, Job, Topology
 from services.accounts import Identity, teacher_of
 from services.agent import access as agent_access
+from services.class_live import refuse_while_paused
 
 # Topology-less job kinds any signed-in caller may read (a deploy's images step
 # joins builds; the UI follows their logs).
@@ -93,10 +94,26 @@ def visible_topology(
 
 def owned_topology(
     topology_id: str,
+    request: Request,
     db: Session = Depends(get_db),
     identity: Identity = Depends(current_identity),
 ) -> Topology:
-    return check_own(db, identity, db.get(Topology, topology_id))
+    """The topology, for who may change it. While their class is paused a student only
+    looks and saves (PUT); what acts on a lab or an exercise is 409 ``class_paused``."""
+    topo = check_own(db, identity, db.get(Topology, topology_id))
+    if request.method not in ("GET", "HEAD", "PUT"):
+        refuse_while_paused(db, identity)
+    return topo
+
+
+def lesson_of(db: Session, identity: Identity, topo: Topology) -> Topology:
+    """The lesson a copy was taken from, if the caller may still have it."""
+    source = db.get(Topology, topo.source_id) if topo.source_id else None
+    if source is None or not can_view(db, identity, source):
+        raise Conflict(
+            "This topology is not a copy of a topology published to you", code="no_source"
+        )
+    return source
 
 
 def check_job(db: Session, identity: Identity, job: Job | None, *, write: bool) -> Job:
@@ -149,20 +166,22 @@ WS_UNAUTHORIZED = 4003
 WS_NOT_FOUND = 4004
 
 
-async def ws_access(websocket: WebSocket, token: str | None, topology_id: str) -> int:
-    """0 when the caller may use the topology's WebSockets (own level), else
+async def ws_access(
+    websocket: WebSocket, token: str | None, topology_id: str
+) -> tuple[int, Identity | None]:
+    """0 and the caller when they may use the topology's WebSockets (own level), else
     the close code: 4003 for a missing or bad token, 4004 when the topology is
     not theirs (or does not exist)."""
 
-    def check() -> int:
+    def check() -> tuple[int, Identity | None]:
         with websocket.app.state.session_factory() as db:
             identity = ws_identity(websocket, token, db)
             if identity is None:
-                return WS_UNAUTHORIZED
+                return WS_UNAUTHORIZED, None
             topo = db.get(Topology, topology_id)
             if topo is not None and not can_own(db, identity, topo):
-                return WS_NOT_FOUND
-            return 0
+                return WS_NOT_FOUND, None
+            return 0, identity
 
     return await asyncio.to_thread(check)
 
@@ -192,7 +211,7 @@ async def ws_chat_guard(websocket: WebSocket, token: str | None, chat_id: str) -
 
 async def ws_guard(websocket: WebSocket, token: str | None, topology_id: str) -> bool:
     """Close the upgrade (before accepting) unless ``ws_access`` allows it."""
-    code = await ws_access(websocket, token, topology_id)
+    code, _ = await ws_access(websocket, token, topology_id)
     if code:
         await websocket.close(
             code=code, reason="Forbidden" if code == WS_UNAUTHORIZED else "Not found"

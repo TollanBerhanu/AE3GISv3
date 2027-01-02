@@ -1,7 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import { computeTreeLayout, computeCircleLayout, computeGridLayout } from '../algorithms';
 import { nextFreePosition, boundsOf } from '../placement';
-import { scopeLayoutEdges } from '../scope';
+import { layoutScope, scopeLayoutEdges } from '../scope';
+import { applyCatalog } from '@/catalog/catalog';
+import { CATALOG } from '@/test/catalogFixture';
 import type { TopologyData } from '@/types/topology';
 
 const box = (id: string) => ({ id, width: 100, height: 50 });
@@ -24,6 +26,16 @@ describe('layout algorithms', () => {
     const nodes = ['a', 'b', 'c', 'd', 'e'].map(box);
     const pos = computeCircleLayout(nodes);
     expect(new Set([...pos.values()].map((p) => `${p.x.toFixed(0)},${p.y.toFixed(0)}`)).size).toBe(5);
+  });
+
+  it('circle layout keeps large boxes apart, whatever their sizes', () => {
+    const sizes: Record<string, [number, number]> = { hub: [440, 330], wide: [900, 290], tall: [300, 600], a: [280, 250], b: [440, 330] };
+    const nodes = Object.entries(sizes).map(([id, [width, height]]) => ({ id, width, height }));
+    const pos = computeCircleLayout(nodes, ['wide', 'tall', 'a', 'b'].map((t) => ({ source: 'hub', target: t })));
+    for (const [i, a] of nodes.entries()) for (const b of nodes.slice(i + 1)) {
+      const [p, q] = [pos.get(a.id)!, pos.get(b.id)!];
+      expect(p.x < q.x + b.width && q.x < p.x + a.width && p.y < q.y + b.height && q.y < p.y + a.height, `${a.id} on ${b.id}`).toBe(false);
+    }
   });
 
   it('grid layout is row-major', () => {
@@ -67,5 +79,43 @@ describe('scope layout edges', () => {
     // Two legs between the same pair of subnets give one layout edge.
     expect(scopeLayoutEdges(topology, { level: 'site', siteId: 's' })).toEqual([{ source: 'it', target: 'ot' }]);
     expect(scopeLayoutEdges(topology, { level: 'root' })).toEqual([]);
+  });
+});
+
+describe('a layout asked for with groups expanded', () => {
+  beforeAll(() => applyCatalog({ ...CATALOG, types: { ...CATALOG.types, switch: { ...CATALOG.types.router, role: 'switch' } } }));
+  const device = (id: string, type: string, y: number) => ({ id, name: id, type, ip: '', position: { x: 0, y } });
+  // As the editor stacks new devices: the server between its router and switch.
+  const topology = {
+    siteConnections: [],
+    sites: [{
+      id: 's', name: 's', location: '', position: { x: 0, y: 0 }, subnetConnections: [{ id: 'l', from: 'a', to: 'b' }],
+      subnets: ['a', 'b'].map((n) => ({
+        id: n, name: n, cidr: '', gateway: '', position: { x: 0, y: 0 },
+        containers: [device(`${n}-router`, 'router', 0), device(`${n}-web`, 'web-server', 100), device(`${n}-switch`, 'switch', 200)],
+        connections: [{ id: `${n}1`, from: `${n}-router`, to: `${n}-switch` }, { id: `${n}2`, from: `${n}-web`, to: `${n}-switch` }],
+      })),
+    }],
+  } as unknown as TopologyData;
+  const site = { level: 'site', siteId: 's' } as const;
+
+  it('puts the devices of expanded subnets in order too, and leaves the others alone', () => {
+    const pos = layoutScope(topology, site, 'tree', { expanded: { a: true }, inside: true });
+    const y = (id: string) => pos.get(id)!.y;
+    expect(y('a-router')).toBeLessThan(y('a-switch'));
+    expect(y('a-switch')).toBeLessThan(y('a-web'));
+    expect(pos.has('b-web')).toBe(false);
+  });
+
+  it('reaches through expanded sites, and makes room for what it arranged', () => {
+    const expanded = { s: true, a: true, b: true } as const;
+    const pos = layoutScope(topology, { level: 'root' }, 'tree', { expanded, inside: true });
+    expect(pos.get('b-switch')!.y).toBeLessThan(pos.get('b-web')!.y);
+    const devices = ['a-router', 'a-switch', 'a-web'].map((id) => pos.get(id)!.y);
+    expect(Math.abs(pos.get('b')!.y - pos.get('a')!.y)).toBeGreaterThan(Math.max(...devices) - Math.min(...devices));
+  });
+
+  it('moves only the scope’s own children otherwise', () => {
+    expect([...layoutScope(topology, site, 'tree', { expanded: { a: true } }).keys()].sort()).toEqual(['a', 'b']);
   });
 });

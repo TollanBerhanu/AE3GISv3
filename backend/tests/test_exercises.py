@@ -13,12 +13,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from api.schemas import ExerciseIn
 from db.models import Exercise, ExerciseTry
 from domain import exercises as domain
 from domain import pulse
 from engine.fake import FakeEngine
 from main import create_app
-from services import exercise_runs
+from services import exercise_runs, exercises
 from services import pulse as pulse_service
 from tests.agent_helpers import call_tool, identity_of
 from tests.conftest import ADMIN_PASSWORD, TWO_SUBNETS, Classroom, make_settings
@@ -195,6 +196,41 @@ def test_only_what_decides_a_goal_changes_its_key():
     assert domain.goal_key(goal) != domain.goal_key(other)
 
 
+def test_an_answer_is_compared_again_when_what_is_accepted_changes(school):
+    """Adding a spelling takes nothing from who had it right, and credits who wrote that."""
+    ana, ben = school.opened_by("ana", deploy=False), school.opened_by("ben", deploy=False)
+    for who, text in ((ana, "23 secret"), (ben, "TCP 23")):
+        who.deploy()
+        who.do("/start")
+        who.post("/goals/g3/answer", {"answer": text})
+    met_at = ana.goals()["g3"]["met_at"]
+    assert met_at and ben.goals()["g3"]["outcome"] == "unmet"
+
+    school.edit(lambda e: e["goals"][2].update(answers=["23 SECRET", "tcp 23"]))
+    assert ana.goals()["g3"]["met_at"] == met_at and ana.goals()["g3"]["met"]
+    assert ben.goals()["g3"]["met"]
+    row = school.progress()["ana"]["tries"][0]["goals"][2]
+    assert (row["met"], row["tries"]) == (True, 1)
+    # A submitted try keeps what it was worth, whatever is accepted later.
+    assert ben.submit()["goals"][2]["met"]
+    # Taken off the list, it is not right any more: it can be answered again.
+    school.edit(lambda e: e["goals"][2].update(answers=["telnet"]))
+    g3 = ana.goals()["g3"]
+    assert (g3["met"], g3["outcome"], g3["answer"]) == (False, "unmet", "23 secret")
+    assert ben.goals()["g3"]["met"]
+
+
+def test_an_answer_the_instructor_took_stays_when_what_is_accepted_changes():
+    goal = {"id": "g", "kind": "answer", "answers": ["22"]}
+    taken = {"key": domain.goal_key(goal), "answer": "ssh", "met_at": "t", "met_by": "instructor"}
+    assert domain.met({**goal, "answers": ["22", "tcp/22"]}, taken)
+    pick = {"id": "g", "kind": "choice", "choices": ["Telnet", "SSH"], "answers": ["SSH"]}
+    picked = {"key": domain.goal_key(pick), "answer": "SSH", "met_at": "t", "met_by": "answer"}
+    # Picked among other choices: neither right nor wrong now.
+    new = {**pick, "choices": ["Telnet", "SSH v2"], "answers": ["SSH v2"]}
+    assert not domain.met(new, picked) and "outcome" not in domain.current(new, picked)
+
+
 def test_time_per_goal_counts_from_the_one_before():
     t0 = datetime(2026, 1, 1, tzinfo=UTC)
     at = lambda m: t0 + timedelta(minutes=m)  # noqa: E731
@@ -241,7 +277,7 @@ def test_a_student_works_through_an_exercise(school, fake_engine):
     ana.post("/goals/g4/answer", {"answer": "It is in clear text"})
     ana.post("/goals/g4/answer", {"answer": "Anyone can read it"})
     assert ana.goals()["g4"]["answer"] == "Anyone can read it"
-    assert school.progress()["ana"]["first"]["goals"][3]["to_read"]
+    assert not school.progress()["ana"]["tries"][0]["goals"][3]["to_read"]  # still writing
 
     done = ana.submit()
     assert done["current_try"]["submitted_at"]
@@ -256,30 +292,123 @@ def test_a_student_works_through_an_exercise(school, fake_engine):
         assert (r.status_code, r.json()["code"]) == (409, "submitted")
 
 
+def test_a_lesson_says_how_many_exercises_it_has(school):
+    ana = school.opened_by("ana", deploy=False)
+    rows = ana.client.get("/api/v1/topologies", headers=ana.headers).json()
+    assert {r["id"]: r["exercises"] for r in rows} == {school.lesson: 1, ana.id: 1}
+
+
 def test_hints_are_free_and_noted(school):
     ana = school.opened_by("ana")
     ana.do("/start")
     assert ana.goals()["g1"]["has_hint"] and ana.goals()["g1"]["hint"] is None
     assert ana.post("/goals/g1/hint")["goals"][0]["hint"] == "SECRET hint one"
     ana.post("/goals/g2/hint", status=404)  # it has none
-    row = school.progress()["ana"]["first"]["goals"]
+    row = school.progress()["ana"]["tries"][0]["goals"]
     assert row[0]["hint_at"] and not row[1]["hint_at"]
 
 
-def test_starting_over_keeps_the_first_try_and_the_latest(school):
+def test_starting_over_keeps_every_try(school):
+    """One between the first and the latest used to vanish with what was said about it."""
     ana = school.opened_by("ana")
     ana.do("/start")
     assert ana.do("/start")["current_try"]["number"] == 1  # a second click
     ana.do("/check")
     ana.submit()
     for number in (2, 3):
-        assert ana.do("/start")["current_try"]["number"] == number
-        assert not any(g["met"] for g in ana.view()["goals"])
+        view = ana.do("/start")
+        assert view["current_try"]["number"] == number
+        assert not any(g["met"] for g in view["goals"])
         if number == 2:
+            ana.post("/goals/g4/answer", {"answer": "In clear text"})
             ana.submit()
-    row = school.progress()["ana"]
-    assert (row["first"]["number"], row["first"]["met"]) == (1, 1)
-    assert (row["latest"]["number"], row["latest"]["submitted_at"]) == (3, None)
+    tries = school.progress()["ana"]["tries"]
+    assert [(t["number"], t["met"], bool(t["submitted_at"])) for t in tries] == [
+        (1, 1, True),
+        (2, 1, True),  # Submit looked at the lab
+        (3, 0, False),
+    ]
+    # Two tries handed in, of one exercise.
+    (student,) = school.client.get("/api/v1/class/students", headers=school.tess).json()["students"]
+    assert student["submitted"] == 1
+    # What they handed in stays theirs to read, and what was said about it. Without what
+    # starting over closed again: the hints and explanations.
+    assert review(school, ana, 2, "g4", met=True, comment="Exactly") == 204
+    second, first = ana.view()["earlier"]
+    assert (first["number"], first["met"], second["number"], second["met"]) == (1, 1, 2, 2)
+    g4 = second["goals"][3]
+    assert (g4["answer"], g4["comment"], g4["new"]) == ("In clear text", "Exactly", True)
+    assert "SECRET" not in json.dumps(ana.view()["earlier"])
+
+
+def test_only_so_many_tries_are_kept(school, monkeypatch):
+    monkeypatch.setattr(exercises, "KEEP_TRIES", 4)
+    ana = school.opened_by("ana")
+    for _ in range(6):
+        ana.do("/start")
+        ana.submit()
+    assert [t["number"] for t in school.progress()["ana"]["tries"]] == [1, 4, 5, 6]
+
+
+def review(school, student, number: int, goal: str, **body) -> int:
+    uid = school.room.ids[student.name]
+    return school.client.put(
+        f"/api/v1/exercises/{school.ex}/progress/{uid}/goals/{goal}",
+        json={"number": number, **body},
+        headers=school.tess,
+    ).status_code
+
+
+def test_a_student_hears_that_their_work_was_looked_at(school, monkeypatch):
+    ana, ben = school.opened_by("ana"), school.opened_by("ben", deploy=False)
+    ana.do("/start")
+    ana.post("/goals/g4/answer", {"answer": "In clear text"})
+    ana.do("/check")
+    ana.submit()
+
+    def feedback(who=ana) -> list[dict]:
+        return school.client.get("/api/v1/class/now", headers=who.headers).json()["feedback"]
+
+    def work(who=ana) -> dict | None:
+        rows = school.client.get("/api/v1/topologies", headers=who.headers).json()
+        return next(t["work"] for t in rows if t["id"] == school.lesson)
+
+    assert feedback() == [] and work(ben) is None
+    assert work() == {"handed_in": 1, "in_progress": 0, "met": 1, "total": 4, "feedback": 0}
+    assert not ana.goals()["g4"]["reviewed"]
+    assert review(school, ana, 1, "g4", met=False, comment="Who can read it?") == 204
+    # Their exercise has it at once; they are called when the instructor is done.
+    assert ana.goals()["g4"]["new"] and ana.goals()["g4"]["reviewed"]
+    assert feedback() == []
+    monkeypatch.setattr(exercises, "FEEDBACK_AFTER", timedelta(0))
+    (told,) = feedback()
+    assert (told["number"], told["met"], told["total"], told["comments"]) == (1, 1, 4, 1)
+    assert told["topology_id"] == school.lesson and feedback(ben) == [] and work()["feedback"] == 1
+
+    # Said after what they read: still new.
+    assert review(school, ana, 1, "g2", met=True) == 204
+    read = {"exercise_id": school.ex, "number": 1, "until": told["at"]}
+    url = "/api/v1/class/now/feedback"
+    (told,) = school.client.put(url, json=read, headers=ana.headers).json()["feedback"]
+    assert (told["met"], told["comments"]) == (2, 0)
+    assert not ana.goals()["g4"]["new"] and ana.goals()["g2"]["new"]
+    read["until"] = told["at"]
+    assert school.client.put(url, json=read, headers=ana.headers).json()["feedback"] == []
+    assert ana.goals()["g4"]["comment"] == "Who can read it?"
+
+    # Practice changes nothing about what their lessons say of them.
+    ana.do("/start")
+    assert work() == {"handed_in": 1, "in_progress": 0, "met": 2, "total": 4, "feedback": 0}
+    ana.submit()
+    assert work() == {"handed_in": 1, "in_progress": 0, "met": 2, "total": 4, "feedback": 0}
+
+    # Nobody reads it for somebody else, and it isn't about a lesson they can't open.
+    assert school.client.put(url, json=read, headers=ben.headers).status_code == 404
+    assert school.client.put(url, json=read, headers=school.tess).status_code == 409
+    review(school, ana, 1, "g1", comment="Good")
+    assert len(feedback()) == 1
+    school.publish(False)
+    assert feedback() == []
 
 
 def test_a_time_limit_marks_and_never_locks(school, classroom_app):
@@ -296,7 +425,166 @@ def test_a_time_limit_marks_and_never_locks(school, classroom_app):
     # The limit is the one it was submitted under.
     school.edit(lambda e: e.update(time_limit_min=60))
     assert ana.view()["current_try"]["over_by_s"] >= 118
-    assert school.progress()["ana"]["first"]["over_by_s"] >= 118
+    assert school.progress()["ana"]["tries"][0]["over_by_s"] >= 118
+
+
+# ── multiple choice ─────────────────────────────────────────────────────
+
+CHOICE = {
+    "id": "c1",
+    "title": "Which one is encrypted?",
+    "kind": "choice",
+    "choices": ["Telnet", "SSH", "FTP"],
+    "answers": ["ssh"],
+    "explanation": "SECRET why",
+}
+CHOICES = {
+    **CHOICE,
+    "id": "c2",
+    "title": "Which are not?",
+    "choices": ["Telnet", "SSH", "FTP"],
+    "answers": ["FTP", "Telnet"],
+}
+
+
+def test_a_choice_is_right_only_as_a_whole(classroom, fake_engine):
+    school = School(classroom, fake_engine, {"title": "Pick", "goals": [CHOICE, CHOICES]})
+    ana = school.opened_by("ana", deploy=False)
+    view = ana.do("/start")
+    one, many = view["goals"]
+    assert one["choices"] == ["Telnet", "SSH", "FTP"]
+    assert (one["pick_many"], many["pick_many"]) == (False, True)
+
+    answer = lambda goal, text, status=200: ana.post(  # noqa: E731
+        f"/goals/{goal}/answer", {"answer": text}, status=status
+    )
+    answer("c1", "Telnet")
+    assert ana.goals()["c1"]["outcome"] == "unmet"
+    assert answer("c1", "Telnet\nSSH", 422)["code"] == "not_a_choice"  # one is right: pick one
+    assert answer("c1", "Rlogin", 422)["code"] == "not_a_choice"
+    answer("c1", "SSH")
+    assert ana.goals()["c1"]["met"] and ana.goals()["c1"]["explanation"] == "SECRET why"
+
+    for wrong in ("Telnet", "Telnet\nSSH\nFTP"):
+        answer("c2", wrong)
+        assert ana.goals()["c2"]["outcome"] == "unmet"
+    answer("c2", "ftp\ntelnet")  # in any order
+    assert ana.goals()["c2"]["met"] and ana.goals()["c2"]["answer"] == "Telnet\nFTP"
+    row = school.progress()["ana"]["tries"][0]["goals"][1]
+    assert (row["met_by"], row["tries"]) == ("answer", 3)
+
+    # A submitted try still says what there was to pick, whatever the author does since.
+    ana.submit()
+    school.edit(lambda e: e["goals"][1].update(choices=["A", "B"], answers=["A"]))
+    kept = ana.goals()["c2"]
+    assert kept["met"] and kept["pick_many"] and kept["choices"] == ["Telnet", "SSH", "FTP"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"choices": ["Only one"], "answers": ["Only one"]},
+        {"choices": ["Same", " same "], "answers": ["Same"]},
+        {"answers": []},
+        {"answers": ["Rlogin"]},
+    ],
+)
+def test_a_choice_needs_choices_and_a_right_one(school, bad):
+    body = {"title": "Pick", "goals": [{**CHOICE, **bad}]}
+    url = f"/api/v1/topologies/{school.lesson}/exercises"
+    assert school.client.post(url, json=body, headers=school.tess).status_code == 422
+
+
+# ── results only at Submit ──────────────────────────────────────────────
+
+
+@pytest.fixture
+def sealed(classroom, fake_engine) -> School:
+    """An exercise that says nothing before Submit, with one goal of each kind."""
+    goals = [*copy.deepcopy(EXERCISE["goals"]), CHOICE]
+    goals[0]["hold"] = True
+    fake_engine.exec_results[CHECK] = MET
+    return School(
+        classroom,
+        fake_engine,
+        {**EXERCISE, "goals": goals, "results_at_submit": True, "tutor_allowed": True},
+    )
+
+
+def test_nothing_says_what_is_met_before_submit(sealed, classroom_app):
+    ana = sealed.opened_by("ana")
+    assert ana.do("/start")["results_at_submit"]
+    seen = []
+    for text in ("22", "telnet SECRET", "again"):  # wrong, right, wrong: all look the same
+        seen.append(ana.post("/goals/g3/answer", {"answer": text})["goals"][2])
+    for text in ("Telnet", "SSH"):
+        seen.append(ana.post("/goals/c1/answer", {"answer": text})["goals"][4])
+    for g in seen:
+        quiet = (g["met"], g["met_at"], g["outcome"], g["problem"], g["explanation"], g["lost"])
+        assert quiet == (False, None, None, None, None, False)
+    assert ana.post("/check", status=409)["code"] == "results_at_submit"
+    # Nor does the tutor, who reads less than the student.
+    me = identity_of(classroom_app, sealed.room.ids["ana"])
+    says = call_tool(ana.client, classroom_app, "get_exercises", me, topology_id=ana.id).text
+    assert "[x]" not in says and "[ ]" not in says and "once it is submitted" in says
+    # The instructor sees what they said last: the first answer was changed to a wrong one.
+    rows = {g["id"]: g for g in sealed.progress()["ana"]["tries"][0]["goals"]}
+    assert not rows["g3"]["met"] and rows["g3"]["answer"] == "again"
+    assert rows["c1"]["met"] and rows["c1"]["tries"] == 1
+    # An answer can be taken back.
+    assert ana.post("/goals/c1/answer", {"answer": ""})["goals"][4]["answer"] is None
+
+    done = ana.submit()
+    met = {g["id"]: g["met"] for g in done["goals"]}
+    assert met == {"g1": True, "g2": True, "g3": False, "g4": False, "c1": False}
+    assert done["goals"][2]["outcome"] == "unmet" and done["goals"][4]["explanation"]
+
+
+def test_the_tutor_is_told_that_a_tick_is_from_when_it_was_checked(
+    classroom, fake_engine, classroom_app
+):
+    fake_engine.exec_results[CHECK] = MET
+    room = School(classroom, fake_engine, {**EXERCISE, "tutor_allowed": True})
+    ana = room.opened_by("ana")
+    me = identity_of(classroom_app, room.room.ids["ana"])
+
+    def says():
+        return call_tool(ana.client, classroom_app, "get_exercises", me, topology_id=ana.id).text
+
+    ana.do("/start")
+    assert "was true when it was checked" not in says()
+    ana.do("/check")
+    assert "[x]" in says() and "was true when it was checked" in says()
+
+
+def test_sealed_goals_are_what_the_lab_is_like_at_submit(sealed, fake_engine):
+    ana = sealed.opened_by("ana")
+    ana.do("/start")
+    # A goal that couldn't be looked at is the only thing it is held back for.
+    fake_engine.exec_results[CHECK] = (127, "not found")
+    held = ana.do("/submit")
+    assert held["current_try"]["submitted_at"] is None
+    assert [g["outcome"] for g in held["goals"]] == [None, "error", None, None, None]
+    assert not any(g["met"] for g in held["goals"])
+    # g1 was fine at the first press and isn't any more: only the last look counts.
+    fake_engine.exec_results[CHECK] = MET
+    fake_engine.unreachable.add("hB")
+    done = ana.do("/submit")
+    assert done["current_try"]["submitted_at"]
+    assert [g["met"] for g in done["goals"][:2]] == [False, True]
+    assert not done["goals"][0]["lost"]
+
+
+def test_sealed_goals_without_a_lab_are_not_checked_and_it_says_so(sealed):
+    ana = sealed.opened_by("ana")
+    ana.do("/start")
+    ana.lab("destroy")
+    held = ana.do("/submit")
+    assert held["current_try"]["submitted_at"] is None
+    assert "isn't deployed" in held["goals"][0]["problem"]
+    done = ana.submit()
+    assert done["current_try"]["submitted_at"] and not any(g["met"] for g in done["goals"])
+    assert sealed.progress()["ana"]["tries"][0]["goals"][0]["problem"] == "no_lab"
 
 
 # ── checks that can't run ───────────────────────────────────────────────
@@ -313,6 +601,29 @@ def quick(tmp_path, fake_engine):
         yield School(Classroom(c, app), fake_engine, plain())
 
 
+def test_a_check_waits_until_a_new_lab_has_settled(quick, fake_engine):
+    """Right after a deploy "can't reach" would be met by a server still starting."""
+    quick.edit(
+        lambda e: e["goals"][0].update(
+            check={"type": "reach", "node": "hB", "to": "hA", "blocked": True}
+        )
+    )
+    settings = quick.room.app.state.settings
+    ana = quick.opened_by("ana")
+    ana.do("/start")
+    settings.exercise_settle_seconds = 1.5
+    fake_engine.unreachable.add("hB")  # not up yet
+    ana.lab("destroy")
+    ana.deploy()
+    ana.post("/check")
+    fake_engine.unreachable.clear()  # it is, before the lab has settled
+    quick.room.wait()
+    assert not ana.goals()["g"]["met"]
+    settings.exercise_settle_seconds = 0
+    fake_engine.unreachable.add("hB")
+    assert ana.do("/check")["goals"][0]["met"]
+
+
 @pytest.mark.parametrize(
     ("result", "says"),
     [((None, ""), "too long"), ((127, "sh: do-it: not found"), "lacks a command")],
@@ -323,7 +634,7 @@ def test_a_check_that_could_not_run_is_not_a_failed_goal(quick, fake_engine, res
     fake_engine.exec_results["do-it"] = result
     goal = ana.do("/check")["goals"][0]
     assert goal["outcome"] == "error" and says in goal["problem"]
-    row = quick.progress()["ana"]["first"]["goals"][0]
+    row = quick.progress()["ana"]["tries"][0]["goals"][0]
     assert row["tries"] == 0 and not row["met"]
     # It counts again as soon as it can run.
     fake_engine.exec_results["do-it"] = (0, "")
@@ -383,6 +694,8 @@ def test_a_lab_going_down_during_a_check_meets_nothing(quick, fake_engine):
 def test_a_second_click_joins_the_check(quick, fake_engine):
     ana = quick.opened_by("ana")
     ana.do("/start")
+    # Long enough for three requests on a slow machine.
+    quick.room.app.state.settings.exercise_check_max_seconds = 3
     fake_engine.exec_results["do-it"] = (None, "")
     fake_engine.calls.clear()
     assert ana.post("/check")["busy"] and ana.post("/check")["busy"]
@@ -423,7 +736,7 @@ def held(classroom, fake_engine) -> Student:
 
 
 def _result(ana: Student) -> tuple[int, str | None]:
-    row = ana.school.progress()["ana"]["first"]
+    row = ana.school.progress()["ana"]["tries"][0]
     return row["met"], row["goals"][0]["held"]
 
 
@@ -451,6 +764,13 @@ def test_a_goal_broken_later_sends_the_student_back(held, fake_engine):
     goal = held.do("/check")["goals"][0]
     assert (goal["met"], goal["lost"], goal["met_at"]) == (True, False, first)
     assert held.do("/submit")["current_try"]["submitted_at"]
+
+
+def test_a_check_looks_again_at_what_has_to_hold(held, fake_engine):
+    fake_engine.exec_results["do-it"] = (1, "")
+    fake_engine.exec_results["once"] = (1, "")
+    goals = held.do("/check")["goals"]
+    assert [(g["met"], g["lost"]) for g in goals] == [(False, True), (True, False)]
 
 
 def test_submitting_anyway_tells_the_instructor(held, fake_engine):
@@ -749,6 +1069,44 @@ def test_testing_again_tests_the_traffic_as_it_is_now(classroom, fake_engine):
         assert live_traffic(school.client, school.tess, school.lesson) == [service]
 
 
+def test_a_lesson_says_who_handed_in_and_what_is_left_to_read(school):
+    def results(who=None) -> dict | None:
+        r = school.client.get("/api/v1/topologies", headers=who or school.tess)
+        found = {t["id"]: t["results"] for t in r.json()}[school.lesson]
+        if found and who is None:
+            each = found.pop("exercises")
+            assert [e["title"] for e in each] == ["Close telnet", "Plain"]
+            assert found["to_read"] == sum(e["to_read"] for e in each)
+            assert each[1]["submitted"] == each[1]["to_read"] == 0
+        return found
+
+    school.create(plain())
+    assert results() is None
+    ana, ben = school.opened_by("ana"), school.opened_by("ben")
+    ana.do("/start")
+    ben.do("/start")
+    assert results() == {"submitted": 0, "to_read": 0}
+    ana.post("/goals/g4/answer", {"answer": "Anyone can read it"})
+    assert results() == {"submitted": 0, "to_read": 0}  # may still be typing
+    ana.submit()
+    assert results() == {"submitted": 1, "to_read": 1}
+    ana.do("/start")  # starting over is the same student
+    ana.post("/goals/g4/answer", {"answer": "No encryption"})
+    ana.submit()
+    assert results() == {"submitted": 1, "to_read": 2}
+    for number in (1, 2):
+        school.client.put(
+            f"/api/v1/exercises/{school.ex}/progress/{school.room.ids['ana']}/goals/g4",
+            json={"number": number, "met": number == 2},
+            headers=school.tess,
+        )
+    assert results() == {"submitted": 1, "to_read": 0}
+    # The class's business, not a student's; nor is a student's copy a lesson.
+    assert results(ana.headers) is None
+    mine = school.client.get("/api/v1/topologies", headers=school.tess).json()
+    assert all(t["results"] is None for t in mine if t["source_id"])
+
+
 # ── secrecy ─────────────────────────────────────────────────────────────
 
 
@@ -826,11 +1184,71 @@ def test_nothing_a_student_can_call_tells_the_answers(school, classroom_app, fak
         args = args if tool == "get_job" else {**args, "topology_id": ana.id}
         out = call_tool(ana.client, classroom_app, tool, me, **args)
         assert not out.is_error, out.text
-        assert "SECRET" not in out.text + json.dumps(out.data, default=str), tool
-    assert (
-        "Telnet is off"
-        in call_tool(ana.client, classroom_app, "get_exercises", me, topology_id=ana.id).text
+        assert not leaks(out.text + json.dumps(out.data, default=str)), tool
+
+
+def test_the_tutor_sees_what_the_student_has_in_front_of_them(school, classroom_app, fake_engine):
+    school.edit(lambda e: e.update(tutor_allowed=True))
+    ana = school.opened_by("ana")
+    me = identity_of(classroom_app, school.room.ids["ana"])
+
+    def look() -> str:
+        return call_tool(ana.client, classroom_app, "get_exercises", me, topology_id=ana.id).text
+
+    assert "(not started)" in look()
+    ana.do("/start")
+    ana.post("/goals/g3/answer", {"answer": "nope"})
+    ana.post("/goals/g4/answer", {"answer": "Anyone can read it"})
+    before = look()
+    assert "in progress, 0 min on the clock" in before
+    assert before.count("has a hint they haven't opened") == 2  # g1 and g3, never what they say
+    assert before.count("has no hint") == 2  # g2 and g4: unsaid, it sent them looking
+    assert "they answered: nope" in before and "SECRET" not in before
+    assert "their instructor reads it" in before
+    ana.post("/goals/g3/hint")
+    opened = look()
+    assert "hint they opened: SECRET hint three" in opened
+    assert "SECRET" not in opened.replace("SECRET hint three", "")
+    ana.submit()
+    school.client.put(
+        f"/api/v1/exercises/{school.ex}/progress/{school.room.ids['ana']}/goals/g4",
+        json={"number": 1, "met": False, "comment": "Who is anyone?"},
+        headers=school.tess,
     )
+    done = look()
+    assert "(submitted)" in done and "their instructor wrote: Who is anyone?" in done
+    assert "their instructor reads it" not in done
+
+
+def test_the_tutor_is_told_about_the_exercise_in_progress(school, classroom_app):
+    """Without being asked, and without a count while the student isn't told either."""
+    from db.models import Topology
+    from services.agent.runner import _facts
+
+    ana = school.opened_by("ana")
+    me = identity_of(classroom_app, school.room.ids["ana"])
+
+    def facts(who=me) -> list[str]:
+        with classroom_app.state.session_factory() as db:
+            return _facts(db, classroom_app.state.runner, who, {"topology_id": ana.id})
+
+    about = f"exercise here: Close telnet [{school.ex}]"
+    assert facts() == [
+        "lab: deployed",
+        "links with conditions now: none",
+        "tutorials here: 0",
+        f"{about} (not started)",
+    ]
+    ana.do("/start")
+    ana.do("/check")
+    assert facts()[-1] == f"{about} (in progress, 0 min on the clock, 1 of 4 goals met)"
+    school.edit(lambda e: e.update(results_at_submit=True, time_limit_min=30))
+    assert facts()[-1] == f"{about} (in progress, 0 of 30 min on the clock)"
+    # Staff looking at the same lab: how it is, not a student's work.
+    assert facts(identity_of(classroom_app, school.room.ids["tess"]))[0] == "lab: deployed"
+    with classroom_app.state.session_factory() as db:
+        assert db.get(Topology, ana.id) is not None
+        assert _facts(db, classroom_app.state.runner, me, None) == []
 
 
 def test_the_live_lab_view_does_not_name_what_the_exercise_runs(school, classroom_app):
@@ -973,7 +1391,7 @@ def test_the_instructor_reads_marks_and_comments(school):
     assert review("nope", met=True) == 404 and review("g4", met=True, number=7) == 404
     goal = ana.goals()["g4"]
     assert goal["met"] and goal["comment"] == "Exactly"
-    row = school.progress()["ana"]["first"]["goals"][3]
+    row = school.progress()["ana"]["tries"][0]["goals"][3]
     assert row["met_by"] == "instructor" and not row["to_read"] and row["took_s"] is not None
     assert review("g4", met=False) == 204
     assert not ana.goals()["g4"]["met"] and ana.goals()["g4"]["comment"] == "Exactly"
@@ -1006,8 +1424,30 @@ def test_only_goals_that_changed_are_checked_again(school):
     ana.submit()
     school.edit(lambda e: e.update(goals=e["goals"][1:2]))
     assert [g["title"] for g in ana.view()["goals"]][0] == "Reworded"
-    row = school.progress()["ana"]["first"]
+    row = school.progress()["ana"]["tries"][0]
     assert (row["met"], row["total"]) == (1, 5)
+
+
+def test_the_author_gets_back_everything_they_wrote(school):
+    """A setting the form isn't told about would be switched off by its next save."""
+    default = ExerciseIn(title="E", goals=EXERCISE["goals"])
+    wrote = {
+        **EXERCISE,
+        "title": "All of it",
+        "instructions": "Look around",
+        "goals": [*EXERCISE["goals"], CHOICE],
+        "per_student": [{"name": "port", "kind": "number", "min": 8000, "max": 8999}],
+        "time_limit_min": 7,
+        "tutor_allowed": True,
+        "results_at_submit": True,
+    }
+    sent = ExerciseIn(**wrote)
+    for name in ExerciseIn.model_fields:
+        assert getattr(sent, name) != getattr(default, name), f"give {name} a value here"
+    ex = school.create(wrote)
+    got = school.client.get(f"/api/v1/exercises/{ex['id']}", headers=school.tess).json()
+    for body in (ex, got):
+        assert ExerciseIn(**{k: body[k] for k in ExerciseIn.model_fields}) == sent
 
 
 def test_two_editors_do_not_overwrite_each_other(school):
@@ -1026,7 +1466,7 @@ def test_unpublishing_and_resetting_keep_the_tries(school):
     ana.do("/start")
     ana.do("/check")
     school.publish(False)
-    assert school.progress()["ana"]["first"]["met"] == 1  # the instructor still has it
+    assert school.progress()["ana"]["tries"][0]["met"] == 1  # the instructor still has it
     assert ana.client.get(ana.url(), headers=ana.headers).status_code == 404
     school.publish()
     again = school.opened_by("ana")
@@ -1068,7 +1508,7 @@ def test_a_removed_instructors_exercises_go_with_their_class(school):
     )
     assert r.status_code == 204, r.text
     school.tess = zoe
-    assert school.progress()["ana"]["first"]["number"] == 1
+    assert school.progress()["ana"]["tries"][0]["number"] == 1
     assert ana.view()["current_try"]["number"] == 1
 
 
@@ -1118,6 +1558,53 @@ def test_try_it_now_shows_the_instructor_what_happened(school, fake_engine):
     fake_engine.no_answer.add(("10.0.1.5", 80))
     out = run(web)
     assert out["status"] == "met" and "does not answer on port 80" in out["detail"]
+
+
+def test_naming_what_was_not_found_does_not_meet_a_goal(school, fake_engine):
+    """`cat hmi.nft`, expecting `hmi`: "cat: hmi.nft: No such file" has it too."""
+    base = _deployed(school)
+    check = {"type": "command", "node": "hA", "command": "cat hmi.nft", "contains": "hmi"}
+    goal = {"id": "g", "title": "Open the HMI", "kind": "check", "check": check}
+
+    def run() -> dict:
+        r = school.client.post(f"{base}/exercise-check", json={"goal": goal}, headers=school.tess)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    fake_engine.exec_results["cat hmi.nft"] = (1, "", "cat: hmi.nft: No such file or directory")
+    out = run()
+    assert out["status"] == "unmet" and "No such file" in out["output"]
+    assert "2>&1" in out["detail"]
+    # How it ends says nothing about what it printed: ping fails when nobody answers.
+    fake_engine.exec_results["cat hmi.nft"] = (1, "tcp dport 80 # hmi")
+    assert run()["status"] == "met"
+
+
+def test_a_second_test_in_the_same_lab_proves_no_solution(school, fake_engine):
+    base = _deployed(school)
+    goal = {**plain()["goals"][0], "hold": True, "solution": [{"node": "hA", "command": "fix-it"}]}
+
+    def test(solution: str) -> tuple[bool, dict]:
+        goal["solution"][0]["command"] = solution
+        body = {"title": "T", "goals": [goal]}
+        r = school.client.post(f"{base}/exercise-test", json=body, headers=school.tess)
+        assert r.status_code == 202, r.text
+        school.room.wait()
+        out = school.client.get(f"{base}/exercise-test", headers=school.tess).json()
+        return out["again"], out["goals"][0]
+
+    fake_engine.exec_results["do-it"] = (1, "")
+    again, row = test("fix-it")
+    assert (again, row["status"]) == (False, "failed")
+    fake_engine.exec_results["do-it"] = (0, "")  # as a solution that worked leaves it
+    again, row = test("true")
+    assert (again, row["status"]) == (True, "already")
+    assert "maybe by your last test" in row["message"]
+    for action in ("destroy", "deploy"):
+        r = school.client.post(f"/api/v1/topologies/{school.lesson}/{action}", headers=school.tess)
+        assert r.status_code == 202, r.text
+        school.room.wait()
+    assert test("true")[0] is False
 
 
 def test_testing_an_exercise_proves_every_goal(school, fake_engine):

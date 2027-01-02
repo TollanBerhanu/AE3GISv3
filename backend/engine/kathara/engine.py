@@ -65,6 +65,7 @@ from engine.docker_volumes import commit_with_volumes, remove_image, volume_path
 from engine.kathara.lab_builder import build_lab
 from engine.kathara.naming import lab_hash as hash_for_name
 from engine.kathara.naming import machine_name
+from engine.terminal import DockerShell
 
 log = logging.getLogger(__name__)
 
@@ -296,6 +297,10 @@ class KatharaEngine:
         def _resolve() -> str:
             for c in self._lab_summaries(lab_hash):
                 if _labels(c).get("name") == mname:
+                    if c.get("State", "running") not in ("running", "paused"):
+                        raise LookupError(
+                            f"Device '{mname}' has stopped. Destroy and deploy the lab to bring it back"
+                        )
                     return _name(c)
             raise LookupError(f"Device '{mname}' is not running in this lab")
 
@@ -463,6 +468,11 @@ class KatharaEngine:
             def one(item: tuple[str, str, dict[str, Any]]) -> tuple[str, str]:
                 nid, mname, summary = item
                 c = client.containers.get(summary["Id"])
+                # Frozen with its class: saving needs it to run for a moment.
+                frozen = c.status == "paused"
+                if frozen:
+                    c.unpause()
+                    c.reload()
                 volumes = volume_paths(c.attrs)
                 empty: set[str] = set()
                 if c.status == "running":
@@ -498,6 +508,9 @@ class KatharaEngine:
                     if c.status == "running":
                         with contextlib.suppress(Exception):
                             c.exec_run(["sh", "-c", FINISH_SCRIPT])
+                    if frozen:
+                        with contextlib.suppress(Exception):
+                            c.pause()
                 on_progress(f"Saved {mname}")
                 return nid, f"{repository}:{tag}"
 
@@ -540,6 +553,37 @@ class KatharaEngine:
                 return sum(pool.map(one, nodes))
 
         return await asyncio.to_thread(_end)
+
+    async def pause_nodes(self, state: EngineState) -> int:
+        return await asyncio.to_thread(self._freeze_sync, self._hash(state), True)
+
+    async def unpause_nodes(self, state: EngineState) -> int:
+        return await asyncio.to_thread(self._freeze_sync, self._hash(state), False)
+
+    def _freeze_sync(self, lab_hash: str, freeze: bool) -> int:
+        """Nodes only: sidecars and helpers carry no ``app=kathara`` and go on."""
+        api = self._docker().api
+        wanted = "running" if freeze else "paused"
+        ids = [c["Id"] for c in self._lab_summaries(lab_hash) if c.get("State") == wanted]
+        if not ids:
+            return 0
+
+        def one(cid: str) -> Exception | None:
+            try:
+                (api.pause if freeze else api.unpause)(cid)
+            except Exception as exc:  # the others still follow
+                return exc
+            return None
+
+        with ThreadPoolExecutor(max_workers=min(16, len(ids))) as pool:
+            errors = [e for e in pool.map(one, ids) if e is not None]
+        if errors:
+            # Stopped or frozen by somebody else meanwhile is what the next look says.
+            left = [c for c in self._lab_summaries(lab_hash) if c.get("State") == wanted]
+            if left:
+                what = "freeze" if freeze else "let go on"
+                raise RuntimeError(f"Could not {what} {len(left)} node(s): {errors[0]}")
+        return len(ids)
 
     async def snapshot_refs(self, repository: str) -> list[str]:
         def _list() -> list[str]:
@@ -603,6 +647,11 @@ class KatharaEngine:
             return DockerSidecar.start(self._docker(), node, spec, sidecar_labels(spec, lab_hash))
 
         return await asyncio.to_thread(_start)
+
+    async def open_shell(
+        self, state: EngineState, node_id: str, container: str, name: str = ""
+    ) -> DockerShell:
+        return await DockerShell.start(container, name)
 
     async def exec_stream(self, state: EngineState, node_id: str, argv: list[str]) -> DockerExec:
         def _start() -> DockerExec:
@@ -721,10 +770,10 @@ class KatharaEngine:
                 return {}
 
             def pid(item: tuple[str, str]) -> tuple[str, int]:
-                try:
-                    return item[0], int(api.inspect_container(item[1])["State"]["Pid"] or 0)
-                except Exception:
-                    return item[0], 0
+                for _ in range(2):  # a busy daemon can fail one inspect
+                    with contextlib.suppress(Exception):
+                        return item[0], int(api.inspect_container(item[1])["State"]["Pid"] or 0)
+                return item[0], 0
 
             with ThreadPoolExecutor(max_workers=min(16, len(running))) as pool:
                 return {nid: p for nid, p in pool.map(pid, running) if p > 0}

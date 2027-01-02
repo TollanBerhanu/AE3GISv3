@@ -10,9 +10,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 import catalog
-from api.access import can_view, owned_topology, visible_topology
+from api.access import lesson_of, owned_topology, visible_topology
 from api.deps import get_db, get_engine, get_runner
-from api.errors import Conflict, Invalid
+from api.errors import Invalid
 from api.schemas import (
     ContextOut,
     Diagnostic,
@@ -35,7 +35,7 @@ from domain import saved_state, validation
 from domain.export import containerlab, kathara, labspec
 from domain.generator import GeneratorError, GeneratorParams, check_catalog, generate
 from engine.base import DeploymentEngine
-from services import deployment, events, lessons, link_conditions, topologies
+from services import deployment, events, exercises, lessons, link_conditions, topologies
 from services.accounts import Identity
 from services.jobs import JobRunner
 
@@ -77,7 +77,18 @@ def list_topologies(db: Session = Depends(get_db), identity: Identity = Depends(
     students', a student theirs and what their instructor published."""
     topos = topologies.list_visible(db, identity)
     meta = topologies.summary_meta(db, topos)
-    return [TopologySummary.model_validate({**_columns(t), **meta[t.id]}) for t in topos]
+    lessons = {t.id for t in topos if not t.source_id and meta[t.id]["exercises"]}
+    results, work = {}, {}
+    if identity.is_staff:
+        results = exercises.results_by_topology(db, lessons)
+    elif identity.user_id:
+        work = exercises.work_by_topology(db, lessons, identity.user_id)
+    return [
+        TopologySummary.model_validate(
+            {**_columns(t), **meta[t.id], "results": results.get(t.id), "work": work.get(t.id)}
+        )
+        for t in topos
+    ]
 
 
 @router.post("", response_model=TopologyRecord, status_code=201)
@@ -154,7 +165,10 @@ def update_topology(
         db, topo, name=body.name, data=body.data, expected_version=expected
     )
     link_conditions.start_sync(db, runner, topo)
-    return record_out(db, topo, diags)
+    rec = record_out(db, topo, diags)
+    if topo.published:
+        rec.copies_behind = topologies.copies_behind(db, topo)
+    return rec
 
 
 @router.delete("/{topology_id}", status_code=204)
@@ -294,16 +308,28 @@ async def reset_topology(
     topo: Topology = Depends(owned_topology),
 ):
     """Replace a copy's design with its source's latest (your edits to it are
-    lost). The lab must be destroyed first (409 ``bad_state``); its saved
-    state is discarded; its checkpoints stay. 409 ``no_source`` when it is not
-    a copy or its source is gone or no longer published."""
-    source = db.get(Topology, topo.source_id) if topo.source_id else None
-    if source is None or not can_view(db, identity, source):
-        raise Conflict(
-            "This topology is not a copy of a topology published to you", code="no_source"
-        )
-    refs = topologies.reset_from_source(db, topo, source)
+    lost). The lab must be down (409 ``bad_state``; ``destroy?reset=true`` stops it
+    and then does this); its saved state is discarded; its checkpoints stay. 409
+    ``no_source`` when it is not a copy or its source is gone or no longer published."""
+    refs = topologies.reset_from_source(db, topo, lesson_of(db, identity, topo))
     await runner.checkpoints.release(topo, refs)
+    return record_out(db, topo, topologies.diagnostics_for(topo.data))
+
+
+@router.put("/{topology_id}/lesson-text", response_model=TopologyRecord)
+def take_lesson_text(
+    db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
+    identity: Identity = Depends(current_identity),
+    topo: Topology = Depends(owned_topology),
+):
+    """Take the new words of the lesson this is a copy of: tutorials, scenarios, and the
+    name and description unless you changed yours. Works at any time: the design, a
+    running lab, its saved state and exercises stay as they are. 409 ``lab_changed``
+    when the lab changed as well, ``no_source`` as for a reset."""
+    source = lesson_of(db, identity, topo)
+    with runner.admission:
+        topologies.take_text(db, topo, source)
     return record_out(db, topo, topologies.diagnostics_for(topo.data))
 
 

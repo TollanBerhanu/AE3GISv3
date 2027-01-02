@@ -52,20 +52,6 @@ def find_container(data: Json, container_id: str) -> Json | None:
     return None
 
 
-def find_subnet(data: Json, subnet_id: str) -> tuple[Json, Json] | None:
-    for site, subnet in iter_subnets(data):
-        if subnet.get("id") == subnet_id:
-            return site, subnet
-    return None
-
-
-def find_site(data: Json, site_id: str) -> Json | None:
-    for site in sites(data):
-        if site.get("id") == site_id:
-            return site
-    return None
-
-
 def interfaces_of(container: Json) -> list[Json]:
     """Extra interface legs on a container (multi-homing): ``[{subnetId, ip}]``.
 

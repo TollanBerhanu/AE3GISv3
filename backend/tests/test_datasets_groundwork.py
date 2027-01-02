@@ -78,7 +78,6 @@ def test_count_script_sees_a_marked_process():
 def test_background_keeps_its_names():
     from services import background
 
-    assert background.KILL_MARKED == marked.kill_script()
     assert background.marked_argv("abc123", "poll")[:2] == ["env", "AE3GIS_BG=abc123"]
 
 

@@ -214,6 +214,32 @@ class ExecStream(Protocol):
         ...
 
 
+class Shell(Protocol):
+    """An interactive shell in a node and its terminal, whoever looks at it
+    (``services/terminals.py``). It prints prompt markers (``engine/terminal.py``),
+    ``SHELL_OVER`` once it has ended. Its terminal stays open after that for as long as
+    programs it left in the background use it: closed, every line they print fails."""
+
+    async def read(self) -> bytes:
+        """What was printed next, or nothing once the terminal is closed. What isn't
+        read makes the programs wait."""
+        ...
+
+    def write(self, data: bytes) -> None: ...
+
+    def resize(self, cols: int, rows: int) -> None: ...
+
+    async def hang_up(self, *, if_idle: bool = False) -> bool:
+        """End the shell and what runs in the foreground; the background goes on.
+        ``if_idle``: not while there is anything in the background. False when it wasn't
+        done (that, or the node can't be reached now)."""
+        ...
+
+    async def close(self) -> None:
+        """Free what this process holds for it. The last call."""
+        ...
+
+
 @dataclass
 class HelperSpec:
     """Run ``command`` in ``image`` as a helper container outside every node.
@@ -384,6 +410,15 @@ class DeploymentEngine(Protocol):
         many were paused."""
         ...
 
+    async def pause_nodes(self, state: EngineState) -> int:
+        """Freeze every running node: its processes stand still, and nothing of it is
+        lost. Returns how many were frozen; one already frozen is left as it is."""
+        ...
+
+    async def unpause_nodes(self, state: EngineState) -> int:
+        """Let frozen nodes go on where they were. Returns how many did."""
+        ...
+
     async def snapshot_refs(self, repository: str) -> list[str]:
         """Every local image ref in a snapshot repository."""
         ...
@@ -415,6 +450,14 @@ class DeploymentEngine(Protocol):
         writes stay in the container. The node is resolved by label, like
         ``resolve_container``.
         """
+        ...
+
+    async def open_shell(
+        self, state: EngineState, node_id: str, container: str, name: str = ""
+    ) -> Shell:
+        """Start an interactive shell in a node. ``container`` is what
+        ``resolve_container`` gave, ``name`` what the design calls the device (its
+        prompt says it)."""
         ...
 
     async def exec_output(

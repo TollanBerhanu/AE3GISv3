@@ -25,13 +25,6 @@ export function scopePath(topologyId: string, scope: Scope): string {
   return `${base}/site/${encodeURIComponent(scope.siteId)}/subnet/${encodeURIComponent(scope.subnetId)}`;
 }
 
-/** Parent scope (root has none). */
-export function parentScope(scope: Scope): Scope | null {
-  if (scope.level === 'root') return null;
-  if (scope.level === 'site') return ROOT_SCOPE;
-  return { level: 'site', siteId: scope.siteId };
-}
-
 /** Deepest scope reachable through single-child chains (1 site → open site; 1 subnet → open LAN). */
 export function defaultScopeFor(topology: TopologyData): Scope {
   if (topology.sites.length !== 1) return ROOT_SCOPE;
@@ -181,6 +174,15 @@ export function subnetGateway(t: TopologyData, subnet: Subnet): { id: string; na
   return routers.find((r) => r.ip === subnet.gateway) ?? routers[0];
 }
 
+/** The router a link between sites or subnets starts or ends at: the one it names, else
+ *  that side's gateway, which is what a deploy connects. */
+export function linkRouter(t: TopologyData, endId: string, containerId?: string): { id: string; name: string } | undefined {
+  const named = containerId ? locate(t, containerId) : null;
+  if (named?.kind === 'container') return named.container;
+  const end = locate(t, endId);
+  return end?.kind === 'subnet' ? subnetGateway(t, end.subnet) : end?.kind === 'site' ? siteRouter(end.site) : undefined;
+}
+
 /** Devices on a subnet's segment: its own members plus devices attached to it
  *  through an interface leg (with the address they hold there). */
 export function membersOfSubnet(t: TopologyData, subnetId: string): { id: string; name: string; ip: string }[] {
@@ -219,27 +221,16 @@ export function countSubnets(t: TopologyData): number {
 
 // ── Connections ───────────────────────────────────────────────────────
 
+/** A link between these two, whichever level holds it. */
+export function areLinked(t: TopologyData, a: string, b: string): boolean {
+  const joins = (x?: string, y?: string) => (x === a && y === b) || (x === b && y === a);
+  const lists = [t.siteConnections, ...t.sites.flatMap((s) => [s.subnetConnections, ...s.subnets.map((n) => n.connections)])];
+  return lists.some((list) => list.some((c) => joins(c.from, c.to) || joins(c.fromContainer, c.toContainer)));
+}
+
 /** True if `list` already links a↔b in either direction. */
 export function hasConnection(list: Connection[], a: string, b: string): boolean {
   return list.some((c) => (c.from === a && c.to === b) || (c.from === b && c.to === a));
-}
-
-/** All connections whose endpoints are both in `ids`. */
-export function connectionsAmong(list: Connection[], ids: ReadonlySet<string>): Connection[] {
-  return list.filter((c) => ids.has(c.from) && ids.has(c.to));
-}
-
-/** Every entity id in the topology (sites, subnets, containers). */
-export function allEntityIds(t: TopologyData): Set<string> {
-  const ids = new Set<string>();
-  for (const site of t.sites) {
-    ids.add(site.id);
-    for (const subnet of site.subnets) {
-      ids.add(subnet.id);
-      for (const c of subnet.containers) ids.add(c.id);
-    }
-  }
-  return ids;
 }
 
 /** Next unused name of the form `${base} N`. */

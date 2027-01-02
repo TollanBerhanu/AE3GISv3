@@ -44,6 +44,16 @@ def _session_out(db: Session, sign_in: SignIn) -> SessionOut:
     )
 
 
+def client_address(request: Request, settings: Settings) -> str:
+    """Who is calling: behind ``proxy_hops`` proxies, the address the outermost
+    of them saw. Anything further left in the header is the caller's own claim."""
+    if settings.proxy_hops:
+        seen = ",".join(request.headers.getlist("x-forwarded-for")).split(",")
+        if len(seen) >= settings.proxy_hops and (it := seen[-settings.proxy_hops].strip()):
+            return it
+    return request.client.host if request.client else ""
+
+
 @router.post("/login", response_model=SessionOut)
 def login(
     body: LoginIn,
@@ -53,7 +63,7 @@ def login(
 ):
     """Sign in. 401 ``bad_credentials``; 429 ``too_many_attempts`` after
     repeated failures; 409 ``accounts_off`` when the instance has no accounts."""
-    client = request.client.host if request.client else ""
+    client = client_address(request, settings)
     sign_in = accounts.login(
         db,
         settings,
@@ -76,7 +86,7 @@ def signup(
     in. 403 ``signup_closed`` / ``bad_join_code``; 409 ``username_taken``;
     422 ``invalid_username`` / ``weak_password``; 429 ``too_many_attempts``
     after repeated wrong codes."""
-    client = request.client.host if request.client else ""
+    client = client_address(request, settings)
     sign_in = accounts.signup(
         db,
         settings,

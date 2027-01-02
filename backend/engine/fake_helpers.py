@@ -22,6 +22,7 @@ import os
 import time
 import uuid
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from domain.pcap import global_header, record
@@ -191,7 +192,7 @@ class FakeCollector(FakeHelper):
                     1,
                     0,
                     self._pulse_ifaces(lab, nid, moving, dt),
-                    [1, self._pulse_procs(nid)],
+                    [1, self._pulse_procs(lab, nid)],
                 ]
                 continue
             age = now - lab.started
@@ -259,7 +260,7 @@ class FakeCollector(FakeHelper):
         """A link moves (10 packets/s each way) while either of its ends is busy."""
         out: dict[str, list[int]] = {}
         for link in lab.plan.links() if lab.plan else []:
-            moving = any(ep["node"] in busy for ep in link["endpoints"])
+            moving = self.engine.moving(lab, link, busy)
             for ep in link["endpoints"]:
                 if ep["node"] != nid:
                     continue
@@ -282,20 +283,18 @@ class FakeCollector(FakeHelper):
         self.pid_seq += 1
         return self.pid_seq
 
-    def _pulse_procs(self, nid: str) -> list[list[Any]]:
-        running = list(self.engine.fake_procs.get(nid, []))
-        running += [
-            ("sh", f"sh -lc {e.command}") for e in self.engine.running_execs if e.node_id == nid
-        ]
+    def _pulse_procs(self, lab: Any, nid: str) -> list[list[Any]]:
+        running = self.engine.node_processes(lab, nid)
+        node = f"{lab.state.lab_hash}/{nid}"
         ticks = int((time.time() - self.btime) * self.CLK_TCK)
         keep: dict[tuple[str, str], tuple[int, int]] = {}
         rows: list[list[Any]] = []
         for name, cmdline in running:
-            key = (nid, cmdline)
+            key = (node, cmdline)
             keep[key] = self.pids.get(key) or (self._next_pid(), ticks)
             pid, start = keep[key]
             rows.append([pid, 1, start, name, cmdline])
-        self.pids = {k: v for k, v in self.pids.items() if k[0] != nid} | keep
+        self.pids = {k: v for k, v in self.pids.items() if k[0] != node} | keep
         return rows
 
 
@@ -332,21 +331,11 @@ class FakeDriver(FakeHelper):
         for c in self.spec_doc.get("commands", []):
             argv = c["argv"]
             if argv[0] == "python3":  # an exercise's reach check
-                target = (argv[-2], int(argv[-1]))
-                source = self.engine.node_for_pid(int(c["pid"]))
-                up = target not in self.engine.no_answer and source not in self.engine.unreachable
+                up = self.engine.reaches(int(c["pid"]), argv[-2], int(argv[-1]))
                 output = f"reach:{'yes' if up else 'no'}"
                 self.line({"k": "result", "p": c["id"], "code": 0, "output": output})
                 continue
-            key = (self.engine.node_for_pid(int(c["pid"])) or "", arg(argv, "dev") or "")
-            code, output = 0, ""
-            if "netem" in argv:
-                if self.engine.no_netem:
-                    code, output = 2, "Error: Specified qdisc kind is unknown."
-                else:
-                    self.engine.qdiscs[key] = " ".join(argv)
-            elif self.engine.qdiscs.pop(key, None) is None:
-                code, output = 2, "Error: Cannot delete qdisc with handle of zero."
+            code, output = self.engine.tc(int(c["pid"]), argv)
             self.line({"k": "result", "p": c["id"], "code": code, "output": output})
         self.line({"k": "done"})
 
@@ -425,7 +414,8 @@ class FakeDriver(FakeHelper):
         self.line({"k": "started", "p": cid, "t": now(), "attempt": 1})
         args = tools.IperfArgs(c["argv"])
         args.bitrate *= share  # what the fake network lets through
-        if server is None or sid in failed:
+        reached = args.host is None or self.engine.carry(int(c["pid"]), args.host, args.port)
+        if server is None or sid in failed or not reached:
             self.out(
                 cid,
                 tools.iperf_error(
@@ -447,6 +437,9 @@ class FakeDriver(FakeHelper):
             if await self.sleep(max(interval, 0.01 if until_stopped else 0)):
                 break
             i += 1
+            if args.host:
+                proto = "udp" if args.udp else "tcp"
+                self.engine.carry(int(c["pid"]), args.host, args.port, proto)
             self.out(cid, tools.iperf_interval(args, i, client=True))
             self.out(sid, tools.iperf_interval(args, i, client=False))
         interrupted = self.signalled.is_set()
@@ -480,7 +473,9 @@ class FakeDriver(FakeHelper):
                 n, port, t = n + 1, 42000 + n % 20000, time.time()
                 src = [self.engine.node_address(int(f["pid"])) or "0.0.0.0", port]
                 proto = "udp" if f["service"] == "dns" else "tcp"
-                ok = f["address"] not in dead
+                ok = f["address"] not in dead and self.engine.carry(
+                    int(f["pid"]), f["address"], f["port"], proto
+                )
                 req = {"e": "req", "f": f["id"], "t": t, "what": f["service"], "ok": ok}
                 req |= {"ms": 1.5, "bytes": 300, "note": "ok"} if ok else {"why": "refused"}
                 for row in (
@@ -532,11 +527,13 @@ class FakeCapture(FakeHelper):
                 "packets": 0,
                 "alive": True,
                 "fh": None,
+                "untap": None,
                 "opened": 0.0,
                 "chunks": 0,
             }
             self.line({"k": "started", "p": p["id"], "t": round(time.time(), 3), "attempt": 1})
             self._open(pt)
+            pt["untap"] = self.engine.tap(lab, node, iface, partial(self._heard, pt, argv))
             self.line({"k": "ready", "p": p["id"], "t": round(time.time(), 3)})
             frames = self.engine.capture_packets
             if frames is not None:
@@ -561,7 +558,7 @@ class FakeCapture(FakeHelper):
                         continue
                     self._close(pt)
                     self._open(pt)
-                if self.engine.capture_packets is None:
+                if self.engine.capture_packets is None and pt["untap"] is None:
                     pt["seq"] += 1
                     pt["fh"].write(tools.ping_records(pt["src"], pt["dst"], pt["seq"], now))
                     pt["fh"].flush()
@@ -570,6 +567,8 @@ class FakeCapture(FakeHelper):
                 last_stats = time.monotonic()
                 self._stats(points)
         for pt in points:
+            if pt.get("untap"):
+                pt["untap"]()
             if pt["alive"]:
                 self._close(pt)
                 pt["alive"] = False
@@ -577,6 +576,13 @@ class FakeCapture(FakeHelper):
         self._stats(points)
         self.line({"k": "done", "exited": {}})
         self.exit(0)
+
+    def _heard(self, pt: dict[str, Any], argv: list[str], frame: bytes) -> None:
+        """A frame that crossed the point's link (an engine that knows them)."""
+        if pt["fh"] is not None and self.engine.captures(argv, frame):
+            pt["fh"].write(record(time.time(), frame))
+            pt["fh"].flush()
+            pt["packets"] += 1
 
     def _open(self, pt: dict[str, Any]) -> None:
         now = time.time()

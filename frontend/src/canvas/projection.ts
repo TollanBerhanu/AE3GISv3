@@ -8,6 +8,7 @@ import { countContainers, gatewayOf, subnetGateway, type ConnectionKind, type Sc
 import type { NodeProcess, RuntimeStatus, Selection, TrafficDir } from '@/store/types';
 import type { Activity } from '@/api/client';
 import { GROUP_HEADER, GROUP_PADDING, LAYOUT_SPACING, NODE_SIZE } from './constants';
+import type { Line } from './edges/geometry';
 import { boundsOf, groupSize, relativeSide, subnetRect, type Rect, type Side } from './layout/placement';
 
 // ── Node / edge data ──────────────────────────────────────────────────
@@ -116,6 +117,10 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   kind: ConnectionKind;
   connectionId: string;
   label?: string;
+  /** Where it runs when it was moved off another link, and where its label
+   *  sits (see `edges/routing.ts`; not the projection's: it follows drags). */
+  route?: Line;
+  labelAt?: Position;
   /** Both endpoint containers are running. */
   active: boolean;
   /** It carries traffic right now, and which way along the drawn edge
@@ -450,7 +455,7 @@ class Projector {
         kind: 'subnet',
         subnet,
         siteId,
-        containerCount: countContainers(subnet, { userOnly: true }),
+        containerCount: subnet.containers.length,
         gateway: subnetGateway(this.input.topology, subnet),
         running: known > 0 ? running : undefined,
         busy: this.busyIn(subnet.containers),
@@ -535,7 +540,7 @@ class Projector {
         kind: 'site',
         site,
         subnetCount: site.subnets.length,
-        containerCount: countContainers(site, { userOnly: true }),
+        containerCount: countContainers(site),
         busy: this.busyIn(site.subnets.flatMap((s) => s.containers)),
         marked: this.markedIn([...new Map(site.subnets.flatMap((s) => s.containers).map((c) => [c.id, c])).values()]),
       },

@@ -36,7 +36,3 @@ export function deviceSchema(ctx: DeviceSchemaContext) {
   });
 }
 export type DeviceFormValues = z.infer<ReturnType<typeof deviceSchema>>;
-
-export const connectionSchema = z.object({
-  label: z.string().trim().max(40),
-});

@@ -1,10 +1,11 @@
 import { Activity, Gauge, ArrowDownRight, Copy, Globe, Maximize2, Minimize2, Radio, Terminal, Trash2, X } from 'lucide-react';
-import type { Container, Site, Subnet } from '@/types/topology';
+import type { Container, Site, Subnet, TopologyData } from '@/types/topology';
 import { useAppStore, undo } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { colorFor, displayNameFor, effectiveImage, imageSpecFor, labelFor, typeWebUiPorts, variantsFor } from '@/catalog/catalog';
 import { NodeGlyph } from '@/catalog/icons';
-import { canTakeInterfaceLegs, countContainers, countSubnets, gatewayOf, locate, locateConnection, membersOfSubnet, routersForSubnet, usedIpsInSubnet, type Scope } from '@/lib/topology';
+import { canTakeInterfaceLegs, countContainers, countSubnets, gatewayOf, linkRouter, locate, locateConnection, membersOfSubnet, routersForSubnet, usedIpsInSubnet, type Scope } from '@/lib/topology';
+import { saveTopology } from '@/features/deployment/actions';
 import { planNodeFor, usePlan } from '@/features/deployment/usePlan';
 import { isIpInCidr, isValidCidr, isValidIp } from '@/utils/validation';
 import { PURDUE_LEVELS, deviceLevelInfo, inferSubnetLevel, purdueLevelInfo, type PurdueLevelSource } from '@/lib/purdue';
@@ -51,10 +52,10 @@ export function TopologyPanel() {
     <>
       <Section title="Topology">
         <Row label="Name">
-          <CommitInput value={topology.name ?? ''} onCommit={(v) => setMeta({ name: v })} placeholder="Untitled topology" validate={(v) => (v ? null : 'Name is required')} />
+          {(id) => <CommitInput id={id} value={topology.name ?? ''} onCommit={(v) => setMeta({ name: v })} placeholder="Untitled topology" validate={(v) => (v ? null : 'Name is required')} />}
         </Row>
         <Row label="Description">
-          <Textarea key={topology.description ?? ''} defaultValue={topology.description ?? ''} placeholder="What this network models…" onBlur={(e) => { const v = e.target.value.trim(); if (v !== (topology.description ?? '')) setMeta({ description: v }); }} />
+          {(id) => <Textarea id={id} key={topology.description ?? ''} defaultValue={topology.description ?? ''} placeholder="What this network models…" onBlur={(e) => { const v = e.target.value.trim(); if (v !== (topology.description ?? '')) setMeta({ description: v }); }} />}
         </Row>
       </Section>
       <Section title="Summary">
@@ -87,8 +88,8 @@ export function SitePanel({ site, ctx }: { site: Site; ctx: PanelContext }) {
   return (
     <>
       <Section title="Site">
-        <Row label="Name"><CommitInput value={site.name} onCommit={(v) => updateSite(site.id, { name: v })} validate={(v) => (v ? null : 'Name is required')} /></Row>
-        <Row label="Location"><CommitInput value={site.location} onCommit={(v) => updateSite(site.id, { location: v })} placeholder="e.g. Rotterdam" /></Row>
+        <Row label="Name">{(id) => <CommitInput id={id} value={site.name} onCommit={(v) => updateSite(site.id, { name: v })} validate={(v) => (v ? null : 'Name is required')} />}</Row>
+        <Row label="Location">{(id) => <CommitInput id={id} value={site.location} onCommit={(v) => updateSite(site.id, { location: v })} placeholder="e.g. Rotterdam" />}</Row>
       </Section>
       <Section title="Summary">
         <Stat label="Subnets" value={site.subnets.length} />
@@ -121,29 +122,35 @@ export function SubnetPanel({ site, subnet, ctx }: { site: Site; subnet: Subnet;
   return (
     <>
       <Section title="Subnet">
-        <Row label="Name"><CommitInput value={subnet.name} onCommit={(v) => updateSubnet(subnet.id, { name: v })} validate={(v) => (v ? null : 'Name is required')} /></Row>
+        <Row label="Name">{(id) => <CommitInput id={id} value={subnet.name} onCommit={(v) => updateSubnet(subnet.id, { name: v })} validate={(v) => (v ? null : 'Name is required')} />}</Row>
         <Row label="CIDR" hint={outside.length ? <span className="text-warning">{outside.length} device{outside.length === 1 ? ' is' : 's are'} outside this range</span> : undefined}>
-          <CommitInput value={subnet.cidr} mono onCommit={(v) => updateSubnet(subnet.id, { cidr: v })} validate={(v) => (isValidCidr(v) ? null : 'Enter a CIDR such as 10.0.1.0/24')} />
+          {(id) => <CommitInput id={id} value={subnet.cidr} mono onCommit={(v) => updateSubnet(subnet.id, { cidr: v })} validate={(v) => (isValidCidr(v) ? null : 'Enter a CIDR such as 10.0.1.0/24')} />}
         </Row>
         <Row label="Gateway" hint={routers.length === 0 ? 'Add a router to route traffic out of this subnet.' : undefined}>
-          <Select
-            value={subnet.gateway ?? undefined}
-            onValueChange={(ip) => updateSubnet(subnet.id, { gateway: ip })}
-            options={routers.map((r) => ({ value: r.ip, label: `${r.name} · ${r.ip}` }))}
-            placeholder={routers.length ? 'Choose a router' : 'No routers'}
-            disabled={routers.length === 0}
-            mono
-          />
+          {(id) => (
+            <Select
+              id={id}
+              value={subnet.gateway ?? undefined}
+              onValueChange={(ip) => updateSubnet(subnet.id, { gateway: ip })}
+              options={routers.map((r) => ({ value: r.ip, label: `${r.name} · ${r.ip}` }))}
+              placeholder={routers.length ? 'Choose a router' : 'No routers'}
+              disabled={routers.length === 0}
+              mono
+            />
+          )}
         </Row>
         <Row label="Purdue level" hint="Where the Purdue layout places this subnet.">
-          <Select
-            value={typeof subnet.purdueLevel === 'number' ? String(subnet.purdueLevel) : 'auto'}
-            onValueChange={(v) => updateSubnet(subnet.id, { purdueLevel: v === 'auto' ? undefined : Number(v) })}
-            options={[
-              { value: 'auto', label: `Auto · ${purdueLevelInfo(inferSubnetLevel(subnet)).label}` },
-              ...PURDUE_LEVELS.map((l) => ({ value: String(l.level), label: `${l.label} · ${l.name}` })),
-            ]}
-          />
+          {(id) => (
+            <Select
+              id={id}
+              value={typeof subnet.purdueLevel === 'number' ? String(subnet.purdueLevel) : 'auto'}
+              onValueChange={(v) => updateSubnet(subnet.id, { purdueLevel: v === 'auto' ? undefined : Number(v) })}
+              options={[
+                { value: 'auto', label: `Auto · ${purdueLevelInfo(inferSubnetLevel(subnet)).label}` },
+                ...PURDUE_LEVELS.map((l) => ({ value: String(l.level), label: `${l.label} · ${l.name}` })),
+              ]}
+            />
+          )}
         </Row>
       </Section>
       <Section title="Summary">
@@ -202,6 +209,12 @@ export function DevicePanel({ subnet, container, ctx }: { site: Site; subnet: Su
   // Web UI: a per-node port override, falling back to the catalog type's port.
   const catalogWebPort = typeWebUiPorts[container.type];
   const webPort = typeof container.webUiPort === 'number' ? container.webUiPort : catalogWebPort;
+  // The server opens the port it has: one typed since has to be saved first.
+  const savedPort = useAppStore((s) => {
+    const hit = s.savedTopology ? locate(s.savedTopology as TopologyData, container.id) : null;
+    return hit?.kind === 'container' ? hit.container.webUiPort : undefined;
+  });
+  const webPortUnsaved = savedPort !== container.webUiPort;
   // Interface names come from the saved plan (the engine numbers them by
   // connection order, so a leg is not always eth1); hidden while it's stale.
   const { plan, stale } = usePlan();
@@ -224,65 +237,81 @@ export function DevicePanel({ subnet, container, ctx }: { site: Site; subnet: Su
             {isGateway ? <Badge tone="neutral">gateway</Badge> : null}
           </div>
         </div>
-        {status ? <Badge tone={status === 'running' ? 'success' : status === 'paused' ? 'warning' : 'danger'} dot={status === 'running' ? 'pulse' : true}>{status}</Badge> : null}
+        {status ? <Badge title={status === 'stopped' ? 'Destroy and deploy the lab to bring it back' : undefined} tone={status === 'running' ? 'success' : status === 'paused' ? 'warning' : 'danger'} dot={status === 'running' ? 'pulse' : true}>{status}</Badge> : null}
       </div>
 
       <Section title="Identity">
-        <Row label="Name"><CommitInput value={container.name} onCommit={(v) => updateContainer(container.id, { name: v })} validate={(v) => (v ? null : 'Name is required')} /></Row>
+        <Row label="Name">{(id) => <CommitInput id={id} value={container.name} onCommit={(v) => updateContainer(container.id, { name: v })} validate={(v) => (v ? null : 'Name is required')} />}</Row>
         <Row label="Type">
-          <DeviceTypePicker
-            value={container.type}
-            onValueChange={(type) => {
-              // Variants belong to a type: keep a custom image, or a variant the new type shares.
-              const img = container.image;
-              const keep = img && (!variantsFor(container.type).includes(img) || variantsFor(type).includes(img)) ? img : undefined;
-              updateContainer(container.id, { type, image: keep });
-            }}
-          />
+          {(id) => (
+            <DeviceTypePicker
+              id={id}
+              value={container.type}
+              onValueChange={(type) => {
+                // Variants belong to a type: keep a custom image, or a variant the new type shares.
+                const img = container.image;
+                const keep = img && (!variantsFor(container.type).includes(img) || variantsFor(type).includes(img)) ? img : undefined;
+                updateContainer(container.id, { type, image: keep });
+              }}
+            />
+          )}
         </Row>
         <Row label="Variant">
-          <ImagePicker type={container.type} value={container.image} onChange={(image) => updateContainer(container.id, { image })} />
-          <ImageStatusLine container={container} />
+          {(id) => (
+            <>
+              <ImagePicker id={id} type={container.type} value={container.image} onChange={(image) => updateContainer(container.id, { image })} />
+              <ImageStatusLine container={container} />
+            </>
+          )}
         </Row>
         <Stat label="Purdue level" value={<PurdueLevelValue container={container} subnet={subnet} />} />
       </Section>
 
       <Section title="Network">
         <Row label={subnet.name} hint={hintFor(subnet.cidr, container.ip, true)}>
-          <CommitInput
-            value={container.ip}
-            mono
-            onCommit={commitIp}
-            validate={(v) => (!isValidIp(v) ? 'Enter a valid IPv4 address' : !isIpInCidr(v, subnet.cidr) ? `Must be inside ${subnet.cidr}` : takenByOthers.includes(v) ? 'Already used in this subnet' : null)}
-          />
+          {(id) => (
+            <CommitInput
+              id={id}
+              value={container.ip}
+              mono
+              onCommit={commitIp}
+              validate={(v) => (!isValidIp(v) ? 'Enter a valid IPv4 address' : !isIpInCidr(v, subnet.cidr) ? `Must be inside ${subnet.cidr}` : takenByOthers.includes(v) ? 'Already used in this subnet' : null)}
+            />
+          )}
         </Row>
         {legs.map((leg) => {
           const sn = subnetById.get(leg.subnetId);
           const otherUsed = usedIpsInSubnet(topology, leg.subnetId, container.id);
           return (
             <Row key={leg.subnetId} label={sn?.name ?? 'Removed subnet'} hint={sn ? hintFor(sn.cidr, leg.ip, false) : 'subnet removed'}>
-              <div className="flex items-center gap-1">
-                <div className="min-w-0 flex-1">
-                  <CommitInput
-                    value={leg.ip}
-                    mono
-                    onCommit={(v) => updateInterfaceIp(container.id, leg.subnetId, v)}
-                    validate={(v) => (!isValidIp(v) ? 'Enter a valid IPv4 address' : sn && !isIpInCidr(v, sn.cidr) ? `Must be inside ${sn.cidr}` : otherUsed.includes(v) ? 'Already used in that subnet' : null)}
-                  />
+              {(id) => (
+                <div className="flex items-center gap-1">
+                  <div className="min-w-0 flex-1">
+                    <CommitInput
+                      id={id}
+                      value={leg.ip}
+                      mono
+                      onCommit={(v) => updateInterfaceIp(container.id, leg.subnetId, v)}
+                      validate={(v) => (!isValidIp(v) ? 'Enter a valid IPv4 address' : sn && !isIpInCidr(v, sn.cidr) ? `Must be inside ${sn.cidr}` : otherUsed.includes(v) ? 'Already used in that subnet' : null)}
+                    />
+                  </div>
+                  <Button size="icon-xs" variant="ghost" title="Remove interface" onClick={() => removeInterface(container.id, leg.subnetId)}><X /></Button>
                 </div>
-                <Button size="icon-xs" variant="ghost" title="Remove interface" onClick={() => removeInterface(container.id, leg.subnetId)}><X /></Button>
-              </div>
+              )}
             </Row>
           );
         })}
         {candidates.length && canTakeInterfaceLegs(container.type) ? (
           <Row label="Add interface" hint="Attach this device to another subnet (multi-homing)">
-            <Select
-              value={undefined}
-              onValueChange={(sid) => addInterface(container.id, sid)}
-              options={candidates.map((sn) => ({ value: sn.id, label: `${sn.name} · ${sn.cidr}` }))}
-              placeholder="Choose a subnet…"
-            />
+            {(id) => (
+              <Select
+                id={id}
+                value={undefined}
+                onValueChange={(sid) => addInterface(container.id, sid)}
+                options={candidates.map((sn) => ({ value: sn.id, label: `${sn.name} · ${sn.cidr}` }))}
+                placeholder="Choose a subnet…"
+              />
+            )}
           </Row>
         ) : null}
         {isOwnBridge || container.mirrorTo ? (
@@ -292,24 +321,30 @@ export function DevicePanel({ subnet, container, ctx }: { site: Site; subnet: Su
               ? "SPAN: copy all switch traffic to this node's port (e.g. an IDS)"
               : 'Not applied: port mirroring needs an Open vSwitch variant'}
           >
-            <Select
-              value={container.mirrorTo ?? '__none__'}
-              onValueChange={(v) => updateContainer(container.id, { mirrorTo: v === '__none__' ? undefined : v })}
-              options={[{ value: '__none__', label: 'None' }, ...mirrorCandidates.map((c) => ({ value: c.id, label: `${c.name} · ${c.ip}` }))]}
-              mono
-            />
+            {(id) => (
+              <Select
+                id={id}
+                value={container.mirrorTo ?? '__none__'}
+                onValueChange={(v) => updateContainer(container.id, { mirrorTo: v === '__none__' ? undefined : v })}
+                options={[{ value: '__none__', label: 'None' }, ...mirrorCandidates.map((c) => ({ value: c.id, label: `${c.name} · ${c.ip}` }))]}
+                mono
+              />
+            )}
           </Row>
         ) : null}
       </Section>
 
       <Section title="Web UI" defaultOpen={!!webPort}>
         <Row label="Port" hint={catalogWebPort && container.webUiPort === undefined ? `catalog default ${catalogWebPort}` : 'HTTP port this node serves a view on'}>
-          <CommitInput
-            value={container.webUiPort != null ? String(container.webUiPort) : ''}
-            placeholder={catalogWebPort ? String(catalogWebPort) : 'e.g. 8000'}
-            onCommit={(v) => updateContainer(container.id, { webUiPort: v.trim() ? Number(v) : undefined })}
-            validate={(v) => (!v.trim() ? null : !/^\d+$/.test(v) || +v < 1 || +v > 65535 ? 'Enter a port 1–65535' : null)}
-          />
+          {(id) => (
+            <CommitInput
+              id={id}
+              value={container.webUiPort != null ? String(container.webUiPort) : ''}
+              placeholder={catalogWebPort ? String(catalogWebPort) : 'e.g. 8000'}
+              onCommit={(v) => updateContainer(container.id, { webUiPort: v.trim() ? Number(v) : undefined })}
+              validate={(v) => (!v.trim() ? null : !/^\d+$/.test(v) || +v < 1 || +v > 65535 ? 'Enter a port 1–65535' : null)}
+            />
+          )}
         </Row>
         <Button
           size="sm"
@@ -317,9 +352,9 @@ export function DevicePanel({ subnet, container, ctx }: { site: Site; subnet: Su
           className="mt-1 w-full"
           disabled={deployStatus !== 'deployed' || !webPort}
           title={deployStatus !== 'deployed' ? 'Deploy the topology first' : !webPort ? 'Set a web UI port first' : 'Open this node\u2019s web UI in the dock'}
-          onClick={() => openWebUi(container.id, container.name)}
+          onClick={() => void (async () => { if (!webPortUnsaved || (await saveTopology())) openWebUi(container.id, container.name); })()}
         >
-          <Globe /> Open web UI
+          <Globe /> {webPortUnsaved ? 'Save and open web UI' : 'Open web UI'}
         </Button>
       </Section>
 
@@ -368,17 +403,16 @@ export function ConnectionPanel({ id }: { id: string }) {
   const { connection, kind } = hit;
   const nameOf = (nid?: string) => { if (!nid) return '—'; const h = locate(topology, nid); return h ? (h.kind === 'site' ? h.site.name : h.kind === 'subnet' ? h.subnet.name : h.container.name) : nid; };
   const KIND = { site: 'Site link', subnet: 'Subnet link', container: 'Device link' } as const;
+  const [fromRouter, toRouter] = [linkRouter(topology, connection.from, connection.fromContainer), linkRouter(topology, connection.to, connection.toContainer)];
   return (
     <>
       <Section title={KIND[kind]}>
         <Stat label="From" value={nameOf(connection.from)} />
         <Stat label="To" value={nameOf(connection.to)} />
-        {kind !== 'container' ? (
-          <>
-            <Stat label="Via" value={<span className="font-mono text-2xs">{nameOf(connection.fromContainer)} ↔ {nameOf(connection.toContainer)}</span>} />
-          </>
+        {kind !== 'container' && (fromRouter || toRouter) ? (
+          <Stat label="Via" value={`${fromRouter?.name ?? 'no router'} ↔ ${toRouter?.name ?? 'no router'}`} />
         ) : null}
-        <Row label="Label"><CommitInput value={connection.label ?? ''} placeholder="Optional label" onCommit={(v) => updateConnection(id, { label: v || undefined })} /></Row>
+        <Row label="Label">{(field) => <CommitInput id={field} value={connection.label ?? ''} placeholder="Optional label" onCommit={(v) => updateConnection(id, { label: v || undefined })} />}</Row>
       </Section>
       <LinkConditionsSection key={id} connection={connection} />
       <Actions>

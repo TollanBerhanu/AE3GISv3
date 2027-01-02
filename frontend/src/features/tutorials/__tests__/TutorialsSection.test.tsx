@@ -7,6 +7,7 @@ import { CATALOG } from '@/test/catalogFixture';
 import * as api from '@/api/client';
 import { useAgentStore } from '@/features/agent/agentStore';
 import { followRun } from '@/features/agent/stream';
+import { commandCells } from '../model';
 import { TutorialsSection } from '../TutorialsSection';
 
 // The terminal is a seam: assert what would be typed into it. `shell` says what
@@ -90,6 +91,26 @@ describe('TutorialsSection', () => {
     expect(screen.getByText(/Node removed/)).toBeInTheDocument();
   });
 
+  it('stays finished when a step is run once more, until Start over', () => {
+    const { id, c1, c2 } = setup();
+    S().removeTutorialCell(id, commandCells(S().topology.tutorials![0])[2].id);
+    deploy();
+    useAppStore.setState({ tutorialProgress: { [id]: { [c1]: 1, [c2]: 2 } }, exercises: [{ id: 'e1' } as api.ExerciseView], exercisesFor: 'topo1' });
+    S().openTutorial(id);
+    renderSection();
+    const finished = () => {
+      expect(screen.getByText('All 2 steps run')).toBeInTheDocument();
+      expect(screen.getByText('There is an exercise too')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Next step/ })).toBeNull();
+    };
+    finished();
+    act(() => useAppStore.setState({ tutorialProgress: { [id]: { [c1]: 3, [c2]: 2 } } }));
+    finished();
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(screen.getByRole('button', { name: /Next step/ })).toBeEnabled();
+    useAppStore.setState({ exercises: [], exercisesFor: null });
+  });
+
   it('gates running on a deployed lab', () => {
     const { id } = setup();
     S().openTutorial(id);
@@ -97,6 +118,21 @@ describe('TutorialsSection', () => {
     expect(screen.getByText('Deploy the topology to run steps.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Next step/ })).toBeDisabled();
     for (const b of screen.getAllByRole('button', { name: /^Run on/ })) expect(b).toBeDisabled();
+  });
+
+  it('gives the terminal the keyboard after a click, and leaves it on the button after a key', async () => {
+    const { id, attacker } = setup();
+    S().openTutorial(id);
+    renderSection();
+    deploy();
+    const next = screen.getByRole('button', { name: /Next step/ });
+    next.focus();
+    await act(async () => { fireEvent.click(next, { detail: 0 }); });
+    expect(S().terminalToFocus).toBeNull();
+    expect(next).toHaveFocus();
+    await act(async () => { fireEvent.click(next, { detail: 1 }); });
+    expect(S().terminalToFocus).toBe(`term:${attacker}`);
+    act(() => S().terminalFocused());
   });
 
   it('types steps into the node’s terminal: Next, then a chosen cell', async () => {
@@ -117,6 +153,20 @@ describe('TutorialsSection', () => {
     expect(screen.getByRole('button', { name: /^Run on node/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Next step/ })).toBeDisabled();
     expect(S().dirty).toBe(false); // running is not an edit
+  });
+
+  it('points to the exercise once every step has run', () => {
+    const { id, c1, c2 } = setup();
+    S().openTutorial(id);
+    renderSection();
+    deploy();
+    act(() => { S().setExercises('topo1', [{ id: 'e1' } as api.ExerciseView]); S().markCellRun(id, c1); });
+    expect(screen.queryByRole('button', { name: 'There is an exercise too' })).toBeNull();
+    const last = commandCells(S().topology.tutorials![0]).map((c) => c.id).filter((c) => c !== c1);
+    expect(last).toContain(c2);
+    act(() => last.forEach((c) => S().markCellRun(id, c)));
+    fireEvent.click(screen.getByRole('button', { name: 'There is an exercise too' }));
+    expect(S().exercisesOpen).toBe(true);
   });
 
   it('marks unsaved tutorials and saves through the editor', () => {
@@ -218,8 +268,12 @@ describe('explaining a command', () => {
     renderSection();
     const hint = screen.getByRole('button', { name: HINT }); // the other steps have none
     expect(screen.queryByText(/Scans the subnet/)).toBeNull();
+    const shown = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     fireEvent.click(hint);
     expect(hint).toHaveAttribute('aria-expanded', 'true');
+    // Under the last step on screen it would open out of sight.
+    expect(shown.mock.contexts[0]).toContainElement(screen.getByText('Scans the subnet.'));
+    shown.mockRestore();
     expect(screen.getByText('Scans the subnet.')).toBeInTheDocument();
     expect(screen.getByText('-sn')).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).toBeNull(); // no tutor to ask

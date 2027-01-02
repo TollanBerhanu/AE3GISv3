@@ -68,7 +68,7 @@ class FakeProvider:
     def _demo(self, history: list[Message], tools: set[str]) -> Turn:
         """A few canned flows on the open topology, enough to drive every part of
         the sidebar: "add …" (read, then edit), "deploy", "destroy" (asks for
-        approval), anything else (read and summarise). A command to explain
+        approval), "… exercise …" (read, then a draft in the form), anything else (read and summarise). A command to explain
         (``services.agent.explain``) gets a line per word, a question about one
         (asked under a tutorial step) an answer that names it."""
         start = max((i for i, m in enumerate(history) if m.role == "user"), default=0)
@@ -82,6 +82,8 @@ class FakeProvider:
             return reply(
                 f"That is about `{command.group(1)}` (a demo answer: no model is connected)."
             )
+        if "finish" in tools:
+            return self._demo_student(history)
         words = text.split("</context>")[-1].lower()
         open_id = re.search(r"open topology: .*?\[([A-Za-z0-9_-]+)\]", text)
         tid = open_id.group(1) if open_id else None
@@ -113,6 +115,12 @@ class FakeProvider:
                             ops=[{"op": "add_device", "subnet": subnet.group(1), "type": kind}],
                         ),
                     )
+            device = re.search(
+                r"^\s+- (.+?) \[([A-Za-z0-9_-]+)\] workstation", result.get("text") or "", re.M
+            )
+            if "exercise" in words and done == ["get_topology"] and device:
+                if "draft_exercise" in tools:
+                    return reply("Writing a draft.", self._demo_exercise(tid, *device.groups()))
             first = (result.get("text") or "").splitlines()[:8]
             verdict = "It failed:" if result.get("is_error") else "Done. Here is what I saw:"
             return reply(f"{verdict}\n\n```\n" + "\n".join(first) + "\n```")
@@ -127,3 +135,58 @@ class FakeProvider:
         if "list_topologies" in tools:
             return reply("Let me see which topologies you have.", call("list_topologies"))
         return reply("I'm the fake agent: set AE3GIS_AGENT_PROVIDER to talk to a real model.")
+
+    @staticmethod
+    def _demo_exercise(tid: str | None, name: str, node: str) -> ToolCall:
+        return call(
+            "draft_exercise",
+            topology_id=tid,
+            exercise={
+                "title": f"Get to know {name}",
+                "instructions": "A demo draft: no model is connected.",
+                "goals": [
+                    {
+                        "id": "g1",
+                        "title": f"Leave a file named found in /tmp on {name}",
+                        "kind": "check",
+                        "check": {"type": "command", "node": node, "command": "test -e /tmp/found"},
+                        "hint": "touch makes an empty file.",
+                        "solution": [{"node": node, "command": "touch /tmp/found"}],
+                    },
+                    {"id": "g2", "title": f"What is {name} for?", "kind": "written"},
+                ],
+            },
+        )
+
+    @staticmethod
+    def _demo_student(history: list[Message]) -> Turn:
+        """An AI student (``services.ai_student``) that looks around, answers what it is
+        asked with a guess, and hands in."""
+        brief = str(history[0].content.get("text") or "")
+        goals = [(int(n), kind) for n, kind in re.findall(r"^(\d+)\. .*\((\w+)\)", brief, re.M)]
+        turns = sum(m.role == "assistant" for m in history)
+        if turns == 0:
+            lab = brief.split("Your lab, deployed:")[-1]
+            device = re.search(r"^\s*(?:Device )?\S.*? \[([A-Za-z0-9_-]+)\] .*\(", lab, re.M)
+            look = {"device": device.group(1) if device else "", "command": "ip -brief address"}
+            return reply("Looking at what is there.", call("run_command", **look))
+        if turns == 1:
+            return reply("Seeing where I am.", call("check_my_work"))
+        asked = [n for n, kind in goals if kind != "check"]
+        if turns == 2 and asked:
+            return reply("", *(call("answer", goal=n, answer="A guess") for n in asked))
+        return reply(
+            "",
+            call(
+                "finish",
+                overall="A demo report: no model is connected, so nobody really tried this.",
+                goals=[
+                    {
+                        "goal": n,
+                        "verdict": "clear" if n % 2 else "unclear",
+                        "note": "" if n % 2 else "A demo remark on this goal's wording.",
+                    }
+                    for n, _ in goals
+                ],
+            ),
+        )

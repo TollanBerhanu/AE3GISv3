@@ -3,21 +3,21 @@
 // typed source of truth for the API; only `TopologyData` is frontend-owned.
 import type { components } from './schema';
 import type { LinkConditions, TopologyData } from '../types/topology';
-import { getToken, notifyUnauthorized } from './session';
+import { browserId, getToken, notifyUnauthorized } from './session';
 
 type S = components['schemas'];
 
 export type Diagnostic = S['Diagnostic'];
-export type DiagnosticsSummary = S['DiagnosticsSummary'];
 export type ValidationResult = S['ValidationResult'];
 export type TopologySummary = S['TopologySummary'];
 export type TopologyRecord = Omit<S['TopologyRecord'], 'data'> & { data: TopologyData };
 export type JobStep = S['JobStep'];
 export type Job = S['JobOut'];
-export type NodeState = S['NodeState'];
 export type Runtime = S['RuntimeOut'];
 export type SavedState = S['SavedStateOut'];
 export type Checkpoint = S['CheckpointOut'];
+/** What a student's copy can take from its lesson, which changed since. */
+export type LessonUpdate = S['LessonUpdate'];
 /** An exercise as whoever works on it sees it: no checks, no answers. */
 export type ExerciseView = S['ExerciseView'];
 export type GoalView = S['GoalView'];
@@ -25,39 +25,37 @@ export type GoalView = S['GoalView'];
 export type ExerciseDetail = S['ExerciseDetail'];
 export type ExerciseInput = S['ExerciseIn'];
 export type ExerciseGoal = S['ExerciseGoal'];
-export type ExerciseSetup = S['ExerciseSetup'];
+export type ExerciseValue = S['ExerciseValue'];
 export type ExerciseTraffic = S['ExerciseTraffic'];
 export type SetupCommand = S['SetupCommand'];
-export type NodeCommand = S['NodeCommand'];
 export type GoalCheck = S['ReachCheck'] | S['CommandCheck'];
 export type CheckResult = S['CheckResultOut'];
 export type ExerciseTest = S['ExerciseTestOut'];
+/** An AI student's go at an exercise, and its report. */
+export type AiTry = S['AiTryOut'];
 export type ExerciseProgress = S['ExerciseProgressOut'];
 export type StudentProgress = S['StudentProgress'];
 export type ProgressTry = S['ProgressTry'];
 export type ProgressGoal = S['ProgressGoal'];
-export type TopologyEvent = S['EventOut'];
+export type SubmissionOf = S['SubmissionOf'];
 export type PlanOut = S['PlanOut'];
 export type LabsReport = S['LabsReport'];
 export type Lab = S['LabOut'];
 export type Health = S['HealthOut'];
+export type DemoSignIn = S['DemoSignIn'];
 export type PresetSummary = S['PresetSummary'];
-export type ContextOut = S['ContextOut'];
 export type Catalog = S['Catalog'];
 export type JobLog = S['JobLogOut'];
 export type ImagesReport = S['ImagesReport'];
 export type ImageStatus = S['ImageStatusOut'];
 export type ImageSource = S['SourceOut'];
 export type Registry = S['RegistryOut'];
-export type RegistryImage = S['RegistryImageOut'];
 export type Activity = S['ActivityOut'];
-export type Artifact = S['ArtifactOut'];
 export type DeployedInterfaces = S['DeployedInterfacesOut'];
-export type DeployedInterface = S['InterfaceOut'];
+export type OpenTerminal = S['OpenTerminalOut'];
 export type CaptureRequest = S['CaptureRequest'];
 export type Capture = S['CaptureOut'];
 export type PacketSummary = S['PacketSummaryOut'];
-export type PacketPage = S['PacketPageOut'];
 export type TrafficRunRequest = S['TrafficRunRequest'];
 export type Iperf3Flow = S['Iperf3Flow'];
 export type EverydayTraffic = S['EverydayTraffic'];
@@ -66,15 +64,12 @@ export type TrafficRun = S['TrafficRunOut'];
 export type FlowSample = S['FlowSampleOut'];
 export type TrafficTotals = S['TrafficTotalsOut'];
 export type TrafficPattern = S['TrafficPattern'];
-export type TrafficSamples = S['TrafficSamplesOut'];
 export type ScenarioStepRequest = S['ScenarioStepRequest'];
 export type ScenarioRunRequest = S['ScenarioRunRequest'];
 export type BackgroundRunRequest = S['BackgroundRunRequest'];
 export type BackgroundRun = S['BackgroundRunOut'];
-export type BackgroundItem = S['BackgroundItemOut'];
 export type ScenarioRun = S['ScenarioRunOut'];
 export type ScenarioStepResult = S['ScenarioStepResult'];
-export type ScenarioSamples = S['ScenarioSamplesOut'];
 export type MonitorRequest = S['MonitorRequest'];
 export type Monitor = S['MonitorOut'];
 export type NodeSelector = S['NodeSelector'];
@@ -84,6 +79,13 @@ export type SignIn = S['SessionOut'];
 export type Me = S['MeOut'];
 export type Owner = S['OwnerOut'];
 export type ClassSettings = S['ClassSettingsOut'];
+/** The class at work, as its instructor watches it. */
+export type LiveClass = S['LiveClassOut'];
+export type LiveStudent = S['LiveStudentOut'];
+export type LiveExercise = S['LiveExerciseOut'];
+/** What a student's instructor says: messages, a pause. */
+export type ClassNow = S['ClassNowOut'];
+export type Feedback = S['FeedbackOut'];
 export type Student = S['StudentOut'];
 export type Students = S['StudentsOut'];
 export type Role = SessionUser['role'];
@@ -97,7 +99,6 @@ export type AgentMessage = S['AgentMessageOut'];
 export type AgentContext = S['AgentContext'];
 export type AgentStepContext = S['AgentStepContext'];
 export type AgentSendResult = S['AgentSendOut'];
-export type AgentApproval = S['AgentApprovalOut'];
 export type ApiToken = S['ApiTokenOut'];
 export type ApiTokenCreated = S['ApiTokenCreated'];
 export type DatasetRecipe = S['DatasetRecipe'];
@@ -124,6 +125,9 @@ export class ApiError extends Error {
     this.data = data;
   }
 }
+
+/** Nobody answered: offline, or the server is down or restarting. Not a "no". */
+export const isUnreachable = (err: unknown): boolean => err instanceof ApiError && err.code === 'unreachable';
 
 /** Readable message for any thrown error. */
 export function errorMessage(err: unknown, fallback = 'Something went wrong'): string {
@@ -167,12 +171,20 @@ async function toApiError(res: Response): Promise<ApiError> {
           : res.statusText;
     return new ApiError(res.status, message, code ?? 'error', rest);
   } catch {
-    return new ApiError(res.status, text || res.statusText);
+    // Not from the backend: a proxy saying it can't reach it (a page of HTML, or nothing).
+    if ([502, 503, 504].includes(res.status) || (res.status === 500 && !text)) {
+      return new ApiError(res.status, "The server isn't answering right now", 'unreachable');
+    }
+    return new ApiError(res.status, text && !text.trimStart().startsWith('<') ? text : `The server had a problem (${res.status})`);
   }
 }
 
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(url, { ...init, headers: { ...authHeaders(), ...(init.headers as Record<string, string> | undefined) } });
+  const res = await fetch(url, { ...init, headers: { ...authHeaders(), ...(init.headers as Record<string, string> | undefined) } })
+    .catch((err: unknown) => {
+      if (err instanceof Error && err.name === 'AbortError') throw err;
+      throw new ApiError(0, "Can't reach the server. Check your connection", 'unreachable');
+    });
   if (!res.ok) {
     const err = await toApiError(res);
     // "Sign in required" (not e.g. a wrong password on the login form).
@@ -208,11 +220,13 @@ export function changePassword(current: string, next: string): Promise<void> {
 export function issueWebUiCookie(): Promise<void> {
   return request(`${V1}/auth/webui-cookie`, { method: 'POST' });
 }
-export function getClassSettings(): Promise<ClassSettings> {
-  return request(`${V1}/class`);
+// A class: the caller's own, or (`instructor`, for an admin) that staff member's.
+const ofClass = (instructor?: string | null) => (instructor ? `?instructor=${encodeURIComponent(instructor)}` : '');
+export function getClassSettings(instructor?: string | null): Promise<ClassSettings> {
+  return request(`${V1}/class${ofClass(instructor)}`);
 }
-export function updateClassSettings(patch: { signup_open?: boolean; rotate_join_code?: boolean; tutor_enabled?: boolean }): Promise<ClassSettings> {
-  return request(`${V1}/class`, json(patch, 'PUT'));
+export function updateClassSettings(patch: { signup_open?: boolean; rotate_join_code?: boolean; tutor_enabled?: boolean }, instructor?: string | null): Promise<ClassSettings> {
+  return request(`${V1}/class${ofClass(instructor)}`, json(patch, 'PUT'));
 }
 export function listStudents(): Promise<Students> {
   return request(`${V1}/class/students`);
@@ -222,6 +236,41 @@ export function resetStudentPassword(userId: string): Promise<{ password: string
 }
 export function removeStudent(userId: string): Promise<void> {
   return request(`${V1}/class/students/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+}
+
+// The class at work.
+export function getLiveClass(instructor?: string | null): Promise<LiveClass> {
+  return request(`${V1}/class/live${ofClass(instructor)}`);
+}
+export function pauseClass(paused: boolean, instructor?: string | null): Promise<S['ClassPauseOut']> {
+  return request(`${V1}/class/live/pause${ofClass(instructor)}`, json({ paused }, 'PUT'));
+}
+export function stopClassLabs(save: boolean, instructor?: string | null): Promise<S['StopLabsOut']> {
+  return request(`${V1}/class/live/stop-labs${ofClass(instructor)}`, json({ save }));
+}
+export function sayToClass(text: string, studentId?: string | null, instructor?: string | null): Promise<LiveClass> {
+  return request(`${V1}/class/live/messages${ofClass(instructor)}`, json({ text, student_id: studentId ?? null }));
+}
+export function takeBackMessage(id: number, instructor?: string | null): Promise<void> {
+  return request(`${V1}/class/live/messages/${id}${ofClass(instructor)}`, { method: 'DELETE' });
+}
+export function markHelped(userId: string, instructor?: string | null): Promise<void> {
+  return request(`${V1}/class/live/help/${encodeURIComponent(userId)}${ofClass(instructor)}`, { method: 'DELETE' });
+}
+/** A student's side of it. */
+export function getClassNow(): Promise<ClassNow> {
+  return request(`${V1}/class/now`);
+}
+export function askForHelp(asking: boolean): Promise<ClassNow> {
+  return request(`${V1}/class/now/help`, json({ asking }, 'PUT'));
+}
+/** They read what their instructor said about a try. */
+export function readFeedback({ exercise_id, number, at }: Feedback): Promise<ClassNow> {
+  return request(`${V1}/class/now/feedback`, json({ exercise_id, number, until: at }, 'PUT'));
+}
+/** How far this student is in a tutorial, for their instructor. */
+export function followTutorial(title: string, run: number, total: number): Promise<void> {
+  return request(`${V1}/class/now/tutorial`, json({ title, run, total }, 'PUT'));
 }
 /** Staff accounts (admins only). */
 export function listStaff(): Promise<StaffMember[]> {
@@ -279,6 +328,10 @@ export function copyTopology(id: string, opts: { duplicate?: boolean } = {}): Pr
 export function resetTopology(id: string): Promise<TopologyRecord> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/reset`, { method: 'POST' });
 }
+/** Take the lesson's new words into a copy of it, whatever its lab is doing. */
+export function takeLessonText(id: string): Promise<TopologyRecord> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/lesson-text`, { method: 'PUT' });
+}
 /** Publish a topology to students, or stop (instructor). */
 export function setPublished(id: string, published: boolean): Promise<TopologyRecord> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/published`, json({ published }, 'PUT'));
@@ -288,12 +341,6 @@ export function validateTopology(data: TopologyData): Promise<ValidationResult> 
 }
 export function getPlan(id: string): Promise<PlanOut> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/plan`);
-}
-export function getContext(id: string): Promise<ContextOut> {
-  return request(`${V1}/topologies/${encodeURIComponent(id)}/context`);
-}
-export function listEvents(id: string, after = 0, limit = 200): Promise<TopologyEvent[]> {
-  return request(`${V1}/topologies/${encodeURIComponent(id)}/events?after=${after}&limit=${limit}`);
 }
 
 /** Fetch a file from the API and hand it to the browser as a download
@@ -328,9 +375,10 @@ export function downloadExport(id: string, format: ExportFormat): Promise<void> 
 export function deployTopology(id: string): Promise<Job> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/deploy`, { method: 'POST' });
 }
-/** `save`: commit every node's filesystem first; the next deploy resumes from it. */
-export function destroyTopology(id: string, opts: { save?: boolean } = {}): Promise<Job> {
-  const q = opts.save ? '?save=true' : '';
+/** `save`: commit every node's filesystem first; the next deploy resumes from it.
+ *  `reset`: a copy of a lesson then starts again from the lesson as it is now. */
+export function destroyTopology(id: string, opts: { save?: boolean; reset?: boolean } = {}): Promise<Job> {
+  const q = opts.reset ? '?reset=true' : opts.save ? '?save=true' : '';
   return request(`${V1}/topologies/${encodeURIComponent(id)}/destroy${q}`, { method: 'POST' });
 }
 /** Forget a topology's saved lab state: the next deploy starts fresh. */
@@ -344,6 +392,10 @@ export function setLinkConditions(id: string, connections: Record<string, LinkCo
 }
 export function getRuntime(id: string): Promise<Runtime> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/runtime`);
+}
+/** What ran on a topology, the newest first. */
+export function listTopologyJobs(id: string, kinds: readonly string[]): Promise<Job[]> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/jobs?${new URLSearchParams(kinds.map((k) => ['kind', k]))}`);
 }
 export function getJob(jobId: string): Promise<Job> {
   return request(`${V1}/jobs/${encodeURIComponent(jobId)}`);
@@ -399,8 +451,10 @@ export function startExercise(topologyId: string, id: string): Promise<ExerciseV
 export function checkExercise(topologyId: string, id: string): Promise<ExerciseView> {
   return request(`${exerciseAt(topologyId, id)}/check`, { method: 'POST' });
 }
-export function answerGoal(topologyId: string, id: string, goalId: string, answer: string): Promise<ExerciseView> {
-  return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/answer`, json({ answer }));
+/** `keepalive`: sent even as the page goes away. A server that hangs counts as
+ *  unreachable: whoever waits for this to be saved gets to try again. */
+export function answerGoal(topologyId: string, id: string, goalId: string, answer: string, keepalive = false): Promise<ExerciseView> {
+  return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/answer`, { ...json({ answer }), keepalive, signal: AbortSignal.timeout(15_000) });
 }
 export function openGoalHint(topologyId: string, id: string, goalId: string): Promise<ExerciseView> {
   return request(`${exerciseAt(topologyId, id)}/goals/${encodeURIComponent(goalId)}/hint`, { method: 'POST' });
@@ -423,8 +477,8 @@ export function deleteExercise(id: string): Promise<void> {
   return request(`${V1}/exercises/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 /** Run one goal's check now on the author's own running lab, saved or not. */
-export function tryGoal(topologyId: string, goal: ExerciseGoal): Promise<CheckResult> {
-  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-check`, json({ goal }));
+export function tryGoal(topologyId: string, goal: ExerciseGoal, per_student: ExerciseValue[] = []): Promise<CheckResult> {
+  return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-check`, json({ goal, per_student }));
 }
 /** Prove that every goal can be met (setup, then each solution and its check). */
 export function testExercise(topologyId: string, exercise: ExerciseInput): Promise<ExerciseTest> {
@@ -433,7 +487,19 @@ export function testExercise(topologyId: string, exercise: ExerciseInput): Promi
 export function getExerciseTest(topologyId: string): Promise<ExerciseTest | null> {
   return request(`${V1}/topologies/${encodeURIComponent(topologyId)}/exercise-test`);
 }
-/** Every student of the class: their first try and their latest. */
+const aiTryOf = (id: string) => `${V1}/exercises/${encodeURIComponent(id)}/ai-try`;
+/** The AI student at work on an exercise, else the last one's report (null: none yet). */
+export function getAiTry(id: string): Promise<AiTry | null> {
+  return request(aiTryOf(id));
+}
+/** Let one try it, in a lab of its own; the one at work if there is one. */
+export function startAiTry(id: string): Promise<AiTry> {
+  return request(aiTryOf(id), { method: 'POST' });
+}
+export function stopAiTry(id: string): Promise<AiTry | null> {
+  return request(`${aiTryOf(id)}/stop`, { method: 'POST' });
+}
+/** Every student of the class with their tries, the first one first. */
 export function getExerciseProgress(id: string): Promise<ExerciseProgress> {
   return request(`${V1}/exercises/${encodeURIComponent(id)}/progress`);
 }
@@ -447,9 +513,6 @@ export function openSubmittedLab(id: string, userId: string, number: number): Pr
 export function clearExerciseProgress(id: string, userId: string): Promise<void> {
   return request(`${V1}/exercises/${encodeURIComponent(id)}/progress/${encodeURIComponent(userId)}`, { method: 'DELETE' });
 }
-export function listArtifacts(jobId: string): Promise<Artifact[]> {
-  return request(`${V1}/jobs/${encodeURIComponent(jobId)}/artifacts`);
-}
 /** A JSON artifact of a job (e.g. a run's run.json). */
 export function getArtifactJson<T>(jobId: string, name: string): Promise<T> {
   return request(artifactUrl(jobId, name));
@@ -461,8 +524,13 @@ export function artifactUrl(jobId: string, name: string): string {
 export function getInterfaces(id: string): Promise<DeployedInterfaces> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/interfaces`);
 }
+/** A terminal on a device: the shell this browser has there already, else a new one. */
 export function execWsPath(id: string, containerId: string): string {
-  return `${V1}/topologies/ws/${encodeURIComponent(id)}/exec/${encodeURIComponent(containerId)}`;
+  return `${V1}/topologies/ws/${encodeURIComponent(id)}/exec/${encodeURIComponent(containerId)}?browser=${browserId()}`;
+}
+/** The devices this browser has a shell on, and whether a tab shows it now. */
+export function getOpenTerminals(id: string): Promise<OpenTerminal[]> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/terminals?browser=${browserId()}`);
 }
 
 // ── Images ─────────────────────────────────────────────────────────
@@ -524,9 +592,6 @@ export function listCaptures(topologyId: string, limit = 50): Promise<Capture[]>
 export function getCapture(jobId: string): Promise<Capture> {
   return request(`${V1}/captures/${encodeURIComponent(jobId)}`);
 }
-export function getPackets(jobId: string, after = 0, limit = 500): Promise<PacketPage> {
-  return request(`${V1}/captures/${encodeURIComponent(jobId)}/packets?after=${after}&limit=${limit}`);
-}
 /** Absolute URL of a capture's pcap; `follow` streams it live (for Wireshark).
  *  With auth on, the token goes in the query so a pasted curl command works. */
 export function pcapUrl(jobId: string, follow = false): string {
@@ -571,9 +636,6 @@ export function listScenarioRuns(topologyId: string, limit = 50): Promise<Scenar
 }
 export function getScenarioRun(jobId: string): Promise<ScenarioRun> {
   return request(`${V1}/scenario/runs/${encodeURIComponent(jobId)}`);
-}
-export function scenarioSamples(jobId: string): Promise<ScenarioSamples> {
-  return request(`${V1}/scenario/runs/${encodeURIComponent(jobId)}/samples`);
 }
 // ── Background runs (a tutorial's background traffic) ──────────────
 /** Start commands that keep running in their nodes until stopped (`stopJob`). */

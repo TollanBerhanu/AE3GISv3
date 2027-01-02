@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
 import { useAppStore } from '@/store';
-import { acquireSession, disposeAllSessions, getSession, prepareCommand, setSessionDeps } from '../sessions';
+import { acquireSession, getSession, prepareCommand, setSessionDeps } from '../sessions';
+import { disposeAllSessions } from '../registry';
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -20,6 +21,10 @@ class FakeSocket {
   // Server side:
   accept() { this.readyState = WebSocket.OPEN; this.onopen?.({}); }
   output(text: string) { this.onmessage?.({ data: new TextEncoder().encode(text).buffer }); }
+  /** The backend's first message: a new shell, or one that was there already. */
+  hello(more: object = {}) { this.onmessage?.({ data: JSON.stringify({ type: 'shell', resumed: false, markers: false, busy: false, exit: null, ...more }) }); }
+  /** What was typed, without the messages about the terminal. */
+  get typed() { return this.sent.filter((m) => !m.startsWith('{')); }
   drop(code = 1006) { this.readyState = WebSocket.CLOSED; this.onclose?.({ code }); }
 }
 
@@ -35,7 +40,15 @@ function fakeTerminal() {
     open: vi.fn(),
     reset: vi.fn(),
     dispose: vi.fn(),
-    write(d: string | Uint8Array) { this.written.push(typeof d === 'string' ? d : new TextDecoder().decode(d)); },
+    /** What the screen does while it is written to: answer a question, meet a marker. */
+    onWrite: null as (() => void) | null,
+    write(d: string | Uint8Array, done?: () => void) {
+      this.written.push(typeof d === 'string' ? d : new TextDecoder().decode(d));
+      this.onWrite?.();
+      done?.();
+    },
+    textarea: document.createElement('textarea'),
+    focus: vi.fn(),
     writeln(d: string) { this.written.push(`${d}\n`); },
     onData(cb: (d: string) => void) { onData.push(cb); return { dispose: () => {} }; },
     onResize() { return { dispose: () => {} }; },
@@ -138,18 +151,43 @@ describe('terminal sessions', () => {
     const pending = s.whenReady();
     last().drop(4004);
     await expect(pending).resolves.toBe(false);
-    expect(terms[0].written.join('')).toContain('[connection closed] code=4004');
+    expect(terms[0].written.join('')).toContain('Press Enter to try again');
     void s.whenReady();
     expect(FakeSocket.all).toHaveLength(2);
   });
 
-  it('ends the session when its dock tab closes', () => {
+  it('ends the shell when its dock tab closes, also one still connecting', () => {
+    for (const connected of [true, false]) {
+      useAppStore.getState().openTerminal({ id: 'h1', name: 'h1' });
+      acquireSession('term:h1', 'h1');
+      const ws = last();
+      if (connected) ws.accept();
+      useAppStore.getState().closeTerminal('h1');
+      expect(getSession('term:h1')).toBeUndefined();
+      if (!connected) ws.accept();
+      expect(ws.sent.at(-1)).toBe('{"type":"end"}');
+      expect(ws.readyState).toBe(WebSocket.CLOSED);
+      expect(terms.at(-1)!.dispose).toHaveBeenCalled();
+    }
+  });
+
+  it('leaves the shells alone when another topology opens or someone signs out', () => {
     acquireSession('term:h1', 'h1');
     const ws = last();
-    useAppStore.getState().closeTerminal('h1');
-    expect(getSession('term:h1')).toBeUndefined();
+    ws.accept();
+    disposeAllSessions();
+    useAppStore.getState().closeAllDockTabs();
     expect(ws.readyState).toBe(WebSocket.CLOSED);
-    expect(terms[0].dispose).toHaveBeenCalled();
+    expect(ws.sent.join('')).not.toContain('end');
+  });
+
+  it('is not on the way of Tab, and says whose terminal it is and how to leave', () => {
+    const s = acquireSession('term:h1', 'h1');
+    s.attach(document.createElement('div'));
+    s.describe('Host A', 'hint');
+    expect(terms[0].textarea.tabIndex).toBe(-1);
+    expect(terms[0].textarea.getAttribute('aria-label')).toBe('Terminal on Host A');
+    expect(terms[0].textarea.getAttribute('aria-describedby')).toBe('hint');
   });
 
   it('follows the deploy status: closes when the lab goes away, reconnects when it is back', () => {
@@ -157,7 +195,7 @@ describe('terminal sessions', () => {
     const first = last();
     useAppStore.setState({ deployStatus: 'destroying' });
     expect(first.readyState).toBe(WebSocket.CLOSED);
-    expect(terms[0].written.join('')).toContain('Topology is not deployed');
+    expect(terms[0].written.join('')).toContain('The lab was stopped');
     useAppStore.setState({ deployStatus: 'idle' });
     expect(FakeSocket.all).toHaveLength(1);
     useAppStore.setState({ deployStatus: 'deployed' });
@@ -172,6 +210,32 @@ describe('prompt markers', () => {
     return s;
   };
   const busy = () => !!useAppStore.getState().busyTerminals.h1;
+
+  it('types no step into an editor that has the screen', () => {
+    const s = acquireSession('term:a', 'a');
+    last().accept();
+    terms[0].marker('D;0');
+    terms[0].marker('C');
+    Object.assign(terms[0], { buffer: { active: { type: 'alternate' } } });
+    expect(s.runTracked('ls', vi.fn())).toBe('taken');
+    expect(last().typed).toEqual([]);
+    // Said to be tmux, started by hand: it has a shell inside.
+    expect(s.runTracked('ls', vi.fn(), { anyway: true })).toBe('sent');
+    expect(s.runTracked('pwd', vi.fn())).toBe('sent');
+  });
+
+  it('types on into a tmux that a step started', () => {
+    const s = acquireSession('term:a', 'a');
+    last().accept();
+    terms[0].marker('D;0');
+    expect(s.runTracked('tmux new -s class', vi.fn())).toBe('tracked');
+    Object.assign(terms[0], { buffer: { active: { type: 'alternate' } } });
+    expect(s.runTracked('ping 10.0.1.2', vi.fn())).toBe('sent');
+    Object.assign(terms[0], { buffer: { active: { type: 'normal' } } });
+    s.runCommand('vim notes');
+    Object.assign(terms[0], { buffer: { active: { type: 'alternate' } } });
+    expect(s.runTracked('ls', vi.fn())).toBe('taken');
+  });
 
   it('tracks a run from the typed command to the prompt, with its exit code', async () => {
     vi.useFakeTimers();
@@ -188,25 +252,6 @@ describe('prompt markers', () => {
     expect(ends).toEqual([{ exit: 1 }]);
     expect(busy()).toBe(false);
     expect(s.isBusy()).toBe(false);
-  });
-
-  it('keeps a multi-line command running until its last line is back at the prompt', async () => {
-    vi.useFakeTimers();
-    const s = open();
-    terms[0].marker('D;0');
-    await vi.advanceTimersByTimeAsync(200);
-    const ends: unknown[] = [];
-    s.runTracked('a\nb', (end) => ends.push(end));
-    terms[0].marker('C');
-    terms[0].marker('D;0');
-    await vi.advanceTimersByTimeAsync(50);
-    terms[0].marker('C'); // the next line starts right away
-    await vi.advanceTimersByTimeAsync(500);
-    expect(ends).toEqual([]);
-    expect(busy()).toBe(true);
-    terms[0].marker('D;0');
-    await vi.advanceTimersByTimeAsync(200);
-    expect(ends).toEqual([{ exit: 0 }]);
   });
 
   it('only sends when the shell prints no markers, or something already holds it', async () => {
@@ -250,3 +295,132 @@ describe('prompt markers', () => {
   });
 });
 
+describe('coming back to a shell', () => {
+  const busy = () => !!useAppStore.getState().busyTerminals.h1;
+  const back = (more: object = {}) => {
+    const s = acquireSession('term:h1', 'h1');
+    last().accept();
+    last().hello({ resumed: true, markers: true, exit: 0, ...more });
+    return s;
+  };
+
+  it('starts over with what was printed before, and can take a command at once', async () => {
+    const s = back();
+    expect(terms[0].reset).toHaveBeenCalledTimes(2); // the first when it was made
+    last().output('root@h1:~# ping 10.0.2.5\r\n…');
+    await expect(s.whenReady()).resolves.toBe(true);
+    expect(s.runTracked('ls', vi.fn())).toBe('tracked');
+  });
+
+  it('neither starts nor ends a step with a marker from back then', async () => {
+    vi.useFakeTimers();
+    const s = back({ busy: true });
+    terms[0].onWrite = () => { terms[0].marker('C'); terms[0].marker('D;0'); };
+    last().output('an old command');
+    terms[0].onWrite = null;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(busy()).toBe(true); // the one running now, as the backend says
+    const onEnd = vi.fn();
+    expect(s.runTracked('hostname', onEnd)).toBe('sent');
+    terms[0].marker('D;0');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(busy()).toBe(false);
+    expect(onEnd).not.toHaveBeenCalled();
+  });
+
+  it('does not type the answers to what a program asked back then', () => {
+    back();
+    terms[0].onWrite = () => terms[0].input('\x1b[1;5R'); // where the cursor is
+    last().output('/ # \x1b[6n');
+    expect(last().typed).toEqual([]);
+    terms[0].input('ls\r');
+    last().output('/ # \x1b[6n');
+    expect(last().typed).toEqual(['ls\r', '\x1b[1;5R']);
+  });
+
+  it('tries again when the connection is lost, and says so once', async () => {
+    vi.useFakeTimers();
+    acquireSession('term:h1', 'h1');
+    last().accept();
+    last().hello();
+    last().drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeSocket.all).toHaveLength(2);
+    last().drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeSocket.all).toHaveLength(2); // longer apart each time
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeSocket.all).toHaveLength(3);
+    expect(terms[0].written.join('').match(/Connection lost/g)).toHaveLength(1);
+    last().accept();
+    last().hello(); // the backend was restarted
+    expect(terms[0].written.join('')).toContain('This is a new one');
+    useAppStore.setState({ deployStatus: 'idle' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeSocket.all).toHaveLength(3);
+  });
+
+  it.each([[4009, 'open in another tab'], [4000, 'The shell ended']])('stays closed on %i until Enter is pressed', async (code, says) => {
+    vi.useFakeTimers();
+    acquireSession('term:h1', 'h1');
+    last().accept();
+    last().drop(code);
+    expect(terms[0].written.join('')).toContain(says);
+    await vi.advanceTimersByTimeAsync(60_000);
+    terms[0].input('x');
+    expect(FakeSocket.all).toHaveLength(1);
+    terms[0].input('\r');
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+});
+
+describe('a step of several lines', () => {
+  const start = async (text: string) => {
+    vi.useFakeTimers();
+    const s = acquireSession('term:h1', 'h1');
+    last().accept();
+    terms[0].marker('D;0'); // the first prompt
+    await vi.advanceTimersByTimeAsync(400);
+    const ends: unknown[] = [];
+    expect(s.runTracked(text, (end) => ends.push(end))).toBe('tracked');
+    return { s, ends, typed: () => last().sent.filter((m) => !m.startsWith('{')) };
+  };
+  const promptBack = async (exit = 0) => {
+    terms[0].marker(`D;${exit}`);
+    await vi.advanceTimersByTimeAsync(200);
+  };
+
+  it('types each line once the prompt is back, and ends with the last one', async () => {
+    const { ends, typed } = await start('nmap 10.0.0.0/24\r\necho done\n');
+    terms[0].marker('C');
+    await vi.advanceTimersByTimeAsync(60_000); // however long it takes
+    expect(typed()).toEqual(['nmap 10.0.0.0/24\r']);
+    await promptBack();
+    expect(typed()).toEqual(['nmap 10.0.0.0/24\r', 'echo done\r']);
+    expect(ends).toEqual([]);
+    terms[0].marker('C');
+    await promptBack(3);
+    expect(ends).toEqual([{ exit: 3 }]);
+  });
+
+  it('types the rest of a loop as the shell asks for it', async () => {
+    const { ends, typed } = await start('for i in 1 2; do\n  echo $i\ndone');
+    terms[0].marker('P;k=s');
+    terms[0].marker('P;k=s');
+    expect(typed()).toEqual(['for i in 1 2; do\r', '  echo $i\r', 'done\r']);
+    terms[0].marker('C');
+    await promptBack();
+    expect(ends).toEqual([{ exit: 0 }]);
+  });
+
+  it.each(['Stop', 'Ctrl-C in the terminal', 'the shell closing'])('drops the lines left on %s', async (how) => {
+    const { s, ends, typed } = await start('sleep 100\necho never');
+    terms[0].marker('C');
+    if (how === 'Stop') s.interrupt();
+    if (how === 'the shell closing') last().drop();
+    else await promptBack(130);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(typed().join('')).not.toContain('never');
+    expect(ends).toEqual([how === 'the shell closing' ? null : { exit: 130 }]);
+  });
+});

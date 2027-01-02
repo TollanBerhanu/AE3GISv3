@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -28,11 +28,13 @@ export function Stat({ label, value }: { label: string; value: React.ReactNode }
   );
 }
 
-export function Row({ label, children, hint }: { label: string; children: React.ReactNode; hint?: React.ReactNode }) {
+/** A labelled control: give it the `id`, so that the label names it. */
+export function Row({ label, children, hint }: { label: string; children: (id: string) => React.ReactNode; hint?: React.ReactNode }) {
+  const id = useId();
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium text-fg-muted">{label}</span>
-      {children}
+      <label htmlFor={id} className="text-xs font-medium text-fg-muted">{label}</label>
+      {children(id)}
       {hint ? <span className="text-2xs text-fg-subtle">{hint}</span> : null}
     </div>
   );

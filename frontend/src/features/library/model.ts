@@ -20,6 +20,9 @@ export const isStaffMode = (mode: LibraryMode): boolean => mode === 'admin' || m
 export const holdsLab = (t: TopologySummary | null | undefined): boolean =>
   !!t && (t.holds_lab ?? LAB_STATUSES.has(t.status));
 
+/** Its lab can be destroyed now: it is up, or a failed deploy still holds one. */
+export const canDestroy = (t: TopologySummary): boolean => t.status === 'deployed' || (t.status === 'error' && holdsLab(t));
+
 /** The rail, in order. Students run one lab at most: no Running section. */
 export function sectionsFor(mode: LibraryMode): SectionId[] {
   if (mode === 'student') return ['lessons', 'mine', 'presets'];
@@ -46,6 +49,8 @@ export interface StudentRow {
   topologies: TopologySummary[];
   /** Those holding a lab. */
   running: TopologySummary[];
+  /** Exercises they handed in. */
+  submitted: number;
   lastSeen: string | null;
 }
 
@@ -59,6 +64,8 @@ export interface StaffRow {
   mustChangePassword: boolean;
   studentCount: number;
   signupOpen: boolean;
+  /** Their class's; null until they first open sign-up. */
+  joinCode: string | null;
   /** Their own topologies, most recent first. */
   topologies: TopologySummary[];
   running: TopologySummary[];
@@ -128,6 +135,7 @@ export function buildLibrary({ topologies, students, staff = null, userId, mode 
         instructor: s.instructor ?? null,
         topologies: [],
         running: [],
+        submitted: s.submitted,
         lastSeen: s.last_seen_at ?? null,
       });
     }
@@ -140,6 +148,7 @@ export function buildLibrary({ topologies, students, staff = null, userId, mode 
         mustChangePassword: m.must_change_password,
         studentCount: m.student_count,
         signupOpen: m.signup_open,
+        joinCode: m.join_code ?? null,
         topologies: [],
         running: [],
         lastSeen: m.last_seen_at ?? null,
@@ -157,7 +166,7 @@ export function buildLibrary({ topologies, students, staff = null, userId, mode 
       }
       let row = rows.get(t.owner.id);
       if (!row) {
-        row = { id: t.owner.id, username: t.owner.username, instructor: null, topologies: [], running: [], lastSeen: null };
+        row = { id: t.owner.id, username: t.owner.username, instructor: null, topologies: [], running: [], submitted: 0, lastSeen: null };
         rows.set(t.owner.id, row);
       }
       row.topologies.push(t);
@@ -182,6 +191,14 @@ export function buildLibrary({ topologies, students, staff = null, userId, mode 
     lessonStats,
     copies,
   };
+}
+
+/** Whose class an admin watches live when they haven't said: their own (null), or the
+ *  largest one when they teach nobody. */
+export function classToWatch(staff: StaffRow[], meId: string | null | undefined): string | null {
+  if (staff.find((r) => r.id === meId)?.studentCount) return null;
+  const largest = staff.reduce<StaffRow | null>((a, b) => (b.studentCount > (a?.studentCount ?? 0) ? b : a), null);
+  return largest?.id ?? null;
 }
 
 /** A staff member's students (from the rows, which an admin has for everyone). */

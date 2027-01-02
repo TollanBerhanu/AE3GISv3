@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { PresetSummary, StaffMember, Student, TopologySummary } from '@/api/client';
 import {
-  buildLibrary, defaultSection, holdsLab, lessonCopy, matches, sectionCounts, sectionsFor, sortTopologies, studentsOf, viewTopologies,
+  buildLibrary, classToWatch, defaultSection, holdsLab, lessonCopy, matches, sectionCounts, sectionsFor, sortTopologies, studentsOf, viewTopologies,
 } from '../model';
 
 let clock = 0;
 const topo = (id: string, extra: Partial<TopologySummary> = {}): TopologySummary => ({
-  id, name: id, status: 'idle', version: 1, published: false, update_available: false, holds_lab: false,
+  id, name: id, status: 'idle', version: 1, published: false, update_available: false, holds_lab: false, tutorials: 0, exercises: 0,
   created_at: '2026-11-01T00:00:00Z', updated_at: `2026-11-01T00:00:${String(clock++ % 60).padStart(2, '0')}Z`,
   ...extra,
 });
 const owner = (id: string, role: 'admin' | 'instructor' | 'student' = 'student') => ({ id, username: id, role });
 const tess = { id: 'tess', username: 'tess' };
 const student = (id: string, extra: Partial<Student> = {}): Student => ({
-  id, username: id, created_at: '2026-11-01T00:00:00Z', labs: [], topology_count: 0, last_seen_at: null, instructor: tess, ...extra,
+  id, username: id, created_at: '2026-11-01T00:00:00Z', labs: [], topology_count: 0, submitted: 0, last_seen_at: null, instructor: tess, ...extra,
 });
 const staffMember = (id: string, extra: Partial<StaffMember> = {}): StaffMember => ({
   id, username: id, role: 'instructor', env_managed: false, must_change_password: false,
@@ -74,6 +74,8 @@ describe('library sections', () => {
       ['root', 'admin', 1, 0], ['tess', 'instructor', 3, 1], ['uma', 'instructor', 1, 1],
     ]);
     expect(lib.staff[1].studentCount).toBe(2);
+    // Nobody of their own: the largest class.
+    expect([classToWatch(lib.staff, 'root'), classToWatch(lib.staff, 'tess'), classToWatch([], 'root')]).toEqual(['tess', null, null]);
     expect(studentsOf(lib.students, 'uma').map((r) => r.username)).toEqual(['dana']);
     expect(studentsOf(lib.students, 'tess').map((r) => r.username)).toEqual(['alice']);
   });
@@ -115,8 +117,8 @@ describe('library search and sort', () => {
   it('counts what matches per section, students by name or topology', () => {
     const lib = buildLibrary({ topologies: ALL, students: [student('carol')], userId: 'tess', mode: 'instructor' });
     const presets: PresetSummary[] = [
-      { id: 'p1', name: 'ICS Scenario B', description: 'IEC-104', scenario_count: 1, site_count: 2 },
-      { id: 'p2', name: 'Two-Subnet Demo', description: '', scenario_count: 0, site_count: 1 },
+      { id: 'p1', name: 'ICS Scenario B', description: 'IEC-104', scenario_count: 1, site_count: 2, tutorial_count: 2, exercise_count: 1 },
+      { id: 'p2', name: 'Two-Subnet Demo', description: '', scenario_count: 0, site_count: 1, tutorial_count: 0, exercise_count: 0 },
     ];
     expect(sectionCounts(lib, presets, '')).toEqual({ running: 3, mine: 3, lessons: 1, students: 3, staff: 0, presets: 2 });
     // "firewall" is alice's own topology: she matches, and nothing else does.

@@ -506,6 +506,211 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/class/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Live
+         * @description Your class right now: who is here, the lab each has up, the exercise they are
+         *     at, goal by goal, and why somebody may need you (``attention``). For polling.
+         */
+        get: operations["get_live_api_v1_class_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/live/help/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Helped
+         * @description You have been to this student: their call for help is answered.
+         */
+        delete: operations["helped_api_v1_class_live_help__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/live/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Message
+         * @description Tell the class something, or one student (which answers their call for help).
+         *     It shows on their screen within seconds, and for 12 hours to who comes later.
+         */
+        post: operations["send_message_api_v1_class_live_messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/live/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take Back Message */
+        delete: operations["take_back_message_api_v1_class_live_messages__message_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/live/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pause Class
+         * @description Pause the class or let it go on. While it is paused its students' labs are
+         *     frozen, the clocks of their exercises stand still, and what they do in a lab or
+         *     an exercise is 409 ``class_paused``. It ends by itself after
+         *     ``AE3GIS_CLASS_PAUSE_MAX_MINUTES``.
+         */
+        put: operations["pause_class_api_v1_class_live_pause_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/live/stop-labs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Labs
+         * @description Stop every lab of your students, a few at a time, in the background. They are
+         *     told (``/class/now``). 409 ``already_stopping``.
+         */
+        post: operations["stop_labs_api_v1_class_live_stop_labs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Now
+         * @description For a student: what their instructor said, to them and about what they handed
+         *     in, whether the class is paused, their labs somebody else stopped, and who has a
+         *     terminal open in their lab. Staff hear of stopped labs and raised hands.
+         */
+        get: operations["get_now_api_v1_class_now_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/now/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Read Feedback
+         * @description A student read what their instructor said about one of their tries.
+         */
+        put: operations["read_feedback_api_v1_class_now_feedback_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/now/help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ask For Help
+         * @description Ask your instructor for help, or say that you don't need it any more.
+         */
+        put: operations["ask_for_help_api_v1_class_now_help_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/now/tutorial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Follow Tutorial
+         * @description A student ran a step of a tutorial: how far they are, for their instructor.
+         */
+        put: operations["follow_tutorial_api_v1_class_now_tutorial_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/class/students": {
         parameters: {
             query?: never;
@@ -674,6 +879,53 @@ export interface paths {
          * @description Delete it with every student's tries and the labs they submitted.
          */
         delete: operations["delete_exercise_api_v1_exercises__exercise_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/ai-try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Try
+         * @description The AI student at work on it, else the last one's report (null: none yet).
+         */
+        get: operations["get_ai_try_api_v1_exercises__exercise_id__ai_try_get"];
+        put?: never;
+        /**
+         * Start Ai Try
+         * @description Let an AI with a student's view of the saved exercise try it, in a lab of its own
+         *     that is deployed for this and removed afterwards. Read it back with GET until
+         *     ``running`` is false. While one is at it, this returns that one. 409 ``agent_off``
+         *     without a model, ``ai_student_busy`` when enough are at work on this host.
+         */
+        post: operations["start_ai_try_api_v1_exercises__exercise_id__ai_try_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exercises/{exercise_id}/ai-try/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Ai Try
+         * @description Stop it where it is; what it did so far stays readable, and its lab goes.
+         */
+        post: operations["stop_ai_try_api_v1_exercises__exercise_id__ai_try_stop_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1007,7 +1259,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Preset */
+        /**
+         * Get Preset
+         * @description The preset file; its exercises, which hold the answers, for staff only.
+         */
         get: operations["get_preset_api_v1_presets__preset_id__get"];
         put?: never;
         post?: never;
@@ -1028,7 +1283,8 @@ export interface paths {
         put?: never;
         /**
          * Load Preset
-         * @description Create a new topology (the caller's) from a preset template.
+         * @description Create a new topology (the caller's) from a preset template; for staff, with
+         *     its exercises.
          */
         post: operations["load_preset_api_v1_presets__preset_id__load_post"];
         delete?: never;
@@ -1246,7 +1502,8 @@ export interface paths {
         put?: never;
         /**
          * Purge Lab
-         * @description Remove a lab's containers and networks whatever user prefix they carry.
+         * @description Remove a lab's containers and networks whatever user prefix they carry. For
+         *     leftovers: 409 ``lab_in_use`` while it is a topology's running lab.
          */
         post: operations["purge_lab_api_v1_system_labs__lab_hash__purge_post"];
         delete?: never;
@@ -1618,7 +1875,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Destroy */
+        /**
+         * Destroy
+         * @description Stop the lab (a job). ``reset`` does in one go what this and then ``POST
+         *     .../reset`` would: nothing of the copy is kept but its checkpoints.
+         */
         post: operations["destroy_api_v1_topologies__topology_id__destroy_post"];
         delete?: never;
         options?: never;
@@ -1743,9 +2004,10 @@ export interface paths {
         put?: never;
         /**
          * Check Exercise
-         * @description Check every lab goal that isn't met yet (``busy`` until done; another click
-         *     joins it). A goal once met stays met. One that could not be checked says so
-         *     (``outcome`` ``error``) and doesn't count as a try.
+         * @description Check every lab goal that isn't met yet, and those met that have to hold until
+         *     Submit (``busy`` until done; another click joins it). Any other goal once met stays met. One that could not be checked says so
+         *     (``outcome`` ``error``) and doesn't count as a try. 409 ``results_at_submit``
+         *     when the exercise shows its results only then.
          */
         post: operations["check_exercise_api_v1_topologies__topology_id__exercises__exercise_id__check_post"];
         delete?: never;
@@ -1765,8 +2027,11 @@ export interface paths {
         put?: never;
         /**
          * Answer Goal
-         * @description Answer a question: a short answer is compared at once, a written one is kept
-         *     for the instructor (and can be changed until they mark it met).
+         * @description Answer a question: a short answer or the choices picked (one per line; 422
+         *     ``not_a_choice`` for any other) are compared at once, a written one is kept for
+         *     the instructor (and can be changed until they mark it met). With
+         *     ``results_at_submit`` every answer can be changed, and nothing says whether it is
+         *     right, until then. An empty one takes the answer back.
          */
         post: operations["answer_goal_api_v1_topologies__topology_id__exercises__exercise_id__goals__goal_id__answer_post"];
         delete?: never;
@@ -1806,7 +2071,7 @@ export interface paths {
         put?: never;
         /**
          * Start Exercise
-         * @description Start the clock, or, after submitting, a new try (the first one is kept). An
+         * @description Start the clock, or, after submitting, a new try (the ones before are kept). An
          *     exercise with a lab setup runs that first (``busy``), and runs it again when the
          *     lab was deployed since; when only what it had running there ended, that starts
          *     again (``needs_setup_again`` says when either is due). 409 ``bad_state`` when it
@@ -1836,7 +2101,9 @@ export interface paths {
          *     The lab is looked at once more first (``busy`` until done): goals not met yet,
          *     and met ones with ``hold``. If one isn't met, no longer holds (``lost``) or
          *     couldn't be looked at again, nothing is submitted and the clock goes on, until
-         *     it is sent with ``anyway``. A try with nothing to look at ends at once.
+         *     it is sent with ``anyway``. A try with nothing to look at ends at once. With
+         *     ``results_at_submit`` every lab goal is looked at, and only one that couldn't be
+         *     keeps the try going.
          */
         post: operations["submit_exercise_api_v1_topologies__topology_id__exercises__exercise_id__submit_post"];
         delete?: never;
@@ -1893,9 +2160,35 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Topology Jobs */
+        /**
+         * List Topology Jobs
+         * @description The topology's last 20 jobs, the newest first.
+         */
         get: operations["list_topology_jobs_api_v1_topologies__topology_id__jobs_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/lesson-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Take Lesson Text
+         * @description Take the new words of the lesson this is a copy of: tutorials, scenarios, and the
+         *     name and description unless you changed yours. Works at any time: the design, a
+         *     running lab, its saved state and exercises stay as they are. 409 ``lab_changed``
+         *     when the lab changed as well, ``no_source`` as for a reset.
+         */
+        put: operations["take_lesson_text_api_v1_topologies__topology_id__lesson_text_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2006,9 +2299,9 @@ export interface paths {
         /**
          * Reset Topology
          * @description Replace a copy's design with its source's latest (your edits to it are
-         *     lost). The lab must be destroyed first (409 ``bad_state``); its saved
-         *     state is discarded; its checkpoints stay. 409 ``no_source`` when it is not
-         *     a copy or its source is gone or no longer published.
+         *     lost). The lab must be down (409 ``bad_state``; ``destroy?reset=true`` stops it
+         *     and then does this); its saved state is discarded; its checkpoints stay. 409
+         *     ``no_source`` when it is not a copy or its source is gone or no longer published.
          */
         post: operations["reset_topology_api_v1_topologies__topology_id__reset_post"];
         delete?: never;
@@ -2132,6 +2425,27 @@ export interface paths {
          *     (409 ``scenario_active``); the topology must be deployed (409 ``bad_state``).
          */
         post: operations["run_step_api_v1_topologies__topology_id__scenario_steps_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/topologies/{topology_id}/terminals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open Terminals
+         * @description The caller's own terminals in this lab that are still there, the oldest first:
+         *     what to open again after a page reload.
+         */
+        get: operations["open_terminals_api_v1_topologies__topology_id__terminals_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2312,7 +2626,8 @@ export interface paths {
         /**
          * Delete Staff
          * @description Remove a staff member. Their topologies and students go to
-         *     ``transfer_to`` (default: you). 409 ``cannot_delete_self``,
+         *     ``transfer_to`` (default: you), and so does their join code with its sign-up
+         *     state, unless that class has a code of its own. 409 ``cannot_delete_self``,
          *     ``managed_by_env``, ``last_admin``; 422 ``bad_transfer``.
          */
         delete: operations["delete_staff_api_v1_users__user_id__delete"];
@@ -2481,6 +2796,7 @@ export interface components {
          * @description What the user is looking at when they send a message.
          */
         AgentContext: {
+            exercise?: components["schemas"]["AgentExerciseContext"] | null;
             /** Page */
             page?: string | null;
             /** Scope */
@@ -2494,11 +2810,30 @@ export interface components {
             topology_id?: string | null;
             /** Topology Name */
             topology_name?: string | null;
+            /** Utc Offset Min */
+            utc_offset_min?: number | null;
         };
         /** AgentDecisionIn */
         AgentDecisionIn: {
             /** Approve */
             approve: boolean;
+        };
+        /**
+         * AgentExerciseContext
+         * @description The exercise its author has open, and the form as it is, while it isn't saved.
+         */
+        AgentExerciseContext: {
+            /** Draft */
+            draft?: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id?: string | null;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
         };
         /**
          * AgentExplainIn
@@ -2583,6 +2918,133 @@ export interface components {
             /** Topology Id */
             topology_id?: string | null;
         };
+        /** AiTryGoal */
+        AiTryGoal: {
+            /** Answer */
+            answer?: string | null;
+            /**
+             * Hint
+             * @default false
+             */
+            hint: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "choice" | "written";
+            /** Met */
+            met: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Title */
+            title: string;
+            /**
+             * Tries
+             * @default 0
+             */
+            tries: number;
+            /** Verdict */
+            verdict?: ("clear" | "unclear" | "stuck") | null;
+        };
+        /**
+         * AiTryOut
+         * @description An AI student's go at an exercise (``services.ai_student``).
+         */
+        AiTryOut: {
+            /** Ended */
+            ended?: ("finished" | "limit" | "silent" | "stopped" | "problem") | null;
+            /** Exercise Version */
+            exercise_version: number;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Goals
+             * @default []
+             */
+            goals: components["schemas"]["AiTryGoal"][];
+            /**
+             * Met
+             * @default 0
+             */
+            met: number;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Outdated
+             * @default false
+             */
+            outdated: boolean;
+            /**
+             * Overall
+             * @default
+             */
+            overall: string;
+            /** Problem */
+            problem?: string | null;
+            /** Running */
+            running: boolean;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "deploy" | "setup" | "work" | "submit" | "done";
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Steps
+             * @default []
+             */
+            steps: components["schemas"]["AiTryStep"][];
+            /** Time S */
+            time_s?: number | null;
+            /** Total */
+            total: number;
+            /**
+             * Usage
+             * @default {}
+             */
+            usage: {
+                [key: string]: number;
+            };
+        };
+        /** AiTryStep */
+        AiTryStep: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "say" | "command" | "read" | "check" | "answer" | "hint";
+            /** Ok */
+            ok?: boolean | null;
+            /**
+             * Output
+             * @default
+             */
+            output: string;
+            /** Text */
+            text: string;
+            /**
+             * Where
+             * @default
+             */
+            where: string;
+        };
         /** ApiTokenCreated */
         ApiTokenCreated: {
             info: components["schemas"]["ApiTokenOut"];
@@ -2631,6 +3093,19 @@ export interface components {
             name: string;
             /** Size */
             size: number;
+        };
+        /**
+         * AttentionOut
+         * @description Why a student may need their instructor.
+         */
+        AttentionOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "help" | "lab" | "check" | "tries" | "time" | "quiet" | "away";
+            /** Text */
+            text: string;
         };
         /** BackgroundItemOut */
         BackgroundItemOut: {
@@ -3257,6 +3732,71 @@ export interface components {
             name: string;
             /** Nodes */
             nodes: number;
+            /**
+             * Same Lab
+             * @default false
+             */
+            same_lab: boolean;
+        };
+        /** ClassMessageIn */
+        ClassMessageIn: {
+            /** Student Id */
+            student_id?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** ClassMessageOut */
+        ClassMessageOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Id */
+            id: number;
+            /** Text */
+            text: string;
+            /** To */
+            to?: string | null;
+        };
+        /**
+         * ClassNowOut
+         * @description What a student's instructor says, asked for every few seconds. For staff only
+         *     ``stopped`` and ``hands``.
+         */
+        ClassNowOut: {
+            /** Feedback */
+            feedback: components["schemas"]["FeedbackOut"][];
+            /**
+             * Hands
+             * @default []
+             */
+            hands: components["schemas"]["HandOut"][];
+            /** Help At */
+            help_at?: string | null;
+            /** Messages */
+            messages: components["schemas"]["StudentMessageOut"][];
+            /** Paused At */
+            paused_at?: string | null;
+            /** Stopped */
+            stopped: components["schemas"]["StoppedLabOut"][];
+            /**
+             * Visits
+             * @default []
+             */
+            visits: components["schemas"]["VisitOut"][];
+        };
+        /** ClassPauseIn */
+        ClassPauseIn: {
+            /** Paused */
+            paused: boolean;
+        };
+        /** ClassPauseOut */
+        ClassPauseOut: {
+            /** Labs */
+            labs: number;
+            /** Problems */
+            problems: string[];
         };
         /** ClassSettingsIn */
         ClassSettingsIn: {
@@ -3989,6 +4529,20 @@ export interface components {
             /** Subnets */
             subnets?: string[];
         };
+        /** DemoSignIn */
+        DemoSignIn: {
+            /** About */
+            about: string;
+            /** Password */
+            password: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "admin" | "instructor" | "student";
+            /** Username */
+            username: string;
+        };
         /**
          * DeployedInterfacesOut
          * @description The deployed lab's interfaces: what captures can target.
@@ -4033,6 +4587,53 @@ export interface components {
             errors: number;
             /** Warnings */
             warnings: number;
+        };
+        /** EarlierGoal */
+        EarlierGoal: {
+            /** Answer */
+            answer?: string | null;
+            /** Comment */
+            comment?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "choice" | "written";
+            /** Met */
+            met: boolean;
+            /**
+             * New
+             * @default false
+             */
+            new: boolean;
+            /** Title */
+            title: string;
+        };
+        /**
+         * EarlierTry
+         * @description A try handed in before the one on screen, to read.
+         */
+        EarlierTry: {
+            /** Goals */
+            goals: components["schemas"]["EarlierGoal"][];
+            /** Met */
+            met: number;
+            /** Number */
+            number: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Submitted At
+             * Format: date-time
+             */
+            submitted_at: string;
+            /** Total */
+            total: number;
         };
         /** EventOut */
         EventOut: {
@@ -4149,6 +4750,13 @@ export interface components {
              * @default
              */
             instructions: string;
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
+            /**
+             * Results At Submit
+             * @default false
+             */
+            results_at_submit: boolean;
             setup?: components["schemas"]["ExerciseSetup"];
             /** Time Limit Min */
             time_limit_min?: number | null;
@@ -4168,6 +4776,11 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+            /**
+             * Working
+             * @default 0
+             */
+            working: number;
         };
         /** ExerciseGoal */
         ExerciseGoal: {
@@ -4175,6 +4788,8 @@ export interface components {
             answers?: string[];
             /** Check */
             check?: (components["schemas"]["ReachCheck"] | components["schemas"]["CommandCheck"]) | null;
+            /** Choices */
+            choices?: string[];
             /**
              * Explanation
              * @default
@@ -4196,7 +4811,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "check" | "answer" | "written";
+            kind: "check" | "answer" | "choice" | "written";
             /** Solution */
             solution?: components["schemas"]["NodeCommand"][];
             /** Title */
@@ -4211,6 +4826,13 @@ export interface components {
              * @default
              */
             instructions: string;
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
+            /**
+             * Results At Submit
+             * @default false
+             */
+            results_at_submit: boolean;
             setup?: components["schemas"]["ExerciseSetup"];
             /** Time Limit Min */
             time_limit_min?: number | null;
@@ -4234,6 +4856,21 @@ export interface components {
             time_limit_min?: number | null;
             /** Title */
             title: string;
+        };
+        /**
+         * ExerciseResults
+         * @description How many students handed an exercise in, and how many written answers their
+         *     instructor hasn't read.
+         */
+        ExerciseResults: {
+            /** Id */
+            id: string;
+            /** Submitted */
+            submitted: number;
+            /** Title */
+            title: string;
+            /** To Read */
+            to_read: number;
         };
         /**
          * ExerciseSetup
@@ -4275,6 +4912,11 @@ export interface components {
         };
         /** ExerciseTestOut */
         ExerciseTestOut: {
+            /**
+             * Again
+             * @default false
+             */
+            again: boolean;
             /** Finished At */
             finished_at?: string | null;
             /** Goals */
@@ -4320,6 +4962,13 @@ export interface components {
              * @default
              */
             instructions: string;
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
+            /**
+             * Results At Submit
+             * @default false
+             */
+            results_at_submit: boolean;
             setup?: components["schemas"]["ExerciseSetup"];
             /** Time Limit Min */
             time_limit_min?: number | null;
@@ -4334,6 +4983,38 @@ export interface components {
             version?: number | null;
         };
         /**
+         * ExerciseValue
+         * @description Something each student has their own of: a ``number`` from ``min`` to ``max``, a
+         *     random ``code`` of ``length`` letters and digits, or ``pick``: one of ``options``.
+         *     ``{{name}}`` stands for it in the instructions, the goals and the setup's commands.
+         */
+        ExerciseValue: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "number" | "code" | "pick";
+            /**
+             * Length
+             * @default 8
+             */
+            length: number;
+            /**
+             * Max
+             * @default 100
+             */
+            max: number;
+            /**
+             * Min
+             * @default 1
+             */
+            min: number;
+            /** Name */
+            name: string;
+            /** Options */
+            options?: string[];
+        };
+        /**
          * ExerciseView
          * @description An exercise as whoever works on it sees it. Never what is checked, the
          *     accepted answers, a solution or the lab setup's commands.
@@ -4341,6 +5022,8 @@ export interface components {
         ExerciseView: {
             busy?: components["schemas"]["ExerciseBusy"] | null;
             current_try?: components["schemas"]["TryView"] | null;
+            /** Earlier */
+            earlier?: components["schemas"]["EarlierTry"][];
             /** Goals */
             goals: components["schemas"]["GoalView"][];
             /** Has Setup */
@@ -4363,12 +5046,56 @@ export interface components {
             now: string;
             /** Problem */
             problem?: string | null;
+            /**
+             * Results At Submit
+             * @default false
+             */
+            results_at_submit: boolean;
             /** Time Limit Min */
             time_limit_min?: number | null;
             /** Title */
             title: string;
             /** Tutor Allowed */
             tutor_allowed: boolean;
+            /** Version */
+            version: number;
+        };
+        /**
+         * FeedbackOut
+         * @description A try the student's instructor looked at since they last read what was said.
+         */
+        FeedbackOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Comments */
+            comments: number;
+            /** Exercise Id */
+            exercise_id: string;
+            /** Met */
+            met?: number | null;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /** Topology Id */
+            topology_id: string;
+            /** Total */
+            total: number;
+        };
+        /** FeedbackReadIn */
+        FeedbackReadIn: {
+            /** Exercise Id */
+            exercise_id: string;
+            /** Number */
+            number: number;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
         };
         /** FlowSampleOut */
         FlowSampleOut: {
@@ -4563,7 +5290,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "check" | "answer" | "written";
+            kind: "check" | "answer" | "choice" | "written";
             /** Title */
             title: string;
         };
@@ -4575,6 +5302,8 @@ export interface components {
         GoalView: {
             /** Answer */
             answer?: string | null;
+            /** Choices */
+            choices?: string[];
             /** Comment */
             comment?: string | null;
             /** Explanation */
@@ -4594,7 +5323,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "check" | "answer" | "written";
+            kind: "check" | "answer" | "choice" | "written";
             /**
              * Lost
              * @default false
@@ -4604,10 +5333,25 @@ export interface components {
             met: boolean;
             /** Met At */
             met_at?: string | null;
+            /**
+             * New
+             * @default false
+             */
+            new: boolean;
             /** Outcome */
             outcome?: ("unmet" | "error") | null;
+            /**
+             * Pick Many
+             * @default false
+             */
+            pick_many: boolean;
             /** Problem */
             problem?: string | null;
+            /**
+             * Reviewed
+             * @default false
+             */
+            reviewed: boolean;
             /** Title */
             title: string;
         };
@@ -4616,10 +5360,24 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HandOut */
+        HandOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Id */
+            id: string;
+            /** Username */
+            username: string;
+        };
         /** HealthOut */
         HealthOut: {
             /** Auth Required */
             auth_required: boolean;
+            /** Demo */
+            demo?: components["schemas"]["DemoSignIn"][] | null;
             /** Engine */
             engine: string;
             /** Engine Detail */
@@ -4637,6 +5395,11 @@ export interface components {
             topologies: number;
             /** Version */
             version: string;
+        };
+        /** HelpIn */
+        HelpIn: {
+            /** Asking */
+            asking: boolean;
         };
         /** HostBuildOut */
         HostBuildOut: {
@@ -4880,17 +5643,25 @@ export interface components {
              * @enum {string}
              */
             classification: "tracked" | "orphan";
+            /** Deployed At */
+            deployed_at?: string | null;
+            /** Exercise */
+            exercise?: string | null;
             /** Lab Hash */
             lab_hash: string;
             /** Machines */
             machines: string[];
             owner?: components["schemas"]["OwnerOut"] | null;
+            /** Owner Seen At */
+            owner_seen_at?: string | null;
             /** Running */
             running: number;
             /** Topology Id */
             topology_id?: string | null;
             /** Topology Name */
             topology_name?: string | null;
+            /** Topology Status */
+            topology_status?: string | null;
             /** Total */
             total: number;
             /** User Prefix */
@@ -4902,6 +5673,56 @@ export interface components {
             labs: components["schemas"]["LabOut"][];
             /** Stale */
             stale: components["schemas"]["StaleOut"][];
+        };
+        /**
+         * LessonResults
+         * @description The same over all exercises of a lesson (``submitted``: students, each once).
+         */
+        LessonResults: {
+            /** Exercises */
+            exercises: components["schemas"]["ExerciseResults"][];
+            /** Submitted */
+            submitted: number;
+            /** To Read */
+            to_read: number;
+        };
+        /**
+         * LessonUpdate
+         * @description What a student's copy can take from its lesson, which changed since. ``text``: only
+         *     words (``parts``: which, e.g. ``tutorials``), taken with ``PUT .../lesson-text`` while
+         *     the lab runs. ``lab``: devices or links too, taken by starting again (``.../reset``).
+         */
+        LessonUpdate: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "lab";
+            /**
+             * Parts
+             * @default []
+             */
+            parts: string[];
+        };
+        /**
+         * LessonWork
+         * @description A student's own, over the exercises of a lesson: how many they handed in and
+         *     are at, the goals met in what they handed in last of each, and how many tries
+         *     their instructor said something new about.
+         */
+        LessonWork: {
+            /** Feedback */
+            feedback: number;
+            /** Handed In */
+            handed_in: number;
+            /** In Progress */
+            in_progress: number;
+            /** Met */
+            met: number;
+            /** Total */
+            total: number;
         };
         /**
          * LinkConditionsIn
@@ -4988,6 +5809,117 @@ export interface components {
              * @enum {string}
              */
             kind: "link";
+        };
+        /** LiveClassOut */
+        LiveClassOut: {
+            /** Instructor Id */
+            instructor_id: string;
+            /** Messages */
+            messages: components["schemas"]["ClassMessageOut"][];
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            /** Paused At */
+            paused_at?: string | null;
+            /** Students */
+            students: components["schemas"]["LiveStudentOut"][];
+        };
+        /**
+         * LiveExerciseOut
+         * @description The try something last happened in, today.
+         */
+        LiveExerciseOut: {
+            /** Elapsed S */
+            elapsed_s: number;
+            /** Goals */
+            goals: components["schemas"]["LiveGoalOut"][];
+            /** Id */
+            id: string;
+            /** Met */
+            met: number;
+            /** Number */
+            number: number;
+            /** Over By S */
+            over_by_s: number;
+            /** Quiet S */
+            quiet_s: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+            /** Topology Id */
+            topology_id: string;
+            /** Total */
+            total: number;
+        };
+        /** LiveGoalOut */
+        LiveGoalOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Met */
+            met: boolean;
+            /** Outcome */
+            outcome?: string | null;
+            /** Title */
+            title: string;
+            /** To Read */
+            to_read: boolean;
+            /** Tries */
+            tries: number;
+        };
+        /** LiveLabOut */
+        LiveLabOut: {
+            /** Id */
+            id: string;
+            /** Lesson Id */
+            lesson_id?: string | null;
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+        };
+        /** LiveStudentOut */
+        LiveStudentOut: {
+            attention?: components["schemas"]["AttentionOut"] | null;
+            exercise?: components["schemas"]["LiveExerciseOut"] | null;
+            /** Help At */
+            help_at?: string | null;
+            /** Here */
+            here: boolean;
+            /** Id */
+            id: string;
+            lab?: components["schemas"]["LiveLabOut"] | null;
+            /** Last Seen At */
+            last_seen_at?: string | null;
+            to_read?: components["schemas"]["UnreadOut"] | null;
+            tutorial?: components["schemas"]["LiveTutorialOut"] | null;
+            /** Username */
+            username: string;
+        };
+        /** LiveTutorialOut */
+        LiveTutorialOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Run */
+            run: number;
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
         };
         /** LoginIn */
         LoginIn: {
@@ -5228,6 +6160,16 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * OpenTerminalOut
+         * @description A terminal the caller opened from this browser and can go back to.
+         */
+        OpenTerminalOut: {
+            /** Node Id */
+            node_id: string;
+            /** Shown */
+            shown: boolean;
+        };
+        /**
          * OwnerOut
          * @description The user who owns a topology (None on a topology only with accounts off).
          */
@@ -5256,6 +6198,11 @@ export interface components {
         PacketSummaryOut: {
             /** Caplen */
             caplen: number;
+            /**
+             * Command
+             * @default false
+             */
+            command: boolean;
             /** Dport */
             dport?: number | null;
             /**
@@ -5345,6 +6292,13 @@ export interface components {
              * @default
              */
             description: string;
+            /**
+             * Exercise Count
+             * @default 0
+             */
+            exercise_count: number;
+            /** Guide Url */
+            guide_url?: string | null;
             /** Id */
             id: string;
             /** Name */
@@ -5359,6 +6313,11 @@ export interface components {
              * @default 0
              */
             site_count: number;
+            /**
+             * Tutorial Count
+             * @default 0
+             */
+            tutorial_count: number;
         };
         /** ProgressGoal */
         ProgressGoal: {
@@ -5378,7 +6337,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "check" | "answer" | "written";
+            kind: "check" | "answer" | "choice" | "written";
             /** Met */
             met: boolean;
             /** Met At */
@@ -5429,6 +6388,10 @@ export interface components {
             time_s?: number | null;
             /** Total */
             total: number;
+            /** Values */
+            values?: {
+                [key: string]: string;
+            };
         };
         /** PublishIn */
         PublishIn: {
@@ -5468,7 +6431,7 @@ export interface components {
             /** Node */
             node: string;
             /** Port */
-            port?: number | null;
+            port?: number | string | null;
             /** To */
             to: string;
             /**
@@ -5606,6 +6569,12 @@ export interface components {
             status: string;
             /** Topology Id */
             topology_id: string;
+            update?: components["schemas"]["LessonUpdate"] | null;
+            /**
+             * Update Available
+             * @default false
+             */
+            update_available: boolean;
             /** Version */
             version: number;
         };
@@ -5862,6 +6831,8 @@ export interface components {
             env_managed: boolean;
             /** Id */
             id: string;
+            /** Join Code */
+            join_code?: string | null;
             /** Labs */
             labs: components["schemas"]["StudentLabOut"][];
             /** Last Seen At */
@@ -5891,6 +6862,35 @@ export interface components {
             /** Topology Name */
             topology_name: string;
         };
+        /** StopLabsIn */
+        StopLabsIn: {
+            /**
+             * Save
+             * @default true
+             */
+            save: boolean;
+        };
+        /** StopLabsOut */
+        StopLabsOut: {
+            /** Stopping */
+            stopping: number;
+        };
+        /** StoppedLabOut */
+        StoppedLabOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** By Instructor */
+            by_instructor: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Saved */
+            saved: boolean;
+        };
         /** StudentLabOut */
         StudentLabOut: {
             /** Id */
@@ -5899,6 +6899,20 @@ export interface components {
             name: string;
             /** Status */
             status: string;
+        };
+        /** StudentMessageOut */
+        StudentMessageOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Id */
+            id: number;
+            /** Text */
+            text: string;
+            /** To You */
+            to_you: boolean;
         };
         /** StudentOut */
         StudentOut: {
@@ -5914,6 +6928,8 @@ export interface components {
             labs: components["schemas"]["StudentLabOut"][];
             /** Last Seen At */
             last_seen_at?: string | null;
+            /** Submitted */
+            submitted: number;
             /** Topology Count */
             topology_count: number;
             /** Username */
@@ -5921,10 +6937,10 @@ export interface components {
         };
         /** StudentProgress */
         StudentProgress: {
-            first?: components["schemas"]["ProgressTry"] | null;
             /** Id */
             id: string;
-            latest?: components["schemas"]["ProgressTry"] | null;
+            /** Tries */
+            tries: components["schemas"]["ProgressTry"][];
             /** Username */
             username: string;
         };
@@ -5936,8 +6952,28 @@ export interface components {
             students: components["schemas"]["StudentOut"][];
         };
         /**
+         * SubmissionOf
+         * @description Whose submitted lab a topology is, opened by their instructor from the results
+         *     of an exercise (``topology_id``: the lesson it is on).
+         */
+        SubmissionOf: {
+            /** Exercise Id */
+            exercise_id: string;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /** Topology Id */
+            topology_id: string;
+            /** User Id */
+            user_id: string;
+            /** Username */
+            username: string;
+        };
+        /**
          * SubmittedLab
-         * @description The copy of a student's lab kept at Submit (``none``: there was no lab).
+         * @description The copy of a student's lab kept at Submit (``none``: there was no lab;
+         *     ``dropped``: the first and the latest try keep theirs, this was one between).
          */
         SubmittedLab: {
             /** Error */
@@ -5948,7 +6984,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "saving" | "saved" | "none" | "failed";
+            status: "saving" | "saved" | "none" | "failed" | "dropped";
         };
         /** TemporaryPasswordOut */
         TemporaryPasswordOut: {
@@ -5966,6 +7002,8 @@ export interface components {
         };
         /** TopologyRecord */
         TopologyRecord: {
+            /** Copies Behind */
+            copies_behind?: number | null;
             /**
              * Created At
              * Format: date-time
@@ -5982,6 +7020,11 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             /**
+             * Exercises
+             * @default 0
+             */
+            exercises: number;
+            /**
              * Holds Lab
              * @default false
              */
@@ -5996,11 +7039,19 @@ export interface components {
              * @default false
              */
             published: boolean;
+            results?: components["schemas"]["LessonResults"] | null;
             saved?: components["schemas"]["SavedStateOut"] | null;
             /** Source Id */
             source_id?: string | null;
             /** Status */
             status: string;
+            submission?: components["schemas"]["SubmissionOf"] | null;
+            /**
+             * Tutorials
+             * @default 0
+             */
+            tutorials: number;
+            update?: components["schemas"]["LessonUpdate"] | null;
             /**
              * Update Available
              * @default false
@@ -6013,6 +7064,7 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+            work?: components["schemas"]["LessonWork"] | null;
         };
         /** TopologySummary */
         TopologySummary: {
@@ -6022,6 +7074,11 @@ export interface components {
              */
             created_at: string;
             /**
+             * Exercises
+             * @default 0
+             */
+            exercises: number;
+            /**
              * Holds Lab
              * @default false
              */
@@ -6036,10 +7093,18 @@ export interface components {
              * @default false
              */
             published: boolean;
+            results?: components["schemas"]["LessonResults"] | null;
             /** Source Id */
             source_id?: string | null;
             /** Status */
             status: string;
+            submission?: components["schemas"]["SubmissionOf"] | null;
+            /**
+             * Tutorials
+             * @default 0
+             */
+            tutorials: number;
+            update?: components["schemas"]["LessonUpdate"] | null;
             /**
              * Update Available
              * @default false
@@ -6052,6 +7117,7 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+            work?: components["schemas"]["LessonWork"] | null;
         };
         /** TopologyUpdate */
         TopologyUpdate: {
@@ -6238,6 +7304,8 @@ export interface components {
         /** TryGoalIn */
         TryGoalIn: {
             goal: components["schemas"]["ExerciseGoal"];
+            /** Per Student */
+            per_student?: components["schemas"]["ExerciseValue"][];
         };
         /** TryView */
         TryView: {
@@ -6248,6 +7316,13 @@ export interface components {
              * @default 0
              */
             over_by_s: number;
+            /** Paused At */
+            paused_at?: string | null;
+            /**
+             * Paused S
+             * @default 0
+             */
+            paused_s: number;
             /**
              * Started At
              * Format: date-time
@@ -6255,6 +7330,29 @@ export interface components {
             started_at: string;
             /** Submitted At */
             submitted_at?: string | null;
+        };
+        /** TutorialStepIn */
+        TutorialStepIn: {
+            /** Run */
+            run: number;
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
+        };
+        /**
+         * UnreadOut
+         * @description What a student handed in last that has answers nobody has read.
+         */
+        UnreadOut: {
+            /** Answers */
+            answers: number;
+            /** Id */
+            id: string;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
         };
         /** UserOut */
         UserOut: {
@@ -6303,6 +7401,18 @@ export interface components {
             /** Diagnostics */
             diagnostics: components["schemas"]["Diagnostic"][];
             summary: components["schemas"]["DiagnosticsSummary"];
+        };
+        /**
+         * VisitOut
+         * @description Somebody else has a terminal open on a device of the student's lab.
+         */
+        VisitOut: {
+            /** By Instructor */
+            by_instructor: boolean;
+            /** Node Id */
+            node_id: string;
+            /** Topology Id */
+            topology_id: string;
         };
     };
     responses: never;
@@ -7240,7 +8350,10 @@ export interface operations {
     };
     get_class_api_v1_class_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -7271,7 +8384,10 @@ export interface operations {
     };
     update_class_api_v1_class_put: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -7292,6 +8408,356 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ClassSettingsOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_live_api_v1_class_live_get: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveClassOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    helped_api_v1_class_live_help__user_id__delete: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_message_api_v1_class_live_messages_post: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClassMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveClassOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_back_message_api_v1_class_live_messages__message_id__delete: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                message_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_class_api_v1_class_live_pause_put: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClassPauseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassPauseOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_labs_api_v1_class_live_stop_labs_post: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopLabsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StopLabsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_now_api_v1_class_now_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassNowOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_feedback_api_v1_class_now_feedback_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackReadIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassNowOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_for_help_api_v1_class_now_help_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HelpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassNowOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    follow_tutorial_api_v1_class_now_tutorial_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TutorialStepIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -7662,6 +9128,105 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ai_try_api_v1_exercises__exercise_id__ai_try_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTryOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_ai_try_api_v1_exercises__exercise_id__ai_try_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_ai_try_api_v1_exercises__exercise_id__ai_try_stop_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                exercise_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTryOut"] | null;
+                };
             };
             /** @description Validation Error */
             422: {
@@ -8194,7 +9759,9 @@ export interface operations {
     list_presets_api_v1_presets_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8209,12 +9776,23 @@ export interface operations {
                     "application/json": components["schemas"]["PresetList"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     get_preset_api_v1_presets__preset_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                authorization?: string | null;
+            };
             path: {
                 preset_id: string;
             };
@@ -9468,6 +11046,8 @@ export interface operations {
             query?: {
                 /** @description Save every node's filesystem first; the next deploy resumes from it. */
                 save?: boolean;
+                /** @description A copy of a lesson: then start again from the lesson as it is now. */
+                reset?: boolean;
             };
             header?: {
                 authorization?: string | null;
@@ -9996,7 +11576,10 @@ export interface operations {
     };
     list_topology_jobs_api_v1_topologies__topology_id__jobs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only these kinds, e.g. `deploy` */
+                kind?: string[];
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -10014,6 +11597,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_lesson_text_api_v1_topologies__topology_id__lesson_text_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopologyRecord"];
                 };
             };
             /** @description Validation Error */
@@ -10437,6 +12053,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScenarioRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_terminals_api_v1_topologies__topology_id__terminals_get: {
+        parameters: {
+            query: {
+                /** @description The random id this browser opened them with. */
+                browser: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenTerminalOut"][];
                 };
             };
             /** @description Validation Error */

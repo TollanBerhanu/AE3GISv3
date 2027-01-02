@@ -129,6 +129,21 @@ export interface CircleLayoutOptions {
   priority?: Map<string, number>;
 }
 
+/** Moves boxes away from the middle, all by the same factor, until no two are
+ *  closer than `gap`: a circle sized for average boxes piles up large ones
+ *  (expanded subnets). */
+function spread(nodes: LayoutNode[], positions: Map<string, Position>, gap = 32): void {
+  const boxes = nodes.map((nd) => {
+    const p = positions.get(nd.id)!;
+    return { nd, x: p.x + nd.width / 2, y: p.y + nd.height / 2 };
+  });
+  const close = (k: number) => boxes.some((a, i) => boxes.slice(i + 1).some((b) =>
+    Math.abs(a.x - b.x) * k < (a.nd.width + b.nd.width) / 2 + gap && Math.abs(a.y - b.y) * k < (a.nd.height + b.nd.height) / 2 + gap));
+  let k = 1;
+  while (k < 20 && close(k)) k *= 1.08;
+  for (const { nd, x, y } of boxes) positions.set(nd.id, { x: x * k - nd.width / 2, y: y * k - nd.height / 2 });
+}
+
 /** Ring layout; hub nodes (above-average degree) go to the centre unless a priority map is given. */
 export function computeCircleLayout(nodes: LayoutNode[], edges: LayoutEdge[] = [], options: CircleLayoutOptions = {}): Map<string, Position> {
   const positions = new Map<string, Position>();
@@ -179,6 +194,7 @@ export function computeCircleLayout(nodes: LayoutNode[], edges: LayoutEdge[] = [
       positions.set(nd.id, { x: cx + inner * Math.cos(angle) - nd.width / 2, y: cy + inner * Math.sin(angle) - nd.height / 2 });
     });
   }
+  if (options.radius === undefined) spread(nodes, positions);
   return positions;
 }
 

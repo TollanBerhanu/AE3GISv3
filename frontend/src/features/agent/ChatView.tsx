@@ -14,12 +14,15 @@ export function ChatView({ chatId }: { chatId: string }) {
   const state = useAgentStore((s) => s.byId[chatId]);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const was = useRef(0);
 
   const tail = `${state?.messages.length ?? 0}:${state?.run?.text.length ?? 0}:${Object.keys(state?.tools ?? {}).length}:${state?.sending ?? ''}`;
+  const sending = !!state?.sending;
   useEffect(() => {
+    if (sending) pinned.current = true; // their own question is always in sight
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [tail]);
+  }, [tail, sending]);
 
   if (!state) {
     return (
@@ -35,7 +38,11 @@ export function ChatView({ chatId }: { chatId: string }) {
       className="min-h-0 flex-1 overflow-y-auto px-3 py-3"
       onScroll={(e) => {
         const el = e.currentTarget;
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+        // Only going up lets go of the end. The event for a jump to it comes a frame late:
+        // by then the next lines are in, and it looks like being somewhere in the middle.
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) pinned.current = true;
+        else if (el.scrollTop < was.current) pinned.current = false;
+        was.current = el.scrollTop;
       }}
     >
       <ChatMessages chatId={chatId} state={state} />

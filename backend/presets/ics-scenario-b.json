@@ -1,6 +1,8 @@
 {
   "name": "ICS Scenario B \u2014 IEC-104 / Industroyer",
-  "description": "Importable ICS attack-scenario lab: IT-LAN / OT-LAN / PROCESS, a dual-homed firewall and historian pivot, a dual-homed IEC-104 RTU, an OVS SPAN port to the IDS, and web UIs on process-sim and the HMI. Uses the tollan Docker Hub registry (you'll be prompted to add it). Ships an \"IEC-104 attack walkthrough\" tutorial (Tutorials panel); the classroom guide is docs/ics-scenarios/scenario-b-classroom-walkthrough.md.",
+  "description": "A small plant: an office network, a control network and a process, with one firewall between them and a historian that has a leg in both. Tutorials walk through an attack over IEC-104 and the Industroyer malware step by step; in the exercise you close the gaps. Needs the images of the \"tollan\" Docker Hub registry.",
+  "guide": "docs/ics-scenarios/scenario-b-classroom-walkthrough.md",
+  "order": 2,
   "topology": {
     "name": "ICS Scenario B \u2014 IEC-104 / Industroyer",
     "description": "IT-LAN / OT-LAN / PROCESS with a dual-homed firewall and historian pivot, a dual-homed IEC-104 RTU, and an OVS SPAN port to the IDS. Import this after syncing the `tollan` registry. Node behaviour (RTU/HMI logic, DB+sshd+client tools, process sim) lives in the tollan images; see ics-scenarios-agent-guide.md.",
@@ -417,5 +419,141 @@
         ]
       }
     ]
-  }
+  },
+  "exercises": [
+    {
+      "title": "Segment the plant",
+      "instructions": "The firewall **fw** drops everything between IT-LAN and OT-LAN. That is safe, but the engineer on **eng-ws** needs the operators' web page on the **hmi** (TCP 8080).\n\nOpen exactly that path and nothing else. Then find the service that should not be running on the **historian** and stop it.\n\nUse `nft` on fw. `nft list ruleset` shows what is there.",
+      "tutor_allowed": true,
+      "setup": {
+        "steps": [
+          {
+            "node": "historian",
+            "command": "nc -lk -p 4444",
+            "keep": true
+          }
+        ],
+        "traffic": [
+          {
+            "senders": [
+              "historian"
+            ],
+            "receivers": [
+              "hmi"
+            ],
+            "service": "web",
+            "pace": "normal"
+          }
+        ]
+      },
+      "goals": [
+        {
+          "id": "open-hmi",
+          "title": "eng-ws opens the HMI's web page (TCP 8080)",
+          "kind": "check",
+          "check": {
+            "type": "reach",
+            "node": "engws",
+            "to": "hmi",
+            "port": 8080
+          },
+          "hold": true,
+          "hint": "`nft list ruleset` first. Rules are read from the top, and the first one that decides wins: a rule added after the `drop` is never reached.",
+          "explanation": "`nft insert` puts a rule at the top of the chain, before the `drop`; `nft add` would put it behind.",
+          "solution": [
+            {
+              "node": "fw",
+              "command": "nft insert rule inet filter forward ip saddr 10.0.5.15 ip daddr 10.0.3.30 tcp dport 8080 accept"
+            }
+          ]
+        },
+        {
+          "id": "attacker-hmi",
+          "title": "The attacker still cannot open it",
+          "kind": "check",
+          "check": {
+            "type": "reach",
+            "node": "attacker",
+            "to": "hmi",
+            "port": 8080,
+            "blocked": true
+          },
+          "hold": true,
+          "hint": "Name the engineer's address in the rule, not the whole IT network."
+        },
+        {
+          "id": "attacker-plc",
+          "title": "The attacker cannot reach the plc's control port (TCP 2404)",
+          "kind": "check",
+          "check": {
+            "type": "reach",
+            "node": "attacker",
+            "to": "plc",
+            "port": 2404,
+            "blocked": true
+          },
+          "hold": true,
+          "explanation": "IEC 60870-5-104, the protocol on this port, has no login: whoever can connect can send commands. The network has to do the protecting."
+        },
+        {
+          "id": "protocol",
+          "title": "Which protocol is TCP port 2404 registered for?",
+          "kind": "answer",
+          "answers": [
+            "IEC 60870-5-104",
+            "IEC-104",
+            "IEC 104",
+            "IEC104",
+            "60870-5-104",
+            "iec-104 (IEC 60870-5-104)"
+          ],
+          "hint": "It is a protocol for remote control of power grids, often shortened to three letters and three digits."
+        },
+        {
+          "id": "stray",
+          "title": "Nothing listens on TCP 4444 on the historian any more",
+          "kind": "check",
+          "check": {
+            "type": "command",
+            "node": "historian",
+            "command": "ss -ltn | grep -q ':4444 ' && echo open || echo closed",
+            "contains": "closed"
+          },
+          "hint": "`ss -ltnp` shows every listening port and the program that owns it.",
+          "explanation": "A program that listens where nobody put it deserves a closer look before it is stopped: in real life, note what it was and who started it first.",
+          "solution": [
+            {
+              "node": "historian",
+              "command": "pkill -x nc"
+            }
+          ]
+        },
+        {
+          "id": "both-sides",
+          "title": "Which devices have an address in OT-LAN? Pick all that apply.",
+          "kind": "choice",
+          "choices": [
+            "plc",
+            "hmi",
+            "historian",
+            "attacker",
+            "eng-ws"
+          ],
+          "answers": [
+            "plc",
+            "hmi",
+            "historian"
+          ],
+          "hint": "One of them has a leg in both networks: select it on the canvas and look at its interfaces.",
+          "explanation": "The historian sits in both networks, so it is a way around the firewall: traffic through it never passes fw."
+        },
+        {
+          "id": "why",
+          "title": "The historian has a leg in both networks. What does that mean for your firewall, and what would you change?",
+          "kind": "written",
+          "explanation": "Whoever takes over the historian is past the firewall. A common answer is to move it into a zone of its own between the two (a DMZ), reached from each side only by what it needs."
+        }
+      ]
+    }
+  ]
 }

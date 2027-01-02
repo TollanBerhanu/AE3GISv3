@@ -2,16 +2,18 @@
 
 An admin creates an account with a role; it gets a temporary password, shown
 once, which its owner replaces at their first sign-in. Removing a staff member
-hands their topologies (running labs included) and their students to another
-staff member, the caller by default; nothing is destroyed.
+hands their topologies (running labs included), their students and, if it has none,
+their class's join code to another staff member, the caller by default; nothing is
+destroyed.
 """
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from api.deps import get_db
+from api.deps import get_db, get_runner
 from api.schemas import (
     RoleIn,
     StaffCreatedOut,
@@ -21,8 +23,10 @@ from api.schemas import (
     TemporaryPasswordOut,
 )
 from auth import require_admin
+from db.models import Class
 from services import accounts
 from services.accounts import Identity
+from services.jobs import JobRunner
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
@@ -65,14 +69,22 @@ def reset_password(
 
 
 @router.delete("/{user_id}", status_code=204)
-def delete_staff(
+async def delete_staff(
     user_id: str,
     transfer_to: str | None = Query(default=None),
     db: Session = Depends(get_db),
+    runner: JobRunner = Depends(get_runner),
     identity: Identity = Depends(require_admin),
 ):
     """Remove a staff member. Their topologies and students go to
-    ``transfer_to`` (default: you). 409 ``cannot_delete_self``,
+    ``transfer_to`` (default: you), and so does their join code with its sign-up
+    state, unless that class has a code of its own. 409 ``cannot_delete_self``,
     ``managed_by_env``, ``last_admin``; 422 ``bad_transfer``."""
+    paused = db.scalar(
+        select(Class.id).where(Class.instructor_id == user_id, Class.paused_at.is_not(None))
+    )
+    if paused is not None:  # its students go to a class that isn't
+        await runner.classes.resume(paused)
+        db.expire_all()
     accounts.delete_staff(db, identity, user_id, transfer_to=transfer_to)
     return Response(status_code=204)

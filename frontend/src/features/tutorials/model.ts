@@ -1,5 +1,5 @@
 // Pure helpers over a tutorial and its per-session progress.
-import type { TopologyData, Tutorial, TutorialCommandCell } from '@/types/topology';
+import type { TopologyData, Tutorial, TutorialCell, TutorialCommandCell } from '@/types/topology';
 
 export type TutorialRuns = Record<string, number>;
 
@@ -13,10 +13,21 @@ export function progressOf(tutorial: Tutorial, runs: TutorialRuns | undefined): 
   return { run: runs ? cells.filter((c) => runs[c.id] !== undefined).length : 0, total: cells.length };
 }
 
+/** The notes and commands a new version of these tutorials added or rewrote, by cell. */
+export function rewritten(before: Tutorial[] = [], after: Tutorial[] = []): Record<string, 'new' | 'changed'> {
+  const text = (c: TutorialCell) => (c.kind === 'markdown' ? c.source : [c.containerId, c.command, c.explanation ?? ''].join('\n'));
+  const was = new Map(before.flatMap((t) => t.cells ?? []).map((c) => [c.id, text(c)]));
+  return Object.fromEntries(after.flatMap((t) => t.cells ?? [])
+    .filter((c) => was.get(c.id) !== text(c))
+    .map((c) => [c.id, was.has(c.id) ? 'changed' : 'new']));
+}
+
 /** The step "Next" runs: the command after the one run most recently, or the
- *  first command when none has run. Null once the last one has run. */
+ *  first command when none has run. Null once the last one has run, and for good
+ *  once all have: running one again doesn't unfinish the tutorial. */
 export function nextCell(tutorial: Tutorial, runs: TutorialRuns | undefined): TutorialCommandCell | null {
   const cells = commandCells(tutorial);
+  if (cells.every((c) => runs?.[c.id] !== undefined)) return null;
   let latest = -1;
   let latestAt = -Infinity;
   cells.forEach((c, i) => {

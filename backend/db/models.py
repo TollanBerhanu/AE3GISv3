@@ -62,28 +62,6 @@ def new_id() -> str:
     return uuid.uuid4().hex
 
 
-TOPOLOGY_STATUSES = ("idle", "deploying", "deployed", "destroying", "error")
-JOB_KINDS = (
-    "deploy",
-    "destroy",
-    "checkpoint",
-    "submission",
-    "restore",
-    "purge",
-    "build",
-    "sync_source",
-    "sync_registry",
-    "capture",
-    "traffic",
-    "monitor",
-    "benchmark",
-    "scenario",
-    "background",
-    "agent",
-)
-JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
-
-
 class Topology(Base):
     __tablename__ = "topologies"
 
@@ -91,6 +69,7 @@ class Topology(Base):
     name = Column(String, nullable=False)
     data = Column(JSON, nullable=False)
     engine_state = Column(JSON, nullable=True)
+    # idle | deploying | deployed | destroying | error
     status = Column(String, default="idle", nullable=False)
     version = Column(Integer, default=1, nullable=False)
     # The lab's nodes as last saved by a "save & destroy" (``domain.saved_state``):
@@ -102,15 +81,21 @@ class Topology(Base):
     # when accounts are turned on). A staff member's published topologies are
     # visible to their students, who work on a copy: ``source_id`` /
     # ``source_version`` name the published topology and the version the copy
-    # was taken from. No foreign keys (migration 0007): the services keep these
-    # consistent.
+    # was taken from, ``source_fingerprint`` what that version said and built
+    # (``domain.lesson_update``; None for a copy from before 0015). No foreign keys
+    # (migration 0007): the services keep these consistent.
     owner_id = Column(String, nullable=True, index=True)
     published = Column(Boolean, default=False, server_default=false(), nullable=False)
     source_id = Column(String, nullable=True)
     source_version = Column(Integer, nullable=True)
+    source_fingerprint = Column(JSON, nullable=True)
     # A student's copy whose lesson was unpublished or deleted: hidden at once,
     # its lab destroyed and the row deleted in the background (services.lessons).
     retired_at = Column(UtcDateTime, nullable=True)
+    # The try whose submitted lab this is, opened by the student's instructor
+    # (services.submissions). Never in ``data``, which a published topology's
+    # students read and a duplicate carries along.
+    submission_of = Column(String, nullable=True)
     created_at = Column(UtcDateTime, default=utcnow)
     updated_at = Column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
@@ -126,6 +111,7 @@ class Job(Base):
     kind = Column(String, nullable=False)
     # The job's inputs, e.g. {"ref": ..., "fresh": false} for a build.
     params = Column(JSON, nullable=True)
+    # queued | running | succeeded | failed | cancelled
     status = Column(String, default="queued", nullable=False)
     # [{name, status, message, started_at, ended_at}]
     steps = Column(JSON, default=list, nullable=False)
@@ -207,6 +193,10 @@ class User(Base):
     must_change_password = Column(Boolean, default=False, server_default=false(), nullable=False)
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
     last_seen_at = Column(UtcDateTime, nullable=True)
+    # A student who asked their instructor for help, and when.
+    help_at = Column(UtcDateTime, nullable=True)
+    # The tutorial step a student ran last: {title, run, total, at} (services.class_live).
+    tutorial = Column(JSON, nullable=True)
 
 
 class Class(Base):
@@ -224,10 +214,24 @@ class Class(Base):
     signup_open = Column(Boolean, default=False, server_default=false(), nullable=False)
     # The agent's read-only tutor for this class's students (off until switched on).
     tutor_enabled = Column(Boolean, default=False, server_default=false(), nullable=False)
+    # Since when its students' labs and exercise clocks stand still (None: they
+    # don't; see services.class_live).
+    paused_at = Column(UtcDateTime, nullable=True)
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
 
 
-SESSION_PURPOSES = ("browser", "api")
+class ClassMessage(Base):
+    """What the instructor told the class, or one student of it (``user_id``)."""
+
+    __tablename__ = "class_messages"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    class_id = Column(
+        String, ForeignKey("classes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = Column(String, nullable=True)
+    text = Column(Text, nullable=False)
+    created_at = Column(UtcDateTime, default=utcnow, nullable=False)
 
 
 class UserSession(Base):
@@ -238,6 +242,7 @@ class UserSession(Base):
 
     token_hash = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # browser | api
     purpose = Column(String, default="browser", server_default="browser", nullable=False)
     label = Column(String, nullable=True)
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
@@ -298,14 +303,21 @@ class Exercise(Base):
     )
     title = Column(String, nullable=False)
     instructions = Column(Text, nullable=False, default="")
-    # [{id, title, kind, check, hold, answers, hint, explanation, solution}] (api.schemas.ExerciseGoal)
+    # [{id, title, kind, check, hold, answers, choices, hint, explanation, solution}]
+    # (api.schemas.ExerciseGoal)
     goals = Column(JSON, nullable=False)
     # {steps: [{node, command, keep}], traffic: [...]}: run when a student starts.
     setup = Column(JSON, nullable=True)
+    # [{name, kind, …}]: what differs per student (``domain.exercise_values``).
+    per_student = Column(JSON, nullable=True)
     # Minutes; past it a try counts as over time, nothing is locked. None: no limit.
     time_limit_min = Column(Integer, nullable=True)
     # Whether the AI tutor may help while a student is working on it.
     tutor_allowed = Column(Boolean, default=False, server_default=false(), nullable=False)
+    # Students learn what they met only once they submit.
+    results_at_submit = Column(Boolean, default=False, server_default=false(), nullable=False)
+    # How the last AI student got on with it (``services.ai_student``).
+    ai_try = Column(JSON, nullable=True)
     version = Column(Integer, default=1, nullable=False)
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
     updated_at = Column(UtcDateTime, default=utcnow, onupdate=utcnow, nullable=False)
@@ -314,8 +326,8 @@ class Exercise(Base):
 class ExerciseTry(Base):
     """One go at an exercise, from Start to Submit. It belongs to the exercise and
     the student, not to the student's copy, so it outlives an unpublished lesson.
-    A student's first try and their latest are kept. ``user_id`` is ``""`` with
-    accounts off (no foreign key: the services keep it consistent)."""
+    All of a student's tries are kept (``services.exercises.KEEP_TRIES``).
+    ``user_id`` is ``""`` with accounts off (no foreign key: the services keep it consistent)."""
 
     __tablename__ = "exercise_tries"
     __table_args__ = (
@@ -335,6 +347,10 @@ class ExerciseTry(Base):
     # Set by submitting: the goals and the time limit as they were then.
     goals = Column(JSON, nullable=True)
     time_limit_min = Column(Integer, nullable=True)
+    # And this student's ``per_student`` values, by name.
+    own_values = Column(JSON, nullable=True)
+    # [[from, to], ...] (iso): while the class was paused, which doesn't count.
+    pauses = Column(JSON, nullable=True)
 
 
 class AppSetting(Base):

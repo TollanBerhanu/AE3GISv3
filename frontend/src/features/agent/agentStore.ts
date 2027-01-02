@@ -134,6 +134,12 @@ export const useAgentStore = create<AgentStore>()((set) => ({
     }),
 }));
 
+/** Whether a run in this chat may change the topology, so that editing waits for it. The tutor only reads. */
+export const edits = (chatId: string): boolean => {
+  const s = useAgentStore.getState();
+  return (s.byId[chatId]?.chat.mode ?? s.status?.mode) !== 'tutor';
+};
+
 type Result = { text: string; is_error: boolean };
 
 /** The saved results of each assistant turn's tool calls, by the turn's seq: a

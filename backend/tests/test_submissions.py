@@ -23,8 +23,8 @@ def hand_in(s: Student) -> None:
     assert s.submit()["current_try"]["submitted_at"]
 
 
-def lab_of(school: School, name: str = "ana", which: str = "first") -> dict | None:
-    return school.progress()[name][which]["lab"]
+def lab_of(school: School, name: str = "ana", number: int = 1) -> dict | None:
+    return school.progress()[name]["tries"][number - 1]["lab"]
 
 
 def open_lab(school: School, name: str = "ana", number: int = 1, status: int = 200, who=None):
@@ -101,6 +101,34 @@ def test_the_instructor_opens_what_was_handed_in(school, fake_engine):
     call(school, "GET", f"/topologies/{opened['id']}", 404, ana.headers)
 
 
+def test_an_opened_lab_says_whose_it_is(school):
+    ana = school.opened_by("ana")
+    hand_in(ana)
+    opened = open_lab(school)
+    of = {
+        "topology_id": school.lesson,
+        "exercise_id": school.ex,
+        "title": "Plain",
+        "user_id": school.room.ids["ana"],
+        "username": "ana",
+        "number": 1,
+    }
+    url = f"/topologies/{opened['id']}"
+    assert opened["submission"] == of == call(school, "GET", url, 200)["submission"]
+    listed = {t["id"]: t for t in call(school, "GET", "/topologies", 200)}
+    assert listed[opened["id"]]["submission"] == of
+    assert listed[school.lesson]["submission"] is None
+    assert call(school, "POST", f"{url}/copy", 201)["submission"] is None
+    # Shown to the class, it no longer tells whose work it was.
+    call(school, "PUT", f"{url}/published", 200, json={"published": True})
+    seen = {t["id"]: t for t in call(school, "GET", "/topologies", 200, ana.headers)}
+    assert seen[opened["id"]]["submission"] is None
+    call(school, "PUT", f"{url}/published", 200, json={"published": False})
+    # And nothing of it is left once the try is gone.
+    call(school, "DELETE", f"/exercises/{school.ex}/progress/{of['user_id']}", 204)
+    assert call(school, "GET", url, 200)["submission"] is None
+
+
 def test_what_the_instructor_does_there_leaves_the_copy(school):
     hand_in(school.opened_by("ana"))
     kept = copies(school)
@@ -131,13 +159,24 @@ def test_only_whoever_teaches_it_opens_a_lab(school):
     open_lab(school, number=2, status=404)
 
 
-def test_the_first_try_and_the_latest_keep_a_lab(school):
+def test_the_first_try_and_the_latest_keep_a_lab(school, fake_engine):
     ana = school.opened_by("ana")
-    for _ in range(3):
+    for _ in range(2):
         hand_in(ana)
-    assert lab_of(school)["status"] == lab_of(school, which="latest")["status"] == "saved"
-    assert len(copies(school)) == len(records(school)) == 2
-    assert open_lab(school, number=3)["name"] == "ana: Plain (try 3)"
+    # One that couldn't be saved doesn't cost them the one before it.
+    fake_engine.fail_snapshot = RuntimeError("disk full")
+    hand_in(ana)
+    assert [lab_of(school, number=n)["status"] for n in (1, 2, 3)] == ["saved", "saved", "failed"]
+    fake_engine.fail_snapshot = None
+    hand_in(ana)
+    labs = [lab_of(school, number=n)["status"] for n in (1, 2, 3, 4)]
+    assert labs == ["saved", "dropped", "failed", "saved"] and len(copies(school)) == 2
+    open_lab(school, number=2, status=409)
+    assert open_lab(school, number=4)["name"] == "ana: Plain (try 4)"
+    # And all of them go with the tries.
+    uid = school.progress()["ana"]["id"]
+    call(school, "DELETE", f"/exercises/{school.ex}/progress/{uid}", 204)
+    assert records(school) == []
 
 
 def test_a_lab_that_was_saved_and_destroyed_is_handed_in_as_saved(school, fake_engine):
@@ -166,7 +205,7 @@ def test_a_failed_save_does_not_undo_the_submission(school, fake_engine):
     hand_in(ana)
     lab = lab_of(school)
     assert lab["status"] == "failed" and "disk full" in lab["error"]
-    assert school.progress()["ana"]["first"]["submitted_at"]
+    assert school.progress()["ana"]["tries"][0]["submitted_at"]
     rec = call(school, "GET", f"/topologies/{ana.id}", 200, ana.headers)
     assert rec["status"] == "deployed"
 

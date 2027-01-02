@@ -1,0 +1,39 @@
+# The demo: `./start.sh --demo`. AE3GIS with simulated labs and a sample class, for
+# looking around. It starts no lab containers, so it gets neither the Docker socket
+# nor a volume: everything starts afresh with the backend's container.
+#   docker compose -f docker-compose.demo.yml up -d --build
+name: ae3gis-demo
+services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "${AE3GIS_BIND:-127.0.0.1}:${AE3GIS_PORT:-3000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      - AE3GIS_DEMO=true
+      - AE3GIS_MODE=demo
+      - AE3GIS_PROXY_HOPS=1
+      # The sign-in page offers the admin to every visitor, unless it has a
+      # password of its own.
+      - AE3GIS_ADMIN_PASSWORD=${AE3GIS_DEMO_ADMIN_PASSWORD:-}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/api/v1/system/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped

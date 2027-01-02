@@ -6,17 +6,23 @@ sends and reports diagnostics about it, but does not model its shape.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     Field,
     StringConstraints,
     field_validator,
     model_validator,
 )
+
+from domain.exercise_values import NAME as VALUE_NAME
+from domain.exercise_values import problem as value_problem
+from domain.exercises import COMPARED, normalize
 
 
 class Diagnostic(BaseModel):
@@ -37,13 +43,16 @@ class ValidationResult(BaseModel):
     summary: DiagnosticsSummary
 
 
+TOPOLOGY_NAME_MAX = 200
+
+
 class TopologyCreate(BaseModel):
-    name: str
+    name: str = Field(max_length=TOPOLOGY_NAME_MAX)
     data: dict[str, Any]
 
 
 class TopologyUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=TOPOLOGY_NAME_MAX)
     data: dict[str, Any] | None = None
     # Optimistic concurrency: the version the client last saw. 409 if it moved.
     version: int | None = None
@@ -70,6 +79,59 @@ class PersonOut(BaseModel):
     username: str
 
 
+class SubmissionOf(BaseModel):
+    """Whose submitted lab a topology is, opened by their instructor from the results
+    of an exercise (``topology_id``: the lesson it is on)."""
+
+    topology_id: str
+    exercise_id: str
+    title: str
+    user_id: str
+    username: str
+    number: int
+
+
+class ExerciseResults(BaseModel):
+    """How many students handed an exercise in, and how many written answers their
+    instructor hasn't read."""
+
+    id: str
+    title: str
+    submitted: int
+    to_read: int
+
+
+class LessonResults(BaseModel):
+    """The same over all exercises of a lesson (``submitted``: students, each once)."""
+
+    submitted: int
+    to_read: int
+    exercises: list[ExerciseResults]
+
+
+class LessonUpdate(BaseModel):
+    """What a student's copy can take from its lesson, which changed since. ``text``: only
+    words (``parts``: which, e.g. ``tutorials``), taken with ``PUT .../lesson-text`` while
+    the lab runs. ``lab``: devices or links too, taken by starting again (``.../reset``)."""
+
+    kind: Literal["text", "lab"]
+    parts: list[str] = []
+    # The same until the lesson changes again.
+    id: str
+
+
+class LessonWork(BaseModel):
+    """A student's own, over the exercises of a lesson: how many they handed in and
+    are at, the goals met in what they handed in last of each, and how many tries
+    their instructor said something new about."""
+
+    handed_in: int
+    in_progress: int
+    met: int
+    total: int
+    feedback: int
+
+
 class TopologySummary(BaseModel):
     id: str
     name: str
@@ -79,14 +141,25 @@ class TopologySummary(BaseModel):
     updated_at: datetime
     # Accounts: the owner (None only with accounts off), whether the owner's
     # students can see it, and for a student's copy of a published topology
-    # the source and whether it changed since the copy was taken.
+    # the source and what there is to take from it.
     owner: OwnerOut | None = None
     published: bool = False
     source_id: str | None = None
     update_available: bool = False
+    update: LessonUpdate | None = None
     # Whether it holds (or may hold) containers on this host: deploying,
     # deployed, destroying, or a failed deploy that got as far as the engine.
     holds_lab: bool = False
+    # What there is to do in it (a copy: its lesson's exercises).
+    tutorials: int = 0
+    exercises: int = 0
+    # Staff, in the list only: how the class is doing on its exercises (None: nobody
+    # has started one).
+    results: LessonResults | None = None
+    # Students, in the list only, on a lesson (None: they haven't started one).
+    work: LessonWork | None = None
+    # A submitted lab its instructor opened.
+    submission: SubmissionOf | None = None
 
     model_config = {"from_attributes": True}
 
@@ -106,6 +179,8 @@ class CheckpointOut(BaseModel):
     name: str
     created_at: datetime
     nodes: int
+    # The topology's devices and links are the checkpoint's (wherever they are drawn).
+    same_lab: bool = False
 
 
 class CheckpointIn(BaseModel):
@@ -118,6 +193,9 @@ class TopologyRecord(TopologySummary):
     diagnostics: list[Diagnostic] = Field(default_factory=list)
     # Set when the next deploy resumes nodes from a saved state.
     saved: SavedStateOut | None = None
+    # After saving a lesson: how many students have a copy of an older version, which
+    # stays as it is until they take this one.
+    copies_behind: int | None = None
 
 
 class JobStep(BaseModel):
@@ -296,6 +374,9 @@ class RuntimeOut(BaseModel):
     link_errors: dict[str, str] = {}
     # Set when the next deploy resumes nodes from a saved state.
     saved: SavedStateOut | None = None
+    # A student's copy whose lesson changed since.
+    update_available: bool = False
+    update: LessonUpdate | None = None
     # While deployed: when the running lab's deploy finished. Anything run in
     # the lab before it (a tutorial's setup) was run in an earlier lab.
     deployed_at: datetime | None = None
@@ -364,6 +445,14 @@ class DeployedInterfacesOut(BaseModel):
     links: list[LinkOut]
 
 
+class OpenTerminalOut(BaseModel):
+    """A terminal the caller opened from this browser and can go back to."""
+
+    node_id: str
+    # A browser tab has it now; opening it elsewhere takes it over.
+    shown: bool
+
+
 class ArtifactOut(BaseModel):
     name: str
     size: int
@@ -398,8 +487,13 @@ class LabOut(BaseModel):
     classification: Literal["tracked", "orphan"]
     topology_id: str | None = None
     topology_name: str | None = None
+    topology_status: str | None = None
     # Whose topology it is (None: an orphan, or accounts off).
     owner: OwnerOut | None = None
+    deployed_at: datetime | None = None
+    owner_seen_at: datetime | None = None
+    # The exercise its student is in the middle of there.
+    exercise: str | None = None
 
 
 class StaleOut(BaseModel):
@@ -423,6 +517,13 @@ class PurgeResult(BaseModel):
     topology_id: str | None = None
 
 
+class DemoSignIn(BaseModel):
+    role: Role
+    username: str
+    password: str
+    about: str
+
+
 class HealthOut(BaseModel):
     status: str
     version: str
@@ -432,6 +533,8 @@ class HealthOut(BaseModel):
     auth_required: bool
     # Whether students can sign up now (classroom mode, instructor opened it).
     signup_open: bool = False
+    # The demo: labs are simulated, and who a visitor can sign in as. None: not a demo.
+    demo: list[DemoSignIn] | None = None
     topologies: int
 
 
@@ -448,6 +551,11 @@ class PresetSummary(BaseModel):
     description: str = ""
     scenario_count: int = 0
     site_count: int = 0
+    tutorial_count: int = 0
+    # Staff only: a student who starts from it gets none.
+    exercise_count: int = 0
+    # A guide for the instructor (staff only).
+    guide_url: str | None = None
 
 
 class PresetList(BaseModel):
@@ -566,6 +674,8 @@ class PacketSummaryOut(BaseModel):
     sport: int | None = None
     dport: int | None = None
     info: str = ""
+    # It tells an industrial device to do something (a Modbus write, an IEC-104 command).
+    command: bool = False
 
 
 class PacketPageOut(BaseModel):
@@ -1327,6 +1437,8 @@ class StudentOut(BaseModel):
     # The staff member whose class they are in.
     instructor: PersonOut | None = None
     topology_count: int
+    # Exercises they handed in (which go with the account).
+    submitted: int
     # Their topologies that hold (or may hold) containers on this host.
     labs: list[StudentLabOut]
 
@@ -1335,6 +1447,205 @@ class StudentsOut(BaseModel):
     students: list[StudentOut]
     # Labs one student may have deployed at once (0 = no limit).
     max_labs: int
+
+
+class LiveLabOut(BaseModel):
+    id: str
+    name: str
+    status: str
+    # The lesson it is a copy of.
+    lesson_id: str | None = None
+
+
+class LiveGoalOut(BaseModel):
+    id: str
+    title: str
+    kind: str
+    met: bool
+    tries: int
+    outcome: str | None = None
+    to_read: bool
+
+
+class LiveExerciseOut(BaseModel):
+    """The try something last happened in, today."""
+
+    id: str
+    title: str
+    # The lesson.
+    topology_id: str
+    number: int
+    started_at: datetime
+    submitted_at: datetime | None = None
+    # On the clock: without the time the class was paused.
+    elapsed_s: int
+    time_limit_min: int | None = None
+    over_by_s: int
+    # Since something last happened in it: a check, an answer, a hint.
+    quiet_s: int
+    met: int
+    total: int
+    goals: list[LiveGoalOut]
+
+
+class AttentionOut(BaseModel):
+    """Why a student may need their instructor."""
+
+    kind: Literal["help", "lab", "check", "tries", "time", "quiet", "away"]
+    text: str
+
+
+class TutorialStepIn(BaseModel):
+    title: str = Field(max_length=300)
+    # Steps of it that ran, and how many it has.
+    run: int = Field(ge=0, le=10_000)
+    total: int = Field(ge=0, le=10_000)
+
+
+class LiveTutorialOut(TutorialStepIn):
+    # When they ran the last one.
+    at: datetime
+
+
+class UnreadOut(BaseModel):
+    """What a student handed in last that has answers nobody has read."""
+
+    id: str
+    title: str
+    number: int
+    answers: int
+
+
+class LiveStudentOut(BaseModel):
+    id: str
+    username: str
+    last_seen_at: datetime | None = None
+    # They have AE3GIS open now.
+    here: bool
+    help_at: datetime | None = None
+    lab: LiveLabOut | None = None
+    exercise: LiveExerciseOut | None = None
+    to_read: UnreadOut | None = None
+    tutorial: LiveTutorialOut | None = None
+    attention: AttentionOut | None = None
+
+
+class ClassMessageOut(BaseModel):
+    id: int
+    text: str
+    at: datetime
+    # The one student it was for (null: the class).
+    to: str | None = None
+
+
+class LiveClassOut(BaseModel):
+    instructor_id: str
+    now: datetime
+    paused_at: datetime | None = None
+    students: list[LiveStudentOut]
+    # The newest first.
+    messages: list[ClassMessageOut]
+
+
+class ClassMessageIn(BaseModel):
+    text: str
+    # One student; the whole class without.
+    student_id: str | None = None
+
+
+class ClassPauseIn(BaseModel):
+    paused: bool
+
+
+class ClassPauseOut(BaseModel):
+    # Labs that were up, and those (student: lab) it did not work on.
+    labs: int
+    problems: list[str]
+
+
+class StopLabsIn(BaseModel):
+    # Keep what the students did in them: their next deploy goes on from there.
+    save: bool = True
+
+
+class StopLabsOut(BaseModel):
+    stopping: int
+
+
+class StudentMessageOut(BaseModel):
+    id: int
+    text: str
+    at: datetime
+    to_you: bool
+
+
+class StoppedLabOut(BaseModel):
+    # The job that stopped it.
+    id: str
+    name: str
+    at: datetime
+    # Its state was kept: the next deploy goes on from there.
+    saved: bool
+    # Else an admin did it.
+    by_instructor: bool
+
+
+class FeedbackOut(BaseModel):
+    """A try the student's instructor looked at since they last read what was said."""
+
+    exercise_id: str
+    title: str
+    # The lesson it belongs to.
+    topology_id: str
+    number: int
+    at: datetime
+    # Null: a try in progress whose results show only at Submit.
+    met: int | None = None
+    total: int
+    comments: int
+
+
+class FeedbackReadIn(BaseModel):
+    exercise_id: str
+    number: int = Field(ge=1)
+    # The ``at`` of what they read: anything said later is still new.
+    until: AwareDatetime
+
+
+class HandOut(BaseModel):
+    id: str
+    username: str
+    at: datetime
+
+
+class VisitOut(BaseModel):
+    """Somebody else has a terminal open on a device of the student's lab."""
+
+    topology_id: str
+    node_id: str
+    # Else an admin.
+    by_instructor: bool
+
+
+class ClassNowOut(BaseModel):
+    """What a student's instructor says, asked for every few seconds. For staff only
+    ``stopped`` and ``hands``."""
+
+    paused_at: datetime | None = None
+    # Since when they have been asking for help.
+    help_at: datetime | None = None
+    messages: list[StudentMessageOut]
+    # Their labs that somebody else stopped, for 12 hours, the newest first.
+    stopped: list[StoppedLabOut]
+    # The newest first.
+    feedback: list[FeedbackOut]
+    # Students of the caller's class who ask for help, longest first.
+    hands: list[HandOut] = []
+    visits: list[VisitOut] = []
+
+
+class HelpIn(BaseModel):
+    asking: bool
 
 
 class TemporaryPasswordOut(BaseModel):
@@ -1354,6 +1665,7 @@ class StaffOut(BaseModel):
     last_seen_at: datetime | None = None
     student_count: int
     signup_open: bool
+    join_code: str | None = None
     topology_count: int
     labs: list[StudentLabOut]
 
@@ -1436,6 +1748,21 @@ class AgentStepContext(BaseModel):
     explanation: str | None = Field(default=None, max_length=20_000)
 
 
+class AgentExerciseContext(BaseModel):
+    """The exercise its author has open, and the form as it is, while it isn't saved."""
+
+    id: str | None = Field(default=None, max_length=64)
+    title: str = Field(default="", max_length=200)
+    draft: dict[str, Any] | None = None
+
+    @field_validator("draft")
+    @classmethod
+    def _not_huge(cls, v: dict[str, Any] | None):
+        if v is not None and len(json.dumps(v)) > 100_000:
+            raise ValueError("the exercise is too long to send along")
+        return v
+
+
 class AgentContext(BaseModel):
     """What the user is looking at when they send a message."""
 
@@ -1444,7 +1771,11 @@ class AgentContext(BaseModel):
     scope: dict[str, str] | None = None
     selection: list[str] = Field(default_factory=list, max_length=200)
     page: str | None = Field(default=None, max_length=40)
+    # Their clock against UTC, so that times are said as they see them.
+    utc_offset_min: int | None = Field(default=None, ge=-840, le=840)
     step: AgentStepContext | None = None
+    # Staff only; left out for a student.
+    exercise: AgentExerciseContext | None = None
 
 
 class AgentChatIn(BaseModel):
@@ -1931,13 +2262,18 @@ CommandLine = Annotated[
 ]
 
 
+PortNumber = Annotated[int, Field(ge=1, le=65535)]
+PortValue = Annotated[str, StringConstraints(pattern=r"^\{\{" + VALUE_NAME + r"\}\}$")]
+
+
 class ReachCheck(BaseModel):
     """``node`` can reach ``to`` (``blocked``: can't): on a TCP port, or by ping."""
 
     type: Literal["reach"]
     node: NodeId
     to: NodeId
-    port: int | None = Field(default=None, ge=1, le=65535)
+    # Or ``{{name}}``: one of the exercise's ``per_student`` numbers.
+    port: PortNumber | PortValue | None = None
     blocked: bool = False
 
     @model_validator(mode="after")
@@ -1983,9 +2319,19 @@ class ExerciseSetup(BaseModel):
     traffic: list[ExerciseTraffic] = Field(default_factory=list, max_length=16)
 
 
-GoalKind = Literal["check", "answer", "written"]
+GoalKind = Literal["check", "answer", "choice", "written"]
 AcceptedAnswer = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+]
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+# On one line: an answer names the choices picked, one per line.
+AnswerChoice = Annotated[
+    str, AfterValidator(_one_line), StringConstraints(min_length=1, max_length=300)
 ]
 
 
@@ -1995,8 +2341,10 @@ class ExerciseGoal(BaseModel):
     kind: GoalKind
     # A ``check`` goal's.
     check: Annotated[ReachCheck | CommandCheck, Field(discriminator="type")] | None = None
-    # An ``answer`` goal's: any of them, ignoring case and extra spaces.
+    # An ``answer`` goal's: any of them, ignoring case and extra spaces. A ``choice``
+    # goal's: the right ones among ``choices``, all of which have to be picked.
     answers: list[AcceptedAnswer] = Field(default_factory=list, max_length=20)
+    choices: list[AnswerChoice] = Field(default_factory=list, max_length=12)
     # A ``check`` goal's: checked again when the student submits, for something
     # they mustn't break on the way. Without it a goal stays met once met.
     hold: bool = False
@@ -2014,10 +2362,48 @@ class ExerciseGoal(BaseModel):
         else:
             self.check = None
             self.hold = False
-        if self.kind != "answer":
+        if self.kind != "choice":
+            self.choices = []
+        else:
+            known = {normalize(c): c for c in self.choices}
+            if len(self.choices) < 2 or len(known) != len(self.choices):
+                raise ValueError("give at least two different choices")
+            right = {normalize(a) for a in self.answers}
+            if not right <= known.keys():
+                raise ValueError("a right answer has to be one of the choices")
+            self.answers = [c for key, c in known.items() if key in right]
+        if self.kind not in COMPARED:
             self.answers = []
         elif not self.answers:
             raise ValueError("give at least one accepted answer")
+        return self
+
+
+# Fit to stand in a command as they are.
+ValueOption = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=r"^[\w .,:@/+-]+$", max_length=100),
+]
+
+
+class ExerciseValue(BaseModel):
+    """Something each student has their own of: a ``number`` from ``min`` to ``max``, a
+    random ``code`` of ``length`` letters and digits, or ``pick``: one of ``options``.
+    ``{{name}}`` stands for it in the instructions, the goals and the setup's commands."""
+
+    name: Annotated[str, StringConstraints(pattern=rf"^{VALUE_NAME}$")]
+    kind: Literal["number", "code", "pick"]
+    min: int = Field(default=1, ge=0, le=1_000_000_000)
+    max: int = Field(default=100, ge=0, le=1_000_000_000)
+    length: int = Field(default=8, ge=4, le=32)
+    options: list[ValueOption] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def _enough(self):
+        if self.kind == "number" and self.max <= self.min:
+            raise ValueError("the highest number has to be above the lowest")
+        if self.kind == "pick" and len(set(self.options)) < 2:
+            raise ValueError("give at least two different ones to pick from")
         return self
 
 
@@ -2026,14 +2412,33 @@ class ExerciseIn(BaseModel):
     instructions: str = Field(default="", max_length=20_000)
     goals: list[ExerciseGoal] = Field(min_length=1, max_length=40)
     setup: ExerciseSetup = Field(default_factory=ExerciseSetup)
+    per_student: list[ExerciseValue] = Field(default_factory=list, max_length=20)
     time_limit_min: int | None = Field(default=None, ge=1, le=1440)
     tutor_allowed: bool = False
+    # Students see what they met, and can check nothing, until they submit.
+    results_at_submit: bool = False
 
     @model_validator(mode="after")
     def _unique_goals(self):
         ids = [g.id for g in self.goals]
         if len(ids) != len(set(ids)):
             raise ValueError("goal ids must be unique")
+        return self
+
+    @model_validator(mode="after")
+    def _values_known(self):
+        wrong = value_problem(
+            [v.model_dump() for v in self.per_student],
+            title=self.title,
+            parts=[
+                self.instructions,
+                *(g.model_dump() for g in self.goals),
+                self.setup.model_dump(),
+            ],
+            ports=[getattr(g.check, "port", None) for g in self.goals],
+        )
+        if wrong:
+            raise ValueError(wrong)
         return self
 
 
@@ -2050,6 +2455,8 @@ class ExerciseDetail(ExerciseIn):
     version: int
     created_at: datetime
     updated_at: datetime
+    # Students who have started it and not submitted.
+    working: int = 0
 
 
 class GoalView(BaseModel):
@@ -2071,8 +2478,37 @@ class GoalView(BaseModel):
     # on a met goal: it couldn't be checked again at Submit).
     outcome: Literal["unmet", "error"] | None = None
     problem: str | None = None
+    # A ``choice`` goal's: the ones picked, one per line.
+    answer: str | None = None
+    choices: list[str] = Field(default_factory=list)
+    # Several are right: pick all that apply.
+    pick_many: bool = False
+    # The instructor's. ``reviewed``: they looked at it since it was answered; ``new``:
+    # since the student last read what they said.
+    comment: str | None = None
+    reviewed: bool = False
+    new: bool = False
+
+
+class EarlierGoal(BaseModel):
+    id: str
+    title: str
+    kind: GoalKind
+    met: bool
     answer: str | None = None
     comment: str | None = None
+    new: bool = False
+
+
+class EarlierTry(BaseModel):
+    """A try handed in before the one on screen, to read."""
+
+    number: int
+    started_at: datetime
+    submitted_at: datetime
+    met: int
+    total: int
+    goals: list[EarlierGoal]
 
 
 class TryView(BaseModel):
@@ -2080,6 +2516,9 @@ class TryView(BaseModel):
     started_at: datetime
     submitted_at: datetime | None = None
     over_by_s: int = 0
+    # What the class's pauses took off the clock so far, and the one it is in.
+    paused_s: int = 0
+    paused_at: datetime | None = None
 
 
 class ExerciseBusy(BaseModel):
@@ -2091,10 +2530,14 @@ class ExerciseView(BaseModel):
     accepted answers, a solution or the lab setup's commands."""
 
     id: str
+    # Goes up when its author changes it.
+    version: int
     title: str
     instructions: str
     time_limit_min: int | None = None
     tutor_allowed: bool
+    # Until it is submitted no goal says whether it is met.
+    results_at_submit: bool = False
     needs_lab: bool
     has_setup: bool
     # The lab was deployed again since its setup ran, or what the setup had running
@@ -2102,6 +2545,8 @@ class ExerciseView(BaseModel):
     needs_setup_again: bool = False
     goals: list[GoalView]
     current_try: TryView | None = None
+    # The newest first.
+    earlier: list[EarlierTry] = Field(default_factory=list)
     # A setup or check in progress: ask again until it is null.
     busy: ExerciseBusy | None = None
     problem: str | None = None
@@ -2109,7 +2554,8 @@ class ExerciseView(BaseModel):
 
 
 class ExerciseAnswerIn(BaseModel):
-    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+    # Choices: one per line. Empty: take the answer back.
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8000)]
 
 
 class ExerciseSubmitIn(BaseModel):
@@ -2119,6 +2565,8 @@ class ExerciseSubmitIn(BaseModel):
 
 class TryGoalIn(BaseModel):
     goal: ExerciseGoal
+    # The exercise's, for what the goal says ``{{name}}`` of: the caller's own are used.
+    per_student: list[ExerciseValue] = Field(default_factory=list, max_length=20)
 
 
 class CheckResultOut(BaseModel):
@@ -2138,10 +2586,63 @@ class ExerciseTestGoal(BaseModel):
 
 class ExerciseTestOut(BaseModel):
     running: bool
+    # This lab still has what an earlier test's solutions did in it.
+    again: bool = False
     started_at: datetime
     finished_at: datetime | None = None
     problem: str | None = None
     goals: list[ExerciseTestGoal]
+
+
+class AiTryStep(BaseModel):
+    at: datetime
+    # say: what it told itself between tools.
+    kind: Literal["say", "command", "read", "check", "answer", "hint"]
+    text: str
+    # The device, or the goal answered.
+    where: str = ""
+    output: str = ""
+    # None: nothing tells (a written answer, results shown at Submit only).
+    ok: bool | None = None
+
+
+class AiTryGoal(BaseModel):
+    id: str
+    title: str
+    kind: GoalKind
+    met: bool
+    tries: int = 0
+    hint: bool = False
+    answer: str | None = None
+    # What the AI student says about it (None: it never got to its report).
+    verdict: Literal["clear", "unclear", "stuck"] | None = None
+    note: str = ""
+
+
+class AiTryOut(BaseModel):
+    """An AI student's go at an exercise (``services.ai_student``)."""
+
+    running: bool
+    stage: Literal["deploy", "setup", "work", "submit", "done"]
+    started_at: datetime
+    finished_at: datetime | None = None
+    # The exercise it tried, and whether that was changed since.
+    exercise_version: int
+    outdated: bool = False
+    model: str = ""
+    # finished: handed in with a report. limit: out of time or steps. silent: it
+    # stopped doing anything. problem: see ``problem``.
+    ended: Literal["finished", "limit", "silent", "stopped", "problem"] | None = None
+    problem: str | None = None
+    overall: str = ""
+    met: int = 0
+    total: int
+    # From the clock's start to handing in.
+    time_s: int | None = None
+    goals: list[AiTryGoal] = []
+    steps: list[AiTryStep] = []
+    # Tokens, by kind.
+    usage: dict[str, int] = {}
 
 
 class ProgressGoal(BaseModel):
@@ -2167,9 +2668,10 @@ class ProgressGoal(BaseModel):
 
 
 class SubmittedLab(BaseModel):
-    """The copy of a student's lab kept at Submit (``none``: there was no lab)."""
+    """The copy of a student's lab kept at Submit (``none``: there was no lab;
+    ``dropped``: the first and the latest try keep theirs, this was one between)."""
 
-    status: Literal["saving", "saved", "none", "failed"]
+    status: Literal["saving", "saved", "none", "failed", "dropped"]
     # Before the submission when the student had saved and destroyed the lab.
     saved_at: datetime | None = None
     error: str | None = None
@@ -2184,6 +2686,8 @@ class ProgressTry(BaseModel):
     time_s: int | None = None
     met: int
     total: int
+    # The student's own of the exercise's ``per_student``, by name.
+    values: dict[str, str] = Field(default_factory=dict)
     goals: list[ProgressGoal]
     # Null while in progress, and for tries submitted before labs were kept.
     lab: SubmittedLab | None = None
@@ -2192,9 +2696,8 @@ class ProgressTry(BaseModel):
 class StudentProgress(BaseModel):
     id: str
     username: str
-    first: ProgressTry | None = None
-    # Only when they started over.
-    latest: ProgressTry | None = None
+    # In order, the first one first (empty: not started).
+    tries: list[ProgressTry]
 
 
 class GoalTitle(BaseModel):

@@ -1,6 +1,6 @@
 import { ChevronLeft, KeyRound, Trash2 } from 'lucide-react';
 import type { TopologySummary } from '@/api/client';
-import { Button, IconButton } from '@/ui';
+import { Badge, Button, IconButton } from '@/ui';
 import { ago } from '@/lib/time';
 import { lessonCopy, type StudentRow } from '@/features/library/model';
 import { StatusBadge } from '@/features/library/TopologyCard';
@@ -18,10 +18,23 @@ function RunningCell({ running }: { running: TopologySummary[] }) {
   );
 }
 
+/** How a student's copy of the lesson is doing, and whether it is the lesson as it is now. */
+function CopyCell({ copy }: { copy: TopologySummary | undefined }) {
+  if (!copy) return <span className="text-fg-subtle">not started</span>;
+  return (
+    <span className="flex items-center gap-1.5">
+      <StatusBadge status={copy.status} />
+      {copy.update ? (
+        <Badge tone="outline" title={copy.update.kind === 'text' ? 'They haven’t taken your new text yet' : 'They haven’t taken your new version yet'}>older version</Badge>
+      ) : null}
+    </span>
+  );
+}
+
 function StudentActions({ row, cls }: { row: StudentRow; cls: ClassState }) {
   return (
     <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
-      <IconButton label={`Reset ${row.username}'s password`} size="icon-sm" onClick={() => cls.resetPassword(row)} loading={cls.busy === `pw:${row.id}`}><KeyRound /></IconButton>
+      <IconButton label={`Reset ${row.username}'s password`} size="icon-sm" onClick={() => cls.setPending({ kind: 'reset', student: row })} loading={cls.busy === `pw:${row.id}`}><KeyRound /></IconButton>
       <IconButton label={`Remove ${row.username}`} size="icon-sm" className="hover:text-danger" onClick={() => cls.setPending({ kind: 'remove', student: row })}><Trash2 /></IconButton>
     </div>
   );
@@ -63,7 +76,7 @@ export function StudentsTable({ rows, lesson, onOpen, cls, showInstructor = fals
                 </td>
                 {showInstructor ? <td className="px-3 py-1.5 text-fg-muted">{row.instructor?.username ?? '—'}</td> : null}
                 {lesson ? (
-                  <td className="px-3 py-1.5">{copy ? <StatusBadge status={copy.status} /> : <span className="text-fg-subtle">not started</span>}</td>
+                  <td className="px-3 py-1.5"><CopyCell copy={copy} /></td>
                 ) : null}
                 <td className="tabular px-3 py-1.5 text-fg-muted">{row.topologies.length}</td>
                 <td className="max-w-56 px-3 py-1.5"><RunningCell running={row.running} /></td>
@@ -92,12 +105,12 @@ export function StudentHeader({ row, cls, onBack, showInstructor = false }: {
         <h1 className="truncate text-base font-semibold">{row.username}</h1>
         <p className="text-xs text-fg-muted">
           {showInstructor && row.instructor ? `${row.instructor.username}’s class · ` : ''}
-          Seen {ago(row.lastSeen)} · {row.topologies.length} topolog{row.topologies.length === 1 ? 'y' : 'ies'}
+          {row.lastSeen ? `Seen ${ago(row.lastSeen)}` : 'Never signed in'} · {row.topologies.length} topolog{row.topologies.length === 1 ? 'y' : 'ies'}
           {row.running.length ? ` · ${row.running.length} running` : ''}
         </p>
       </div>
       <div className="ml-auto flex items-center gap-1">
-        <Button size="sm" variant="ghost" onClick={() => cls.resetPassword(row)} loading={cls.busy === `pw:${row.id}`}><KeyRound /> Reset password</Button>
+        <Button size="sm" variant="ghost" onClick={() => cls.setPending({ kind: 'reset', student: row })} loading={cls.busy === `pw:${row.id}`}><KeyRound /> Reset password</Button>
         <Button size="sm" variant="danger-soft" onClick={() => cls.setPending({ kind: 'remove', student: row })}><Trash2 /> Remove</Button>
       </div>
     </div>

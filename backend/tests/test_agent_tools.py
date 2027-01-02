@@ -110,6 +110,20 @@ def test_tool_sets_by_role_and_mode():
     assert names == sorted(names)
 
 
+def test_a_student_hears_that_their_instructors_agent_stopped_the_lab(classroom):
+    app, client = classroom.app, classroom.client
+    classroom.teacher("tess")
+    alice = classroom.student("alice", teacher="tess")
+    lab = classroom.create(alice, "alice lab")
+    client.post(f"/api/v1/topologies/{lab['id']}/deploy", headers=alice)
+    classroom.wait()
+    tess = identity_of(app, classroom.ids["tess"])
+    r = call_tool(client, app, "destroy", tess, topology_id=lab["id"], save=True)
+    assert not r.is_error, r.text
+    (stopped,) = client.get("/api/v1/class/now", headers=alice).json()["stopped"]
+    assert stopped["by_instructor"] and stopped["saved"]
+
+
 def test_tools_respect_topology_access(classroom):
     app, client = classroom.app, classroom.client
     teacher_h = classroom.teacher("tess")

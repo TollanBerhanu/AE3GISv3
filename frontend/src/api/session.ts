@@ -7,21 +7,22 @@
 // then lives for this page load only.
 
 const KEY = 'ae3gis.session';
+const BROWSER_KEY = 'ae3gis.browser';
 
 let cached: string | null | undefined;
 
-function read(storage: () => Storage): string | null {
+function read(storage: () => Storage, key = KEY): string | null {
   try {
-    return storage().getItem(KEY);
+    return storage().getItem(key);
   } catch {
     return null;
   }
 }
 
-function write(storage: () => Storage, value: string | null): void {
+function write(storage: () => Storage, value: string | null, key = KEY): void {
   try {
-    if (value === null) storage().removeItem(KEY);
-    else storage().setItem(KEY, value);
+    if (value === null) storage().removeItem(key);
+    else storage().setItem(key, value);
   } catch {
     /* storage unavailable: the in-memory copy still works */
   }
@@ -45,6 +46,19 @@ export function clearToken(): void {
   cached = null;
   write(() => sessionStorage, null);
   if (current !== null && read(() => localStorage) === current) write(() => localStorage, null);
+}
+
+let browser: string | null = null;
+
+/** A random id only this browser knows. With it a terminal opened here is found again,
+ *  by whoever is signed in and nobody else, also where people share an account or have none. */
+export function browserId(): string {
+  browser ??= read(() => localStorage, BROWSER_KEY);
+  if (!browser) {
+    browser = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+    write(() => localStorage, browser, BROWSER_KEY);
+  }
+  return browser;
 }
 
 // A request came back 401 (the session ended or was revoked). The store

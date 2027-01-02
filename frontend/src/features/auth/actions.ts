@@ -5,8 +5,9 @@ import * as api from '@/api/client';
 import { clearToken, getToken, setToken, setUnauthorizedHandler } from '@/api/session';
 import { useAppStore } from '@/store';
 import { toast } from '@/ui';
-import { disposeAllSessions } from '@/features/terminal/sessions';
+import { disposeAllSessions } from '@/features/terminal/registry';
 import { stopPolling } from '@/features/deployment/statusPolling';
+import { forgetAnswers } from '@/features/exercises/answers';
 
 let restoring: Promise<void> | null = null;
 
@@ -24,12 +25,10 @@ export function restoreSession(): Promise<void> {
     try {
       health = await api.getHealth();
     } catch {
-      // Backend unreachable: let the app load as before; a 401 later still
-      // brings the login page up.
-      set({ authRequired: null, user: null, authStatus: 'signedIn' });
+      set({ authStatus: 'unreachable' });
       return;
     }
-    set({ authRequired: health.auth_required, signupOpen: health.signup_open ?? false });
+    set({ authRequired: health.auth_required, signupOpen: health.signup_open ?? false, demo: health.demo ?? null });
     if (health.auth_required && !getToken()) {
       set({ user: null, authStatus: 'signedOut' });
       return;
@@ -37,7 +36,12 @@ export function restoreSession(): Promise<void> {
     try {
       const me = await api.getMe();
       set({ user: me.user, authStatus: 'signedIn' });
-    } catch {
+    } catch (err) {
+      // Only the server saying no ends a sign-in, not the server being away.
+      if (!(err instanceof api.ApiError) || (err.status !== 401 && err.status !== 403)) {
+        set({ authStatus: 'unreachable' });
+        return;
+      }
       clearToken();
       set({ user: null, authStatus: 'signedOut' });
     }
@@ -64,8 +68,10 @@ export async function signUp(username: string, password: string, joinCode: strin
 function teardown(): void {
   disposeAllSessions();
   stopPolling();
+  forgetAnswers();
   const s = useAppStore.getState();
   s.clearBackend();
+  s.closeAllDockTabs();
   s.newTopology();
   clearToken();
   s.setAuth({ user: null, authStatus: 'signedOut' });

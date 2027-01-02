@@ -1,18 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  Activity, Boxes, Copy, EyeOff, FilePlus2, FolderOpen, GraduationCap, LayoutTemplate, MessageSquare, Plus, RefreshCw, RotateCcw,
-  SearchX, Server, ShieldCheck, Square, Trash2, UserPlus, Users,
+  Activity, Boxes, ClipboardCheck, Copy, EyeOff, FilePlus2, FolderOpen, GraduationCap, LayoutTemplate, List,
+  MessageSquare, Plus, Radio, RefreshCw, RotateCcw, SearchX, Server, ShieldCheck, Square, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import * as api from '@/api/client';
-import { createNewTopology } from '@/features/deployment/actions';
+import { createNewTopology, forgetTopology } from '@/features/deployment/actions';
+import { ProgressSheet } from '@/features/exercises/ProgressSheet';
+import { LiveClass } from '@/features/class/live/LiveClass';
+import { useClassNow } from '@/features/class/now/listen';
+import { InstructorButton } from '@/features/class/now/InstructorButton';
 import {
-  Button, Dialog, DropdownMenuItem, DropdownMenuSeparator, EmptyState, IconButton, Select, Spinner, Switch, Tooltip, toast,
+  Button, Dialog, DropdownMenuItem, DropdownMenuSeparator, EmptyState, IconButton, Select, Spinner, Switch, Tooltip, toast, Tabs, TabsList, TabsTrigger,
 } from '@/ui';
 import { AppearanceMenu } from '@/shell/AppearanceMenu';
 import { AgentButton } from '@/features/agent/AgentButton';
+import { DemoBadge } from '@/shell/DemoBadge';
 import { UserMenu } from '@/shell/UserMenu';
-import { LabsDialog } from '@/features/system/LabsDialog';
+import { LabsDialog, type LabOf } from '@/features/system/LabsDialog';
 import { ImagesSheet } from '@/features/images/ImagesSheet';
 import { ClassDialogs } from '@/features/class/ClassDialogs';
 import { ClassBar } from '@/features/class/ClassBar';
@@ -22,15 +27,16 @@ import { useClass } from '@/features/class/useClass';
 import { StaffDialogs } from '@/features/staff/StaffDialogs';
 import { StaffHeader, StaffTable } from '@/features/staff/StaffTable';
 import { useStaff } from '@/features/staff/useStaff';
+import { LabFirst } from '@/features/library/LabFirst';
 import { LibraryRail } from '@/features/library/LibraryRail';
 import { LibraryToolbar } from '@/features/library/LibraryToolbar';
 import { NewTopologyMenu } from '@/features/library/NewTopologyMenu';
 import { PresetsSection } from '@/features/library/PresetsSection';
-import { Flag, type TopologyItem } from '@/features/library/TopologyCard';
+import { Flag, WorkFlag, type TopologyItem } from '@/features/library/TopologyCard';
 import { TopologyCollection } from '@/features/library/TopologyCollection';
 import {
-  buildLibrary, holdsLab, isStaffMode, lessonCopy, presetMatches, sectionCounts, sectionsFor, staffMatches, studentMatches,
-  studentsOf, viewTopologies, type LibraryMode, type SectionId,
+  buildLibrary, canDestroy, holdsLab, isStaffMode, lessonCopy, presetMatches, sectionCounts, sectionsFor, staffMatches, studentMatches,
+  classToWatch, studentsOf, viewTopologies, type LibraryMode, type SectionId,
 } from '@/features/library/model';
 import { SECTION_ICON, sectionDescription, sectionLabel } from '@/features/library/sections';
 import { useLibraryParams } from '@/features/library/useLibraryParams';
@@ -40,9 +46,6 @@ import { useAppStore } from '@/store';
 // Running labs and the class change while they are on screen.
 const POLL_MS = 5000;
 const EMPTY = 'rounded-xl border border-dashed border-border-strong';
-
-/** Destroy from the library: a lab that is up, or a failed deploy that still holds one. */
-const canDestroy = (t: api.TopologySummary) => t.status === 'deployed' || (t.status === 'error' && holdsLab(t));
 
 function SectionHeader({ section, mode, aside, actions }: { section: SectionId; mode: LibraryMode; aside?: React.ReactNode; actions?: React.ReactNode }) {
   const Icon = SECTION_ICON[section];
@@ -68,6 +71,7 @@ export function LibraryRoute() {
   const user = useAppStore((s) => s.user);
   const accounts = useAppStore((s) => !!s.authRequired);
   const canPublish = useCan('publish') && accounts;
+  const asking = useClassNow((s) => s.hands?.length ?? 0);
   const canManageClass = useCan('manageClass') && accounts;
   const canManageUsers = useCan('manageUsers') && accounts;
   const canManageImages = useCan('manageImages');
@@ -86,7 +90,9 @@ export function LibraryRoute() {
   const [unpublishTarget, setUnpublishTarget] = useState<api.TopologySummary | null>(null);
   // A student's "Start over" on a lesson they started: { lesson, their copy }.
   const [startOver, setStartOver] = useState<{ lesson: api.TopologySummary; copy: api.TopologySummary } | null>(null);
-  const [destroyTarget, setDestroyTarget] = useState<api.TopologySummary | null>(null);
+  // The class's results on a lesson's exercises.
+  const [results, setResults] = useState<NonNullable<api.TopologySummary['results']> | null>(null);
+  const [destroyTarget, setDestroyTarget] = useState<LabOf | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [labsOpen, setLabsOpen] = useState(false);
 
@@ -96,6 +102,7 @@ export function LibraryRoute() {
       setTopologies(await api.listTopologies());
     } catch (err) {
       if (quiet) return;
+      if (api.isUnreachable(err)) { useAppStore.getState().setAuth({ authStatus: 'unreachable' }); return; }
       setTopologies((prev) => prev ?? []);
       toast.error('Could not load topologies', { description: api.errorMessage(err) });
     }
@@ -106,15 +113,21 @@ export function LibraryRoute() {
 
   useEffect(() => { void refresh(); void loadPresets(); }, [refresh, loadPresets]);
 
-  const live = loc.section === 'running' || loc.section === 'students' || loc.section === 'staff';
+  const live = (loc.section === 'lessons' && canManageClass) || loc.section === 'running' || loc.section === 'students' || loc.section === 'staff'
+    || !!topologies?.some((t) => t.status === 'deploying' || t.status === 'destroying'); // until it is done
   useEffect(() => {
     if (!live) return;
     const timer = setInterval(() => void refresh(true), POLL_MS);
     return () => clearInterval(timer);
   }, [live, refresh]);
 
+  // The class on screen: an admin may look at somebody else's.
+  const classOf = mode === 'admin' && loc.instructor && loc.instructor !== user?.id ? loc.instructor : null;
+  // Live is about one class and picks one by itself: that is no filter on everyone.
+  const picked = useRef(false);
   const cls = useClass({
     enabled: canManageClass,
+    instructor: classOf,
     polling: loc.section === 'students',
     onChanged: () => {
       void refresh();
@@ -216,10 +229,17 @@ export function LibraryRoute() {
     }, 'Could not start over');
   };
 
+  // As it is now: its lab may be gone since they asked.
+  const deleting = deleteTarget && (topologies?.find((t) => t.id === deleteTarget.id) ?? deleteTarget);
+  const askDelete = (t: api.TopologySummary) => {
+    setDeleteTarget(t);
+    void refresh(true);
+  };
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
       await api.deleteTopology(deleteTarget.id);
+      forgetTopology(deleteTarget.id);
       toast.success('Deleted', { description: deleteTarget.name });
       await refresh(); // a lesson takes its students' copies with it
     } catch (err) {
@@ -279,7 +299,6 @@ export function LibraryRoute() {
   const ownFlags = (t: api.TopologySummary) => (
     <>
       {canPublish && t.published ? <Flag tone="accent" title="Students see it and open their own copy">Published</Flag> : null}
-      {t.update_available ? <Flag tone="warning" title="Your instructor changed it since your copy was made">Updated</Flag> : null}
     </>
   );
 
@@ -294,8 +313,16 @@ export function LibraryRoute() {
     );
   };
 
+  /** A student's lab opened from the results, among the instructor's own. */
+  const submissionMarker = (t: api.TopologySummary) => (t.submission ? (
+    <Tooltip content={`${t.submission.username}’s lab as they submitted it: your copy`}>
+      <span className="flex shrink-0 text-fg-subtle"><ClipboardCheck className="size-3.5" /></span>
+    </Tooltip>
+  ) : undefined);
+
   const ownItem = (t: api.TopologySummary, { publish = true } = {}): TopologyItem => ({
     t,
+    marker: submissionMarker(t),
     onOpen: () => open(t.id),
     flags: ownFlags(t),
     primary: openButton(() => open(t.id)),
@@ -305,7 +332,7 @@ export function LibraryRoute() {
         <DropdownMenuItem onSelect={() => duplicate(t)}><Copy /> Duplicate</DropdownMenuItem>
         {destroyMenuItem(t)}
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="danger" onSelect={() => setDeleteTarget(t)}><Trash2 /> Delete</DropdownMenuItem>
+        <DropdownMenuItem variant="danger" onSelect={() => askDelete(t)}><Trash2 /> Delete</DropdownMenuItem>
       </>
     ),
   });
@@ -315,12 +342,13 @@ export function LibraryRoute() {
     t,
     onOpen: () => open(t.id),
     marker: copyMarker(t),
+    flags: t.published ? <Flag tone="accent" title={`${t.owner?.username ?? 'Their'}’s students see it and open their own copy`}>Published</Flag> : null,
     primary: openButton(() => open(t.id)),
     trailing: chatsButton(t),
     menu: (
       <>
         {canDestroy(t) ? <>{destroyMenuItem(t)}<DropdownMenuSeparator /></> : null}
-        <DropdownMenuItem variant="danger" onSelect={() => setDeleteTarget(t)}><Trash2 /> Delete</DropdownMenuItem>
+        <DropdownMenuItem variant="danger" onSelect={() => askDelete(t)}><Trash2 /> Delete</DropdownMenuItem>
       </>
     ),
   });
@@ -336,9 +364,16 @@ export function LibraryRoute() {
       onOpen: () => open(t.id),
       primary: openButton(() => open(t.id)),
       trailing: canManageClass ? (
-        <Button size="xs" variant="ghost" onClick={() => loc.go('students', { lesson: t.id })} title="See who started it">
-          <Users /> {stats.started} started{stats.running ? ` · ${stats.running} running` : ''}
-        </Button>
+        <>
+          {t.results ? (
+            <Button size="xs" variant="ghost" className={t.results.to_read ? 'text-accent' : undefined} onClick={() => setResults(t.results!)} title={`${t.results.submitted} submitted: see how the class did on its exercises`}>
+              <ClipboardCheck /> {t.results.to_read ? `${t.results.to_read} to read` : `${t.results.submitted} submitted`}
+            </Button>
+          ) : null}
+          <Button size="xs" variant="ghost" onClick={() => loc.go('students', { lesson: t.id })} title="See who started it">
+            <Users /> {stats.started} started{stats.running ? ` · ${stats.running} running` : ''}
+          </Button>
+        </>
       ) : undefined,
       menu: (
         <>
@@ -346,7 +381,7 @@ export function LibraryRoute() {
           {destroyMenuItem(t)}
           <DropdownMenuItem onSelect={() => togglePublished(t, false)}><EyeOff /> Stop publishing</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="danger" onSelect={() => setDeleteTarget(t)}><Trash2 /> Delete</DropdownMenuItem>
+          <DropdownMenuItem variant="danger" onSelect={() => askDelete(t)}><Trash2 /> Delete</DropdownMenuItem>
         </>
       ),
     };
@@ -359,7 +394,10 @@ export function LibraryRoute() {
       t,
       status: mineCopy?.status ?? 'idle',
       onOpen: () => openCopy(t),
-      flags: mineCopy?.update_available ? <Flag tone="warning" title="Changed since you started; reset it from the editor">Updated</Flag> : null,
+      flags: mineCopy?.update ? (
+        <Flag tone="accent" title={mineCopy.update.kind === 'text' ? 'Your instructor changed the text: open it to read the new one' : 'There is a new version: open it to get it. Yours stays as it is until you do'}>Updated</Flag>
+      ) : null,
+      trailing: t.work ? <span className="text-2xs"><WorkFlag work={t.work} exercises={t.exercises} /></span> : undefined,
       primary: <Button size="sm" variant="secondary" onClick={() => openCopy(t)} loading={busyId === t.id} disabled={busyId !== null}>Open</Button>,
       menu: (
         <>
@@ -415,6 +453,14 @@ export function LibraryRoute() {
   const newTopologyAction = <Button variant="primary" size="sm" onClick={startNew}><Plus /> New topology</Button>;
 
   const allClasses = mode === 'admin';
+  // "Every class" has no join code of its own: nothing of any one class is shown then.
+  const oneClass = !allClasses || loc.live || !!loc.instructor;
+  const howToJoin = !oneClass
+    ? 'Pick a class above to open its sign-up and get its join code.'
+    : !cls.settings ? undefined
+      : cls.settings.signup_open
+        ? `Sign-up is open: share the join code ${cls.settings.join_code}. Students join with it at ${window.location.origin}/login.`
+        : 'Open Class settings to let students join, then share the join code.';
 
   function studentsSection() {
     if (loc.student) {
@@ -426,10 +472,10 @@ export function LibraryRoute() {
       }
       return (
         <>
-          <StudentHeader row={row} cls={cls} showInstructor={allClasses} onBack={() => loc.go('students', { instructor: loc.instructor })} />
+          <StudentHeader row={row} cls={cls} showInstructor={allClasses} onBack={() => loc.go('students', { instructor: loc.instructor, live: loc.live })} />
           {toolbar()}
           {collection(row.topologies, studentItem, {
-            empty: <EmptyState icon={<FolderOpen />} title="No topologies yet" description={`${row.username} has not started a lesson or made a topology.`} className={EMPTY} />,
+            empty: <EmptyState icon={<FolderOpen />} title="No topologies yet" description={`The lessons ${row.username} opens and the topologies they make show up here.`} className={EMPTY} />,
           })}
         </>
       );
@@ -441,31 +487,43 @@ export function LibraryRoute() {
     const runningStudents = inScope.filter((s) => s.running.length > 0).length;
     const maxLabs = cls.students?.max_labs ?? 0;
     const started = lesson ? inScope.filter((s) => lessonCopy(s, lesson.id)).length : 0;
+    const behind = lesson ? inScope.filter((s) => lessonCopy(s, lesson.id)?.update).length : 0;
     const lessonRunning = lesson ? lib.lessonStats.get(lesson.id)?.running ?? 0 : 0;
-    const teachers = lib.staff.filter((m) => m.studentCount > 0 || m.id === loc.instructor);
     return (
       <>
         <SectionHeader
           section="students"
           mode={mode}
-          aside={`${inScope.length} student${inScope.length === 1 ? '' : 's'} · ${runningStudents} running · ${maxLabs > 0 ? `max ${maxLabs} lab${maxLabs === 1 ? '' : 's'} each` : 'no lab limit'}`}
-          actions={<ClassBar cls={cls} />}
+          aside={loc.live ? undefined : `${inScope.length} student${inScope.length === 1 ? '' : 's'} · ${runningStudents} running · ${maxLabs > 0 ? `max ${maxLabs} lab${maxLabs === 1 ? '' : 's'} each` : 'no lab limit'}`}
+          actions={oneClass ? <ClassBar cls={cls} /> : undefined}
         />
+        <Tabs value={loc.live ? 'live' : 'list'} onValueChange={(v) => {
+          const live = v === 'live';
+          const instructor = live ? loc.instructor ?? classToWatch(lib.staff, user?.id) : picked.current ? null : loc.instructor;
+          picked.current = live && !loc.instructor;
+          loc.go('students', { instructor, live });
+        }}>
+          <TabsList aria-label="Students">
+            <TabsTrigger value="list"><List /> Everyone</TabsTrigger>
+            <TabsTrigger value="live"><Radio /> Live</TabsTrigger>
+          </TabsList>
+        </Tabs>
         <LibraryToolbar q={loc.q} onQuery={loc.setQuery} placeholder="Search students">
-          {allClasses && teachers.length > 0 ? (
+          {allClasses && lib.staff.length > 0 ? (
             <Select
               size="sm"
               aria-label="Class"
-              value={loc.instructor ?? 'all'}
-              onValueChange={(v) => loc.setInstructor(v === 'all' ? null : v)}
+              value={loc.instructor ?? (loc.live ? user?.id ?? 'all' : 'all')}
+              onValueChange={(v) => { picked.current = false; loc.setInstructor(v === 'all' ? null : v); }}
               options={[
-                { value: 'all', label: 'Every class' },
-                ...teachers.map((m) => ({ value: m.id, label: m.id === user?.id ? `${m.username} (you)` : m.username, group: 'Class of' })),
+                // A pause or a message is for one class.
+                ...(loc.live ? [] : [{ value: 'all', label: 'Every class' }]),
+                ...lib.staff.map((m) => ({ value: m.id, label: m.id === user?.id ? `${m.username} (you)` : m.username, group: 'Class of' })),
               ]}
               className="w-auto max-w-60 min-w-36"
             />
           ) : null}
-          {lib.lessons.length > 0 ? (
+          {lib.lessons.length > 0 && !loc.live ? (
             <Select
               size="sm"
               aria-label="Follow a lesson"
@@ -475,12 +533,21 @@ export function LibraryRoute() {
               className="w-auto max-w-80 min-w-44"
             />
           ) : null}
-          {lesson ? <span className="text-xs text-fg-muted">{started} of {inScope.length} started · {lessonRunning} running</span> : null}
+          {lesson && !loc.live ? <span className="text-xs text-fg-muted">{started} of {inScope.length} started · {lessonRunning} running{behind ? ` · ${behind} on an older version` : ''}</span> : null}
         </LibraryToolbar>
-        {inScope.length === 0 ? (
+        {loc.live ? (
+          <LiveClass
+            key={loc.instructor ?? 'mine'}
+            instructor={classOf}
+            q={loc.q}
+            howToJoin={howToJoin}
+            onStudent={(id) => loc.go('students', { student: id, instructor: loc.instructor, live: true })}
+            onLab={open}
+          />
+        ) : inScope.length === 0 ? (
           cls.students === null
             ? <div className="flex justify-center py-10"><Spinner /></div>
-            : <EmptyState icon={<Users />} title="No students yet" description="Open Class settings to let students join, then share the join code." className={EMPTY} />
+            : <EmptyState icon={<Users />} title="No students yet" description={howToJoin} className={EMPTY} />
         ) : rows.length === 0 ? noMatches : (
           <StudentsTable
             rows={rows}
@@ -617,6 +684,7 @@ export function LibraryRoute() {
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-surface px-4">
         <span className="ae-brand text-sm font-semibold tracking-tight">AE3GIS</span>
         <span className="hidden text-xs text-fg-muted sm:inline">Topology library</span>
+        <DemoBadge />
         <div className="ml-auto flex items-center gap-1">
           {canManageImages ? <Button size="sm" variant="ghost" onClick={() => useAppStore.getState().openImages()}><Boxes /> Images</Button> : null}
           {canManageHost ? <Button size="sm" variant="ghost" onClick={() => setLabsOpen(true)}><Server /> Labs on this host</Button> : null}
@@ -633,6 +701,7 @@ export function LibraryRoute() {
           >
             <RefreshCw />
           </IconButton>
+          <InstructorButton />
           <AgentButton />
           <AppearanceMenu />
           <UserMenu />
@@ -658,6 +727,8 @@ export function LibraryRoute() {
             students={allClasses && loc.instructor ? studentsOf(lib.students, loc.instructor) : lib.students}
             staff={lib.staff}
             q={loc.q}
+            asking={asking}
+            toRead={lib.lessons.reduce((n, t) => n + (t.results?.to_read ?? 0), 0)}
             onGo={loc.go}
           />
         </aside>
@@ -671,28 +742,35 @@ export function LibraryRoute() {
         </main>
       </div>
 
-      {canManageHost ? <LabsDialog open={labsOpen} onOpenChange={setLabsOpen} onChanged={() => void refresh()} /> : null}
-      {canManageClass ? <ClassDialogs cls={cls} /> : null}
+      {canManageHost ? <LabsDialog open={labsOpen} onOpenChange={setLabsOpen} onDestroy={setDestroyTarget} onChanged={() => void refresh()} /> : null}
+      {canManageClass ? <ClassDialogs cls={cls} rows={lib.students} onDestroyLab={setDestroyTarget} /> : null}
       {canManageUsers ? <StaffDialogs staff={staff} rows={lib.staff} meId={user?.id} /> : null}
       <ImagesSheet />
 
       <Dialog
-        open={!!deleteTarget}
+        open={!!deleting}
         onOpenChange={(o) => !o && setDeleteTarget(null)}
         title="Delete topology"
-        description={deleteTarget ? `“${deleteTarget.name}” will be removed permanently.` : undefined}
+        description={deleting ? `${deleting.owner && deleting.owner.id !== user?.id ? `${deleting.owner.username}’s ` : ''}“${deleting.name}” is deleted for good.` : undefined}
         size="sm"
         footer={
           <>
             <Button variant="ghost" onClick={() => setDeleteTarget(null)}>Cancel</Button>
-            <Button variant="danger" onClick={() => void confirmDelete()}>Delete</Button>
+            <Button variant="danger" disabled={holdsLab(deleting)} onClick={() => void confirmDelete()}>Delete</Button>
           </>
         }
       >
+        {deleting && holdsLab(deleting) ? <div className="mb-2"><LabFirst t={deleting} lab="Its lab" onDestroy={setDestroyTarget} /></div> : null}
         <p className="text-xs text-fg-muted">
-          This cannot be undone. A deployed topology should be destroyed first.
-          {deleteTarget && startedBy(deleteTarget.id) > 0 ? ` ${studentsText(startedBy(deleteTarget.id))}` : ''}
+          This cannot be undone.
+          {deleting && startedBy(deleting.id) > 0 ? ` ${studentsText(startedBy(deleting.id))}` : ''}
         </p>
+        {deleting?.results ? (
+          <p className="mt-2 text-xs text-danger">Its exercises go too, with every student’s answers, your comments and the labs they submitted. To keep them, stop publishing instead.</p>
+        ) : null}
+        {deleting?.submission ? (
+          <p className="mt-2 text-xs text-fg-muted">This is your copy of {deleting.submission.username}’s lab: what they submitted stays in the results.</p>
+        ) : null}
       </Dialog>
 
       <Dialog
@@ -709,7 +787,18 @@ export function LibraryRoute() {
         }
       >
         <p className="text-xs text-fg-muted">{unpublishTarget ? studentsText(startedBy(unpublishTarget.id)) : null}</p>
+        {unpublishTarget?.results ? (
+          <p className="mt-2 text-xs text-fg-muted">Results stay: their answers, your comments and the labs they submitted are still there from the topology’s Exercises, and when you publish it again.</p>
+        ) : null}
       </Dialog>
+
+      {results ? (
+        <ProgressSheet
+          exercises={results.exercises}
+          start={(results.exercises.find((e) => e.to_read) ?? results.exercises.find((e) => e.submitted) ?? results.exercises[0]).id}
+          onClose={() => { setResults(null); void refresh(true); }}
+        />
+      ) : null}
 
       <Dialog
         open={!!startOver}
@@ -736,12 +825,17 @@ export function LibraryRoute() {
         footer={
           <>
             <Button variant="ghost" onClick={() => setDestroyTarget(null)}>Cancel</Button>
-            <Button variant="secondary" onClick={() => confirmDestroy(true)}>Save &amp; destroy</Button>
+            {destroyTarget?.status === 'deployed' ? <Button variant="secondary" onClick={() => confirmDestroy(true)}>Save &amp; destroy</Button> : null}
             <Button variant="danger" onClick={() => confirmDestroy(false)}>Destroy</Button>
           </>
         }
       >
-        <p className="text-xs text-fg-muted">Save &amp; destroy keeps the lab’s state, so the next deploy resumes it.</p>
+        {destroyTarget?.exercise ? <p className="mb-2 text-xs text-warning">They are in the middle of the exercise “{destroyTarget.exercise}”, and its clock goes on.</p> : null}
+        <p className="text-xs text-fg-muted">
+          {destroyTarget?.status === 'deployed'
+            ? 'Save & destroy keeps the lab’s state, so the next deploy resumes it. Destroy doesn’t: what was done inside its devices since it was deployed is lost. The drawing stays either way.'
+            : 'It did not come up as it should, so there is nothing to save. This cleans up what is left of it.'}
+        </p>
       </Dialog>
     </div>
   );

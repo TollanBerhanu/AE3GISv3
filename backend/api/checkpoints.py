@@ -23,7 +23,7 @@ def list_checkpoints(
     runner: JobRunner = Depends(get_runner), topo: Topology = Depends(owned_topology)
 ):
     """The topology's checkpoints, newest first."""
-    return [checkpoints.summary(r) for r in runner.checkpoints.list(topo.id)]
+    return [checkpoints.summary(r, topo.data) for r in runner.checkpoints.list(topo.id)]
 
 
 @router.post("/{topology_id}/checkpoints", response_model=JobOut, status_code=202)

@@ -1,7 +1,7 @@
 import { ChevronLeft, KeyRound, MoreHorizontal, ShieldCheck, Trash2, UserRound, Users } from 'lucide-react';
 import type { TopologySummary } from '@/api/client';
 import {
-  Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton,
+  Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Tooltip,
 } from '@/ui';
 import { ago } from '@/lib/time';
 import { ROLE_LABEL, ROLE_TONE } from '@/lib/roles';
@@ -26,7 +26,11 @@ function Tags({ row }: { row: StaffRow }) {
   return (
     <>
       <Badge tone={ROLE_TONE[row.role]}>{ROLE_LABEL[row.role]}</Badge>
-      {row.envManaged ? <Badge tone="outline" title="Its password is set by AE3GIS_ADMIN_PASSWORD">environment</Badge> : null}
+      {row.envManaged ? (
+        <Tooltip content="This account comes from the settings AE3GIS starts with. Its password is changed there (AE3GIS_ADMIN_PASSWORD), and it can’t be removed here." className="max-w-72">
+          <Badge tone="outline" tabIndex={0}>environment</Badge>
+        </Tooltip>
+      ) : null}
       {row.mustChangePassword ? <Badge tone="warning" title="Has not replaced the temporary password yet">temporary password</Badge> : null}
     </>
   );
@@ -35,17 +39,16 @@ function Tags({ row }: { row: StaffRow }) {
 /** Reset password, change role, remove. Nothing for yourself or the environment's admin. */
 function StaffMenu({ row, staff, meId }: { row: StaffRow; staff: StaffState; meId: string | null | undefined }) {
   if (row.id === meId || row.envManaged) return null;
-  const other = row.role === 'admin' ? 'instructor' : 'admin';
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <IconButton label={`Manage ${row.username}`} size="icon-sm" onClick={(e) => e.stopPropagation()}><MoreHorizontal /></IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuItem onSelect={() => staff.resetPassword(row)}><KeyRound /> Reset password</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => staff.setRole(row, other)}>
-          {other === 'admin' ? <><ShieldCheck /> Make admin</> : <><UserRound /> Make instructor</>}
-        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => staff.setPending({ kind: 'reset', member: row })}><KeyRound /> Reset password…</DropdownMenuItem>
+        {row.role === 'admin'
+          ? <DropdownMenuItem onSelect={() => staff.setRole(row, 'instructor')}><UserRound /> Make instructor</DropdownMenuItem>
+          : <DropdownMenuItem onSelect={() => staff.setPending({ kind: 'admin', member: row })}><ShieldCheck /> Make admin…</DropdownMenuItem>}
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="danger" onSelect={() => staff.setPending({ kind: 'remove', member: row })}><Trash2 /> Remove…</DropdownMenuItem>
       </DropdownMenuContent>
@@ -116,7 +119,7 @@ export function StaffHeader({ row, staff, meId, onBack, onStudents }: {
       <div className="min-w-0">
         <h1 className="flex flex-wrap items-center gap-1.5 text-base font-semibold"><span className="truncate">{row.username}</span> <Tags row={row} /></h1>
         <p className="text-xs text-fg-muted">
-          Seen {ago(row.lastSeen)} · {row.topologies.length} topolog{row.topologies.length === 1 ? 'y' : 'ies'}
+          {row.lastSeen ? `Seen ${ago(row.lastSeen)}` : 'Never signed in'} · {row.topologies.length} topolog{row.topologies.length === 1 ? 'y' : 'ies'}
           {row.running.length ? ` · ${row.running.length} running` : ''}
         </p>
       </div>
@@ -124,7 +127,7 @@ export function StaffHeader({ row, staff, meId, onBack, onStudents }: {
         <Button size="sm" variant="ghost" onClick={onStudents}><Users /> {row.studentCount} student{row.studentCount === 1 ? '' : 's'}</Button>
         {manageable ? (
           <>
-            <Button size="sm" variant="ghost" onClick={() => staff.resetPassword(row)} loading={staff.busy === `pw:${row.id}`}><KeyRound /> Reset password</Button>
+            <Button size="sm" variant="ghost" onClick={() => staff.setPending({ kind: 'reset', member: row })} loading={staff.busy === `pw:${row.id}`}><KeyRound /> Reset password</Button>
             <Button size="sm" variant="danger-soft" onClick={() => staff.setPending({ kind: 'remove', member: row })}><Trash2 /> Remove</Button>
           </>
         ) : null}

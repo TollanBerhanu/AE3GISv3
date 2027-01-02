@@ -61,15 +61,17 @@ export function LinkConditionsSection({ connection }: { connection: Connection }
       <div className="grid grid-cols-2 gap-x-2 gap-y-3">
         {FIELDS.map((f) => (
           <Row key={f.key} label={f.label}>
-            <CommitInput
-              ref={f.key === 'delayMs' ? first : undefined}
-              aria-label={f.label}
-              inputMode="decimal"
-              value={c?.[f.key] ? String(c[f.key]) : ''}
-              placeholder={f.placeholder}
-              onCommit={(v) => commit(f.key, v)}
-              validate={(v) => problem(f.key, f.max, v)}
-            />
+            {(id) => (
+              <CommitInput
+                id={id}
+                ref={f.key === 'delayMs' ? first : undefined}
+                inputMode="decimal"
+                value={c?.[f.key] ? String(c[f.key]) : ''}
+                placeholder={f.placeholder}
+                onCommit={(v) => commit(f.key, v)}
+                validate={(v) => problem(f.key, f.max, v)}
+              />
+            )}
           </Row>
         ))}
       </div>

@@ -1,7 +1,7 @@
 import type { StateCreator } from 'zustand';
 import type { AttackPhase, Connection, Container, DatasetRecipe, LinkConditions, Position, SavedFlow, Scenario, ScriptExecution, Site, Subnet, TopologyData, Tutorial, TutorialCell, TutorialSetup } from '@/types/topology';
 import type { Catalog } from '@/catalog/catalog';
-import type { Activity, Diagnostic, ImagesReport, Job, Owner, SavedState, SessionUser, ExerciseInput, ExerciseView } from '@/api/client';
+import type { Activity, DemoSignIn, Diagnostic, ImagesReport, Job, LessonUpdate, Owner, SavedState, SessionUser, ExerciseInput, ExerciseView, SubmissionOf } from '@/api/client';
 import type { LayoutMode } from '@/canvas/layout';
 import type { Scope } from '@/lib/topology';
 import type { ThemePref } from '@/app/themes';
@@ -78,7 +78,7 @@ export interface TopologySlice {
   duplicateNodes: (ids: string[]) => string[];
   moveNodes: (moves: NodeMove[]) => void;
   /** Lay out a scope's children (`sizes`: rendered sizes; `expanded`: defaults to the view's). One undo step. */
-  applyLayout: (scope: Scope, mode: LayoutMode, sizes?: ReadonlyMap<string, { width: number; height: number }>, expanded?: Record<string, true>) => void;
+  applyLayout: (scope: Scope, mode: LayoutMode, sizes?: ReadonlyMap<string, { width: number; height: number }>, expanded?: Record<string, true>, inside?: boolean) => void;
   /** Replace the traffic flows saved with the design (undoable). */
   setTrafficFlows: (flows: SavedFlow[]) => void;
 
@@ -150,8 +150,9 @@ export interface DocumentSlice {
   published: boolean;
   /** The published topology this one is a student's copy of. */
   sourceId: string | null;
-  /** Its source changed since the copy was taken (or last reset). */
-  updateAvailable: boolean;
+  /** What there is to take from that one, which changed since. */
+  lessonUpdate: LessonUpdate | null;
+  submission: SubmissionOf | null;
 
   setBackendInfo: (info: { id: string; name: string; status: string; version?: number }) => void;
   setVersion: (version: number) => void;
@@ -167,7 +168,7 @@ export interface DocumentSlice {
   setSavedState: (saved: SavedState | null) => void;
   setDeployedAt: (deployedAt: string | null) => void;
   setDestroyDialogOpen: (open: boolean) => void;
-  setRecordMeta: (meta: RecordMeta) => void;
+  setRecordMeta: (meta: Partial<RecordMeta>) => void;
 }
 
 /** The account fields of a topology record (classroom mode). */
@@ -175,10 +176,13 @@ export interface RecordMeta {
   owner: Owner | null;
   published: boolean;
   sourceId: string | null;
-  updateAvailable: boolean;
+  lessonUpdate: LessonUpdate | null;
+  /** Whose submitted lab this is, when their instructor opened one. */
+  submission: SubmissionOf | null;
 }
 
-export type AuthStatus = 'unknown' | 'signedOut' | 'signedIn';
+/** unreachable: nobody answered, so who this tab is stays open (and its sign-in kept). */
+export type AuthStatus = 'unknown' | 'unreachable' | 'signedOut' | 'signedIn';
 
 /** Who is signed in (classroom mode); see features/auth/actions.ts. Not persisted:
  *  the token lives in api/session.ts. */
@@ -187,10 +191,12 @@ export interface AuthSlice {
   authRequired: boolean | null;
   /** Students can sign themselves up right now. */
   signupOpen: boolean;
+  /** The demo: who a visitor can sign in as. Null: not a demo. */
+  demo: DemoSignIn[] | null;
   /** The signed-in caller (an admin while accounts are off). */
   user: SessionUser | null;
   authStatus: AuthStatus;
-  setAuth: (patch: Partial<Pick<AuthSlice, 'authRequired' | 'signupOpen' | 'user' | 'authStatus'>>) => void;
+  setAuth: (patch: Partial<Pick<AuthSlice, 'authRequired' | 'signupOpen' | 'demo' | 'user' | 'authStatus'>>) => void;
 }
 
 export interface ViewSlice {
@@ -278,14 +284,25 @@ export interface DockSlice {
   dockTabs: DockTab[];
   activeDockTabId: string | null;
   dockMinimized: boolean;
+  /** The terminal that takes the keyboard as soon as it is shown: one just opened. */
+  terminalToFocus: string | null;
   /** Open (or focus, updating it) a tab and show the dock. */
   openDockTab: (tab: DockTab) => void;
   /** Swap a tab for another in place (e.g. a new traffic run once it has a job). */
   replaceDockTab: (id: string, tab: DockTab) => void;
   closeDockTab: (id: string) => void;
-  setActiveDockTab: (id: string) => void;
+  /** Another topology opens: these belong to the one before (`disposeAllSessions` first,
+   *  or the terminals' shells end). */
+  closeAllDockTabs: () => void;
+  /** `focus`: and put the keyboard in it, if it is a terminal. */
+  setActiveDockTab: (id: string, opts?: { focus?: boolean }) => void;
   setDockMinimized: (minimized: boolean) => void;
-  openTerminal: (container: { id: string; name: string; ip?: string }) => void;
+  /** Open a terminal and put the keyboard in it. Not `focus` when one goes on working
+   *  somewhere else, as with a tutorial's steps. */
+  openTerminal: (container: { id: string; name: string; ip?: string }, opts?: { focus?: boolean }) => void;
+  /** Terminals that were still there when the topology opened, as the dock had them. */
+  restoreTerminals: (containers: { id: string; name: string; ip?: string }[], as?: { active?: string | null; minimized?: boolean }) => void;
+  terminalFocused: () => void;
   closeTerminal: (containerId: string) => void;
 }
 
@@ -323,6 +340,9 @@ export interface TutorialSlice {
   stepChats: Record<string, string>;
   /** Nodes whose terminal is running a command right now (by container id). */
   busyTerminals: Record<string, true>;
+  /** What the instructor's last change added or rewrote (by cell id), marked until the
+   *  tutorials are closed. */
+  rewrittenCells: Record<string, 'new' | 'changed'>;
   setTutorialsOpen: (open: boolean) => void;
   /** Show a tutorial's tab (opening the section), optionally in edit mode. */
   openTutorial: (tutorialId: string, options?: { edit?: boolean }) => void;
@@ -334,6 +354,8 @@ export interface TutorialSlice {
   setTutorExplanation: (cellId: string, explanation: { command: string; text: string }) => void;
   setStepChat: (cellId: string, chatId: string) => void;
   setTerminalBusy: (containerId: string, busy: boolean) => void;
+  /** The steps run before this tab was opened (`features/tutorials/useTutorialProgress`). */
+  setTutorialProgress: (progress: Record<string, Record<string, number>>, statuses?: Record<string, Record<string, CellStatus>>) => void;
   resetTutorialProgress: (tutorialId: string) => void;
   /** Close every tab and forget progress (another topology was opened). */
   resetTutorialSession: () => void;
@@ -372,6 +394,10 @@ export interface ExerciseDraft {
   version: number;
   value: ExerciseInput;
   opened: ExerciseInput;
+  /** The agent wrote it, and nobody saved it yet. */
+  byAgent?: boolean;
+  /** Students who were in the middle of it when it was opened. */
+  working?: number;
 }
 
 /** The Exercises section. The exercises are the server's (never the saved
