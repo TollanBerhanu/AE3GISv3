@@ -387,6 +387,15 @@ class DeploymentEngine(Protocol):
         many were paused."""
         ...
 
+    async def pause_nodes(self, state: EngineState) -> int:
+        """Freeze every running node: its processes stand still, and nothing of it is
+        lost. Returns how many were frozen; one already frozen is left as it is."""
+        ...
+
+    async def unpause_nodes(self, state: EngineState) -> int:
+        """Let frozen nodes go on where they were. Returns how many did."""
+        ...
+
     async def snapshot_refs(self, repository: str) -> list[str]:
         """Every local image ref in a snapshot repository."""
         ...

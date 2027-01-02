@@ -211,6 +211,10 @@ class User(Base):
     must_change_password = Column(Boolean, default=False, server_default=false(), nullable=False)
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
     last_seen_at = Column(UtcDateTime, nullable=True)
+    # A student who asked their instructor for help, and when.
+    help_at = Column(UtcDateTime, nullable=True)
+    # The tutorial step a student ran last: {title, run, total, at} (services.class_live).
+    tutorial = Column(JSON, nullable=True)
 
 
 class Class(Base):
@@ -228,6 +232,23 @@ class Class(Base):
     signup_open = Column(Boolean, default=False, server_default=false(), nullable=False)
     # The agent's read-only tutor for this class's students (off until switched on).
     tutor_enabled = Column(Boolean, default=False, server_default=false(), nullable=False)
+    # Since when its students' labs and exercise clocks stand still (None: they
+    # don't; see services.class_live).
+    paused_at = Column(UtcDateTime, nullable=True)
+    created_at = Column(UtcDateTime, default=utcnow, nullable=False)
+
+
+class ClassMessage(Base):
+    """What the instructor told the class, or one student of it (``user_id``)."""
+
+    __tablename__ = "class_messages"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    class_id = Column(
+        String, ForeignKey("classes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = Column(String, nullable=True)
+    text = Column(Text, nullable=False)
     created_at = Column(UtcDateTime, default=utcnow, nullable=False)
 
 
@@ -342,6 +363,8 @@ class ExerciseTry(Base):
     # Set by submitting: the goals and the time limit as they were then.
     goals = Column(JSON, nullable=True)
     time_limit_min = Column(Integer, nullable=True)
+    # [[from, to], ...] (iso): while the class was paused, which doesn't count.
+    pauses = Column(JSON, nullable=True)
 
 
 class AppSetting(Base):

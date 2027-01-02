@@ -18,17 +18,24 @@ describe('time', () => {
 
   it('runs from the start, stops at submit, and says how far over', () => {
     expect(tryClock(view(), T0)).toBeNull();
-    const running = view({ time_limit_min: 10, current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0 } });
+    const running = view({ time_limit_min: 10, current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0, paused_s: 0 } });
     expect(tryClock(running, T0 + 60_000)).toEqual({ running: true, elapsed: 60, over: 0 });
     expect(tryClock(running, T0 + 660_000)).toEqual({ running: true, elapsed: 660, over: 60 });
-    const done = view({ time_limit_min: 10, current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: '2026-12-26T10:12:00Z', over_by_s: 120 } });
+    const done = view({ time_limit_min: 10, current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: '2026-12-26T10:12:00Z', over_by_s: 120, paused_s: 0 } });
     expect(tryClock(done, T0 + 9_999_000)).toEqual({ running: false, elapsed: 720, over: 120 });
+  });
+
+  it('stands still while the class is paused, and never counts a pause', () => {
+    const t = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0, paused_s: 120 };
+    const now = Date.parse('2026-12-26T10:20:00Z');
+    expect(tryClock(view({ time_limit_min: 10, current_try: { ...t, paused_at: '2026-12-26T10:11:00Z' } }), now)).toEqual({ running: true, elapsed: 540, over: 0 });
+    expect(tryClock(view({ time_limit_min: 10, current_try: t }), now)).toEqual({ running: true, elapsed: 1080, over: 480 });
   });
 });
 
 describe('the tutor', () => {
   it('waits only while an exercise that leaves it out is in progress', () => {
-    const now = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0 };
+    const now = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0, paused_s: 0 };
     expect(pausesTutor([view()])).toBeNull();
     expect(pausesTutor([view({ current_try: now })])?.id).toBe('e1');
     expect(pausesTutor([view({ current_try: now, tutor_allowed: true })])).toBeNull();
@@ -112,7 +119,7 @@ it('counts goals met, or questions answered while nobody is told what is met', (
   const g = (over: Partial<GoalView>) => ({ kind: 'check', met: false, answer: null, ...over }) as GoalView;
   const goals = [g({ met: true }), g({ kind: 'choice', answer: 'x' }), g({ kind: 'written' })];
   expect(countOf(view({ goals }))).toEqual({ done: 1, of: 3, says: '1 of 3 goals met' });
-  const current_try = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0 };
+  const current_try = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0, paused_s: 0 };
   expect(countOf(view({ goals, current_try, results_at_submit: true }))).toEqual({ done: 1, of: 2, says: '1 of 2 questions answered' });
   expect(countOf(view({ goals: [g({})], current_try, results_at_submit: true }))).toBeNull();
   expect(countOf(view({ goals, current_try: { ...current_try, submitted_at: '2026-12-26T10:05:00Z' }, results_at_submit: true }))?.says).toBe('1 of 3 goals met');

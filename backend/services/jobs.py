@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from config import Settings
     from services.artifacts import ArtifactStore
     from services.checkpoints import Checkpoints
+    from services.class_live import ClassLive
     from services.exercise_runs import ExerciseRuns
     from services.images import ImageManager
     from services.live import LiveHub
@@ -221,6 +222,8 @@ class JobRunner:
         self.submissions: Submissions | None = None
         # Exercise runs in progress (services.exercise_runs), set by the app.
         self.exercises: ExerciseRuns | None = None
+        # Pausing a class (services.class_live), set by the app.
+        self.classes: ClassLive | None = None
         # The live lab view (services.pulse.PulseService), set by its ``register``.
         self.pulse: Any = None
         self._handlers: dict[str, Handler] = {}

@@ -7,6 +7,7 @@ import { DestroyDialog } from '@/features/deployment/DestroyDialog';
 import { useLinkSync } from '@/features/deployment/linkSync';
 import { useExercises } from '@/features/exercises/useExercises';
 import { useLessonStart } from '@/features/exercises/useLessonStart';
+import { useTutorialProgress } from '@/features/tutorials/useTutorialProgress';
 import { useServerValidation } from '@/features/deployment/useServerValidation';
 import { useStayCurrent } from '@/features/deployment/useStayCurrent';
 import { UnsavedChangesGuard } from '@/features/topology/UnsavedChangesGuard';
@@ -49,6 +50,7 @@ export function EditorRoute() {
   useLinkSync();
   useExercises();
   useLessonStart();
+  useTutorialProgress();
 
   const isDraft = topologyId === 'draft';
   const ready = isDraft ? backendId === null : backendId === topologyId;

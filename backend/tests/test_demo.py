@@ -51,7 +51,7 @@ def test_a_class_under_way(demo):
     results = lesson["results"]
     assert (results["submitted"], results["to_read"]) == (2, 1)
     running = {t["owner"]["username"] for t in mine if t["status"] == "deployed"}
-    assert running == {"sam", "jordan"}
+    assert running == {"sam", "jordan", "kim"}
 
     path = f"/api/v1/exercises/{results['exercises'][0]['id']}/progress"
     rows = {s["username"]: s for s in demo.get(path, headers=teacher).json()["students"]}
@@ -63,6 +63,17 @@ def test_a_class_under_way(demo):
     # What Sam handed in can be opened, and its lab is as Sam left it.
     r = demo.post(f"{path}/{rows['sam']['id']}/tries/2/lab", headers=teacher)
     assert r.status_code in (200, 201), r.text
+
+
+def test_the_class_is_there(demo):
+    room = demo.get("/api/v1/class/live", headers=signed_in(demo, "rivera")).json()
+    found = {s["username"]: s for s in room["students"]}
+    assert {n for n, s in found.items() if s["here"]} >= {"sam", "jordan", "kim"}
+    assert not found["noor"]["here"]
+    assert found["kim"]["attention"]["kind"] == "help"
+    assert found["kim"]["tutorial"]["run"] < found["kim"]["tutorial"]["total"]
+    assert found["jordan"]["exercise"]["met"] == 3 and found["jordan"]["attention"] is None
+    assert found["sam"]["exercise"]["submitted_at"]
 
 
 def test_the_visitor_has_everything_to_do(demo):

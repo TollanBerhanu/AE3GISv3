@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -214,6 +215,9 @@ async def run_deploy(runner: JobRunner, job_id: str) -> None:
         if any(link.get("conditions") for link in plan.links()):
             async with runner.step(job_id, "links"):
                 await link_conditions.sync(runner, job_id, topology_id)
+        # Paused while this was starting: it waits like the others.
+        if runner.classes is not None:
+            await runner.classes.hold(topology_id)
     except (Exception, asyncio.CancelledError) as exc:
         # Leave nothing half-deployed behind; the user sees status=error and can retry.
         with runner.session_factory() as db:
@@ -318,7 +322,7 @@ async def check_gone(
 
 
 async def _still_running(runner: JobRunner, state: EngineState) -> list[str]:
-    return [s.name for s in await runner.engine.status(state) if s.state == "running"]
+    return [s.name for s in await runner.engine.status(state) if s.state != "stopped"]
 
 
 async def run_destroy(runner: JobRunner, job_id: str) -> None:
@@ -331,6 +335,9 @@ async def run_destroy(runner: JobRunner, job_id: str) -> None:
     saved = None
     try:
         await stop_activity(runner, job_id, topology_id)
+        if state:  # the lab of a paused class: a save needs it to run
+            with contextlib.suppress(Exception):
+                await engine.unpause_nodes(state)
         if save and state:
             try:
                 async with runner.step(job_id, "save"):

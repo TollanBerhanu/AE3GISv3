@@ -513,6 +513,15 @@ def teacher_of(db: Session, user_id: str | None) -> str | None:
     )
 
 
+def class_paused_at(db: Session, user_id: str | None) -> datetime | None:
+    """Since when this student's class is paused (None: it isn't, or no student)."""
+    if not user_id:
+        return None
+    return db.scalar(
+        select(Class.paused_at).join(User, User.class_id == Class.id).where(User.id == user_id)
+    )
+
+
 def student_ids_of(instructor_id: str | None) -> Select:
     """A subquery: the ids of the students in the staff member's class."""
     return select(User.id).where(

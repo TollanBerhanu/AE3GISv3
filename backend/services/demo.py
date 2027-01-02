@@ -3,24 +3,25 @@ someone who wants to look around. Labs are simulated (``engine.demo``), everythi
 is the real app, and it all starts afresh with the backend.
 
 The class: a published lesson with an exercise, and students who handed it in, are at
-it now, or haven't opened it. What the students' labs hold was typed in them, so every
+it now, are still in its tutorial and ask for help, or aren't there. What the students' labs hold was typed in them, so every
 check, comment and submitted lab is as it would be for real.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from config import DEMO_PASSWORD, Settings
 from db.models import Exercise, ExerciseTry, Topology, User, utcnow
 from domain import passwords
 from engine.base import EngineState
-from services import accounts, deployment, exercises, marked, presets, topologies
+from services import accounts, class_live, deployment, exercises, marked, presets, topologies
 from services.jobs import JobRunner
 
 log = logging.getLogger(__name__)
@@ -30,6 +31,8 @@ INSTRUCTOR = "rivera"
 VISITOR = "alex"  # the student a visitor is: nothing done yet
 LESSON = "two-subnet-demo"
 DRAFT = "ics-scenario-b"  # something larger to look at
+HERE = ("sam", "jordan", "kim")  # with a lab of their own, and always in the room
+LOOKS_EVERY_S = 60  # well within what counts as being there (domain.class_live.here)
 # What the others have done: (goal, minutes into the try, what was answered).
 Steps = list[tuple[str, float, str]]
 NOOR: Steps = [
@@ -94,7 +97,12 @@ def fill(db: Session) -> list[str]:
     said = "Exactly. And what tells the gateway where to go next?"
     exercises.review(db, ex, noor.id, 1, "why", met=True, comment=said)
     _done(db, ex, _user(db, "sam"), SAM_FIRST, now - timedelta(days=1), minutes=18)
-    return ["sam", "jordan"]
+    kim, tutorial = _user(db, "kim"), lesson.data["tutorials"][0]
+    steps = [c for c in tutorial["cells"] if c["kind"] == "command"]
+    class_live.follow_tutorial(db, accounts.identity_of(db, kim), tutorial["title"], 2, len(steps))
+    kim.help_at = now
+    db.commit()
+    return list(HERE)
 
 
 def _user(db: Session, name: str) -> User:
@@ -132,8 +140,19 @@ def _walk(
     db.commit()
 
 
+async def attend(runner: JobRunner) -> None:
+    """Runs as long as the app: nobody is at the classmates' browsers, which is what
+    says that a student is there."""
+    while True:
+        with runner.session_factory() as db:
+            db.execute(update(User).where(User.username.in_(HERE)).values(last_seen_at=utcnow()))
+            db.commit()
+        await asyncio.sleep(LOOKS_EVERY_S)
+
+
 async def play(runner: JobRunner, name: str) -> None:
-    """A student with a lab of their own: deployed, worked in, and for ``sam`` handed in."""
+    """A student with a lab of their own: deployed, and for those at the exercise worked
+    in, and for ``sam`` handed in."""
     with runner.session_factory() as db:
         student = accounts.identity_of(db, _user(db, name))
         lesson = db.scalars(select(Topology).where(Topology.published.is_(True))).one()
@@ -146,6 +165,8 @@ async def play(runner: JobRunner, name: str) -> None:
         state = EngineState.from_dict(topo.engine_state) if topo else None
         if topo is None or state is None or topo.status != "deployed":
             log.warning("The demo's lab of %s didn't come up", name)
+            return
+        if name == "kim":  # still in the tutorial
             return
         [ex] = exercises.for_topology(db, db.get(Topology, topo.source_id))
         steps = SAM if name == "sam" else JORDAN

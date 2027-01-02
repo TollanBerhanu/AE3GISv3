@@ -16,4 +16,6 @@ export const LAYER = {
   floating: 'z-[90]',
   /** Tooltips sit above everything, including menu items. */
   tooltip: 'z-[95]',
+  /** The instructor paused the class: over all of it. */
+  pause: 'z-[99]',
 } as const;

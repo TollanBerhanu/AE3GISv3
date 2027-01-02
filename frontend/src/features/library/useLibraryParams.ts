@@ -12,6 +12,8 @@ export interface LibraryLocation {
   lesson: string | null;
   /** Students (admin): only this instructor's class. */
   instructor: string | null;
+  /** Students: the class at work, instead of the list. */
+  live: boolean;
   q: string;
   runningOnly: boolean;
 }
@@ -26,6 +28,7 @@ function parse(params: URLSearchParams, available: readonly SectionId[], fallbac
     student: PAGED.has(section) ? params.get('u') || null : null,
     lesson: section === 'students' ? params.get('lesson') || null : null,
     instructor: section === 'students' ? params.get('i') || null : null,
+    live: section === 'students' && params.get('live') === '1',
     q: params.get('q') ?? '',
     runningOnly: params.get('running') === '1',
   };
@@ -37,6 +40,7 @@ function serialize(loc: LibraryLocation, fallback: SectionId): URLSearchParams {
   if (PAGED.has(loc.section) && loc.student) p.set('u', loc.student);
   if (loc.section === 'students' && loc.lesson) p.set('lesson', loc.lesson);
   if (loc.section === 'students' && loc.instructor) p.set('i', loc.instructor);
+  if (loc.section === 'students' && loc.live) p.set('live', '1');
   if (loc.q) p.set('q', loc.q);
   if (loc.runningOnly) p.set('running', '1');
   return p;
@@ -60,8 +64,8 @@ export function useLibraryParams(mode: LibraryMode) {
   return {
     ...loc,
     /** Open a section (a new history entry); the search stays. */
-    go: (section: SectionId, opts: { student?: string | null; lesson?: string | null; instructor?: string | null } = {}) =>
-      update({ section, student: opts.student ?? null, lesson: opts.lesson ?? null, instructor: opts.instructor ?? null }, false),
+    go: (section: SectionId, opts: { student?: string | null; lesson?: string | null; instructor?: string | null; live?: boolean } = {}) =>
+      update({ section, student: opts.student ?? null, lesson: opts.lesson ?? null, instructor: opts.instructor ?? null, live: !!opts.live }, false),
     setQuery: (q: string) => update({ q }, true),
     setRunningOnly: (runningOnly: boolean) => update({ runningOnly }, true),
     setLesson: (lesson: string | null) => update({ lesson }, true),

@@ -137,3 +137,26 @@ test('the admin adds an instructor, who picks a password of their own', async ({
   await expect(staff.getByText('Topology library')).toBeVisible();
   await expect(staff.getByText('Lessons').first()).toBeVisible();
 });
+
+test('a student asks for help, hears back, and waits while the class is paused', async ({ page, browser }) => {
+  await enterAs(page, 'An instructor');
+  await page.goto('/?s=students&live=1');
+  const student = await (await browser.newContext()).newPage();
+  await enterAs(student, 'A student');
+  await student.getByRole('button', { name: 'Ask your instructor for help' }).click();
+  await student.getByRole('button', { name: 'Ask for help' }).click();
+
+  const alex = page.getByRole('row', { name: /alex/ });
+  await expect(alex.getByText('Asked for help')).toBeVisible({ timeout: 15_000 });
+  await alex.getByRole('button', { name: 'Write to alex' }).click();
+  await page.keyboard.type('I am coming');
+  await page.keyboard.press('Enter');
+  await expect(student.getByText('I am coming').first()).toBeVisible({ timeout: 15_000 });
+  await expect(alex.getByText('Asked for help')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Pause class' }).click();
+  const paused = student.getByRole('dialog', { name: 'Your instructor paused the class' });
+  await expect(paused).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(paused).toHaveCount(0, { timeout: 15_000 });
+});

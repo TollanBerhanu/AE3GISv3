@@ -277,7 +277,7 @@ def test_a_student_works_through_an_exercise(school, fake_engine):
     ana.post("/goals/g4/answer", {"answer": "It is in clear text"})
     ana.post("/goals/g4/answer", {"answer": "Anyone can read it"})
     assert ana.goals()["g4"]["answer"] == "Anyone can read it"
-    assert school.progress()["ana"]["first"]["goals"][3]["to_read"]
+    assert not school.progress()["ana"]["first"]["goals"][3]["to_read"]  # still writing
 
     done = ana.submit()
     assert done["current_try"]["submitted_at"]
@@ -974,6 +974,7 @@ def test_a_lesson_says_who_handed_in_and_what_is_left_to_read(school):
     ben.do("/start")
     assert results() == {"submitted": 0, "to_read": 0}
     ana.post("/goals/g4/answer", {"answer": "Anyone can read it"})
+    assert results() == {"submitted": 0, "to_read": 0}  # may still be typing
     ana.submit()
     assert results() == {"submitted": 1, "to_read": 1}
     ana.do("/start")  # starting over is the same student

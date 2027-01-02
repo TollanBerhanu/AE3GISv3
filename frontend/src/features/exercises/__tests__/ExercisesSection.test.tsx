@@ -23,7 +23,7 @@ const goal = (over: Partial<GoalView> = {}): GoalView => ({
   outcome: null, problem: null, answer: null, choices: [], pick_many: false, comment: null, ...over,
 });
 const NOW = '2026-12-26T10:12:31Z';
-const TRY = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0 };
+const TRY = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0, paused_s: 0 };
 const view = (over: Partial<ExerciseView> = {}): ExerciseView => ({
   id: 'e1', title: 'Segment it', instructions: 'Keep the **laptop** out.', time_limit_min: null, tutor_allowed: false, results_at_submit: false, needs_lab: true,
   has_setup: false, needs_setup_again: false, goals: [goal()], current_try: null, busy: null, problem: null, now: NOW, ...over,

@@ -795,6 +795,34 @@
         "title": "ArtifactOut",
         "type": "object"
       },
+      "AttentionOut": {
+        "description": "Why a student may need their instructor.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "help",
+              "lab",
+              "check",
+              "tries",
+              "time",
+              "quiet",
+              "away"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "AttentionOut",
+        "type": "object"
+      },
       "BackgroundItemOut": {
         "properties": {
           "command": {
@@ -2147,6 +2175,140 @@
           "nodes"
         ],
         "title": "CheckpointOut",
+        "type": "object"
+      },
+      "ClassMessageIn": {
+        "properties": {
+          "student_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Id"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "ClassMessageIn",
+        "type": "object"
+      },
+      "ClassMessageOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "at"
+        ],
+        "title": "ClassMessageOut",
+        "type": "object"
+      },
+      "ClassNowOut": {
+        "description": "What a student's instructor says, asked for every few seconds.",
+        "properties": {
+          "help_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help At"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/StudentMessageOut"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "title": "ClassNowOut",
+        "type": "object"
+      },
+      "ClassPauseIn": {
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "title": "ClassPauseIn",
+        "type": "object"
+      },
+      "ClassPauseOut": {
+        "properties": {
+          "labs": {
+            "title": "Labs",
+            "type": "integer"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "labs",
+          "problems"
+        ],
+        "title": "ClassPauseOut",
         "type": "object"
       },
       "ClassSettingsIn": {
@@ -5416,6 +5578,19 @@
         "title": "HealthOut",
         "type": "object"
       },
+      "HelpIn": {
+        "properties": {
+          "asking": {
+            "title": "Asking",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asking"
+        ],
+        "title": "HelpIn",
+        "type": "object"
+      },
       "HostBuildOut": {
         "properties": {
           "can_build": {
@@ -6518,6 +6693,348 @@
           "connection_id"
         ],
         "title": "LinkTarget",
+        "type": "object"
+      },
+      "LiveClassOut": {
+        "properties": {
+          "instructor_id": {
+            "title": "Instructor Id",
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ClassMessageOut"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "now": {
+            "format": "date-time",
+            "title": "Now",
+            "type": "string"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
+          },
+          "students": {
+            "items": {
+              "$ref": "#/components/schemas/LiveStudentOut"
+            },
+            "title": "Students",
+            "type": "array"
+          }
+        },
+        "required": [
+          "instructor_id",
+          "now",
+          "students",
+          "messages"
+        ],
+        "title": "LiveClassOut",
+        "type": "object"
+      },
+      "LiveExerciseOut": {
+        "description": "The try something last happened in, today.",
+        "properties": {
+          "elapsed_s": {
+            "title": "Elapsed S",
+            "type": "integer"
+          },
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/LiveGoalOut"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "met": {
+            "title": "Met",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "over_by_s": {
+            "title": "Over By S",
+            "type": "integer"
+          },
+          "quiet_s": {
+            "title": "Quiet S",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "time_limit_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit Min"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "topology_id": {
+            "title": "Topology Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "topology_id",
+          "number",
+          "started_at",
+          "elapsed_s",
+          "over_by_s",
+          "quiet_s",
+          "met",
+          "total",
+          "goals"
+        ],
+        "title": "LiveExerciseOut",
+        "type": "object"
+      },
+      "LiveGoalOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "met": {
+            "title": "Met",
+            "type": "boolean"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "to_read": {
+            "title": "To Read",
+            "type": "boolean"
+          },
+          "tries": {
+            "title": "Tries",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "met",
+          "tries",
+          "to_read"
+        ],
+        "title": "LiveGoalOut",
+        "type": "object"
+      },
+      "LiveLabOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "lesson_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lesson Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "title": "LiveLabOut",
+        "type": "object"
+      },
+      "LiveStudentOut": {
+        "properties": {
+          "attention": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttentionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exercise": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveExerciseOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "help_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Help At"
+          },
+          "here": {
+            "title": "Here",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "lab": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveLabOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "tutorial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveTutorialOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "here"
+        ],
+        "title": "LiveStudentOut",
+        "type": "object"
+      },
+      "LiveTutorialOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "run": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Run",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 300,
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title",
+          "run",
+          "total",
+          "at"
+        ],
+        "title": "LiveTutorialOut",
         "type": "object"
       },
       "LoginIn": {
@@ -8872,6 +9389,30 @@
         "title": "StaleOut",
         "type": "object"
       },
+      "StopLabsIn": {
+        "properties": {
+          "save": {
+            "default": true,
+            "title": "Save",
+            "type": "boolean"
+          }
+        },
+        "title": "StopLabsIn",
+        "type": "object"
+      },
+      "StopLabsOut": {
+        "properties": {
+          "stopping": {
+            "title": "Stopping",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stopping"
+        ],
+        "title": "StopLabsOut",
+        "type": "object"
+      },
       "StudentLabOut": {
         "properties": {
           "id": {
@@ -8893,6 +9434,35 @@
           "status"
         ],
         "title": "StudentLabOut",
+        "type": "object"
+      },
+      "StudentMessageOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "to_you": {
+            "title": "To You",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "at",
+          "to_you"
+        ],
+        "title": "StudentMessageOut",
         "type": "object"
       },
       "StudentOut": {
@@ -9851,6 +10421,23 @@
             "title": "Over By S",
             "type": "integer"
           },
+          "paused_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
+          },
+          "paused_s": {
+            "default": 0,
+            "title": "Paused S",
+            "type": "integer"
+          },
           "started_at": {
             "format": "date-time",
             "title": "Started At",
@@ -9874,6 +10461,34 @@
           "started_at"
         ],
         "title": "TryView",
+        "type": "object"
+      },
+      "TutorialStepIn": {
+        "properties": {
+          "run": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Run",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 300,
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title",
+          "run",
+          "total"
+        ],
+        "title": "TutorialStepIn",
         "type": "object"
       },
       "UserOut": {
@@ -11722,6 +12337,610 @@
           }
         },
         "summary": "Update Class",
+        "tags": [
+          "class"
+        ]
+      }
+    },
+    "/api/v1/class/live": {
+      "get": {
+        "description": "Your class right now: who is here, the lab each has up, the exercise they are\nat, goal by goal, and why somebody may need you (``attention``). For polling.",
+        "operationId": "get_live_api_v1_class_live_get",
+        "parameters": [
+          {
+            "description": "An admin: the class of this staff member, not their own.",
+            "in": "query",
+            "name": "instructor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An admin: the class of this staff member, not their own.",
+              "title": "Instructor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveClassOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Live",
+        "tags": [
+          "class"
+        ]
+      }
+    },
+    "/api/v1/class/live/help/{user_id}": {
+      "delete": {
+        "description": "You have been to this student: their call for help is answered.",
+        "operationId": "helped_api_v1_class_live_help__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An admin: the class of this staff member, not their own.",
+            "in": "query",
+            "name": "instructor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An admin: the class of this staff member, not their own.",
+              "title": "Instructor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Helped",
+        "tags": [
+          "class"
+        ]
+      }
+    },
+    "/api/v1/class/live/messages": {
+      "post": {
+        "description": "Tell the class something, or one student (which answers their call for help).\nIt shows on their screen within seconds, and for 12 hours to who comes later.",
+        "operationId": "send_message_api_v1_class_live_messages_post",
+        "parameters": [
+          {
+            "description": "An admin: the class of this staff member, not their own.",
+            "in": "query",
+            "name": "instructor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An admin: the class of this staff member, not their own.",
+              "title": "Instructor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassMessageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveClassOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Message",
+        "tags": [
+          "class"
+        ]
+      }
+    },
+    "/api/v1/class/live/messages/{message_id}": {
+      "delete": {
+        "operationId": "take_back_message_api_v1_class_live_messages__message_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "An admin: the class of this staff member, not their own.",
+            "in": "query",
+            "name": "instructor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An admin: the class of this staff member, not their own.",
+              "title": "Instructor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Back Message",
+        "tags": [
+          "class"
+        ]
+      }
+    },
+    "/api/v1/class/live/pause": {
+      "put": {
+        "description": "Pause the class or let it go on. While it is paused its students' labs are\nfrozen, the clocks of their exercises stand still, and what they do in a lab or\nan exercise is 409 ``class_paused``. It ends by itself after\n``AE3GIS_CLASS_PAUSE_MAX_MINUTES``.",
+        "operationId": "pause_class_api_v1_class_live_pause_put",
+        "parameters": [
+          {
+            "description": "An admin: the class of this staff member, not their own.",
+            "in": "query",
+            "name": "instructor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An admin: the class of this staff member, not their own.",
+              "title": "Instructor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassPauseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassPauseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause Class",
+        "tags": [
+          "class"
+        ]
+      }
+    },
+    "/api/v1/class/live/stop-labs": {
+      "post": {
+        "description": "Stop every lab of your students, a few at a time, in the background. 409\n``already_stopping``.",
+        "operationId": "stop_labs_api_v1_class_live_stop_labs_post",
+        "parameters": [
+          {
+            "description": "An admin: the class of this staff member, not their own.",
+            "in": "query",
+            "name": "instructor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An admin: the class of this staff member, not their own.",
+              "title": "Instructor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopLabsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopLabsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Labs",
+        "tags": [
+          "class"
+        ]
+      }
+    },
+    "/api/v1/class/now": {
+      "get": {
+        "description": "For a student: what their instructor said, and whether the class is paused\n(empty for anyone else).",
+        "operationId": "get_now_api_v1_class_now_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassNowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Now",
+        "tags": [
+          "class"
+        ]
+      }
+    },
+    "/api/v1/class/now/help": {
+      "put": {
+        "description": "Ask your instructor for help, or say that you don't need it any more.",
+        "operationId": "ask_for_help_api_v1_class_now_help_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HelpIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassNowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask For Help",
+        "tags": [
+          "class"
+        ]
+      }
+    },
+    "/api/v1/class/now/tutorial": {
+      "put": {
+        "description": "A student ran a step of a tutorial: how far they are, for their instructor.",
+        "operationId": "follow_tutorial_api_v1_class_now_tutorial_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TutorialStepIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Follow Tutorial",
         "tags": [
           "class"
         ]
