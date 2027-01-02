@@ -20,6 +20,8 @@ from pydantic import (
     model_validator,
 )
 
+from domain.exercise_values import NAME as VALUE_NAME
+from domain.exercise_values import problem as value_problem
 from domain.exercises import COMPARED, normalize
 
 
@@ -2198,13 +2200,18 @@ CommandLine = Annotated[
 ]
 
 
+PortNumber = Annotated[int, Field(ge=1, le=65535)]
+PortValue = Annotated[str, StringConstraints(pattern=r"^\{\{" + VALUE_NAME + r"\}\}$")]
+
+
 class ReachCheck(BaseModel):
     """``node`` can reach ``to`` (``blocked``: can't): on a TCP port, or by ping."""
 
     type: Literal["reach"]
     node: NodeId
     to: NodeId
-    port: int | None = Field(default=None, ge=1, le=65535)
+    # Or ``{{name}}``: one of the exercise's ``per_student`` numbers.
+    port: PortNumber | PortValue | None = None
     blocked: bool = False
 
     @model_validator(mode="after")
@@ -2310,11 +2317,40 @@ class ExerciseGoal(BaseModel):
         return self
 
 
+# Fit to stand in a command as they are.
+ValueOption = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=r"^[\w .,:@/+-]+$", max_length=100),
+]
+
+
+class ExerciseValue(BaseModel):
+    """Something each student has their own of: a ``number`` from ``min`` to ``max``, a
+    random ``code`` of ``length`` letters and digits, or ``pick``: one of ``options``.
+    ``{{name}}`` stands for it in the instructions, the goals and the setup's commands."""
+
+    name: Annotated[str, StringConstraints(pattern=rf"^{VALUE_NAME}$")]
+    kind: Literal["number", "code", "pick"]
+    min: int = Field(default=1, ge=0, le=1_000_000_000)
+    max: int = Field(default=100, ge=0, le=1_000_000_000)
+    length: int = Field(default=8, ge=4, le=32)
+    options: list[ValueOption] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def _enough(self):
+        if self.kind == "number" and self.max <= self.min:
+            raise ValueError("the highest number has to be above the lowest")
+        if self.kind == "pick" and len(set(self.options)) < 2:
+            raise ValueError("give at least two different ones to pick from")
+        return self
+
+
 class ExerciseIn(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     instructions: str = Field(default="", max_length=20_000)
     goals: list[ExerciseGoal] = Field(min_length=1, max_length=40)
     setup: ExerciseSetup = Field(default_factory=ExerciseSetup)
+    per_student: list[ExerciseValue] = Field(default_factory=list, max_length=20)
     time_limit_min: int | None = Field(default=None, ge=1, le=1440)
     tutor_allowed: bool = False
     # Students see what they met, and can check nothing, until they submit.
@@ -2325,6 +2361,22 @@ class ExerciseIn(BaseModel):
         ids = [g.id for g in self.goals]
         if len(ids) != len(set(ids)):
             raise ValueError("goal ids must be unique")
+        return self
+
+    @model_validator(mode="after")
+    def _values_known(self):
+        wrong = value_problem(
+            [v.model_dump() for v in self.per_student],
+            title=self.title,
+            parts=[
+                self.instructions,
+                *(g.model_dump() for g in self.goals),
+                self.setup.model_dump(),
+            ],
+            ports=[getattr(g.check, "port", None) for g in self.goals],
+        )
+        if wrong:
+            raise ValueError(wrong)
         return self
 
 
@@ -2447,6 +2499,8 @@ class ExerciseSubmitIn(BaseModel):
 
 class TryGoalIn(BaseModel):
     goal: ExerciseGoal
+    # The exercise's, for what the goal says ``{{name}}`` of: the caller's own are used.
+    per_student: list[ExerciseValue] = Field(default_factory=list, max_length=20)
 
 
 class CheckResultOut(BaseModel):
@@ -2574,6 +2628,8 @@ class ProgressTry(BaseModel):
 class StudentProgress(BaseModel):
     id: str
     username: str
+    # Theirs of the exercise's ``per_student``, by name.
+    values: dict[str, str] = Field(default_factory=dict)
     # In order, the first one first (empty: not started).
     tries: list[ProgressTry]
 

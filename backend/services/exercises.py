@@ -35,10 +35,20 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import delete as sql_delete
 from sqlalchemy import func, select
 from sqlalchemy import update as sql_update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from api.errors import Conflict, Forbidden, Invalid, NotFound
-from db.models import STAFF_ROLES, Class, Exercise, ExerciseTry, Topology, User, utcnow
+from db.models import (
+    STAFF_ROLES,
+    AppSetting,
+    Class,
+    Exercise,
+    ExerciseTry,
+    Topology,
+    User,
+    utcnow,
+)
+from domain import exercise_values
 from domain import exercises as domain
 from services import jobs
 from services.accounts import Identity, class_paused_at, student_ids_of, teacher_of
@@ -82,15 +92,52 @@ def tryer(topo: Topology) -> str:
 
 
 def for_topology(db: Session, topo: Topology) -> list[Exercise]:
+    """The exercises a topology shows, as they are for the person whose tries it shows."""
     source = home(db, topo)
     if source is None:
         return []
-    return list(
-        db.scalars(
-            select(Exercise)
-            .where(Exercise.topology_id == source.id)
-            .order_by(Exercise.created_at, Exercise.id)
-        )
+    found = db.scalars(
+        select(Exercise)
+        .where(Exercise.topology_id == source.id)
+        .order_by(Exercise.created_at, Exercise.id)
+    )
+    return [theirs(ex, tryer(topo)) for ex in found]
+
+
+class Theirs:
+    """An exercise as it is for one person: with their own values in place of every
+    ``{{name}}`` (``domain.exercise_values``). Anything else is the exercise's."""
+
+    def __init__(self, ex: Exercise, values: dict[str, str]) -> None:
+        self._ex = ex
+        self.values = values
+        self.instructions = exercise_values.fill(ex.instructions or "", values)
+        self.goals = [exercise_values.fill_goal(g, values) for g in ex.goals or []]
+        self.setup = exercise_values.fill(ex.setup, values)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._ex, name)
+
+
+def _secret(db: Session) -> str:
+    """What this server's values follow from (made by migration 0017)."""
+    return db.get(AppSetting, "exercise_secret").value
+
+
+def theirs(ex: Exercise | Theirs, person: str) -> Exercise | Theirs:
+    """The exercise as one person has it: what they read, and what their lab and their
+    answers are held to. Everything about a try goes through here."""
+    if isinstance(ex, Theirs) or not ex.per_student:
+        return ex
+    return Theirs(ex, values_of(object_session(ex), ex.topology_id, ex.per_student, person))
+
+
+def values_of(db: Session, topology_id: str, specs: list[Json], person: str) -> dict[str, str]:
+    """A person's values in the exercises of a topology."""
+    if not specs:
+        return {}
+    return exercise_values.values_for(
+        specs, secret=_secret(db), topology_id=topology_id, person=person
     )
 
 
@@ -130,6 +177,7 @@ FIELDS = (
     "instructions",
     "goals",
     "setup",
+    "per_student",
     "time_limit_min",
     "tutor_allowed",
     "results_at_submit",
@@ -143,6 +191,7 @@ def author_view(ex: Exercise) -> Json:
         "id": ex.id,
         "topology_id": ex.topology_id,
         "setup": ex.setup or {"steps": [], "traffic": []},
+        "per_student": ex.per_student or [],
         "version": ex.version,
         "created_at": ex.created_at,
         "updated_at": ex.updated_at,
@@ -345,7 +394,7 @@ def answer(db: Session, ex: Exercise, t: ExerciseTry, goal_id: str, text: str) -
     """A short answer or a choice (one per line) is compared at once; a written one
     waits for a person. Until results show, any can be changed, and an empty one
     takes it back."""
-    goal = _goal(ex, goal_id, (*domain.COMPARED, "written"))
+    goal = _goal(theirs(ex, t.user_id), goal_id, (*domain.COMPARED, "written"))
     text = text.strip()
     if goal["kind"] == "choice":
         choices = domain.picked(goal, text)
@@ -421,6 +470,7 @@ def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = N
     """Stop the clock (``at``: when the student pressed Submit) and keep the goals as
     they are now. A second click is the same (False: nothing was submitted by this one)."""
     ended = False
+    ex = theirs(ex, t.user_id)
 
     def change(row: ExerciseTry, progress: Json) -> None:
         nonlocal ended
@@ -490,10 +540,12 @@ def review(
 
 
 def _goals_of(ex: Exercise, t: ExerciseTry | None) -> list[Json]:
-    """The goals a try is about: as submitted, else as they are now."""
-    if t is not None and t.submitted_at is not None and t.goals is not None:
+    """The goals a try is about: as submitted, else as they are now for whose it is."""
+    if t is None:
+        return ex.goals or []
+    if t.submitted_at is not None and t.goals is not None:
         return t.goals
-    return ex.goals or []
+    return theirs(ex, t.user_id).goals or []
 
 
 # ── what a student sees ─────────────────────────────────────────────
@@ -1002,7 +1054,12 @@ def class_progress(db: Session, runner: JobRunner, topo: Topology, ex: Exercise)
         "time_limit_min": ex.time_limit_min,
         "goals": [{"id": g["id"], "title": g["title"], "kind": g["kind"]} for g in ex.goals or []],
         "students": [
-            {"id": uid, "username": name, "tries": [shown(t) for t in tries.get(uid, [])]}
+            {
+                "id": uid,
+                "username": name,
+                "values": values_of(db, ex.topology_id, ex.per_student, uid),
+                "tries": [shown(t) for t in tries.get(uid, [])],
+            }
             for uid, name in students
         ],
     }
