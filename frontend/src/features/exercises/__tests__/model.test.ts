@@ -116,6 +116,10 @@ it('counts goals met, or questions answered while nobody is told what is met', (
   expect(countOf(view({ goals, current_try, results_at_submit: true }))).toEqual({ done: 1, of: 2, says: '1 of 2 questions answered' });
   expect(countOf(view({ goals: [g({})], current_try, results_at_submit: true }))).toBeNull();
   expect(countOf(view({ goals, current_try: { ...current_try, submitted_at: '2026-12-26T10:05:00Z' }, results_at_submit: true }))?.says).toBe('1 of 3 goals met');
+  // A written answer waits for somebody to read it, where somebody does.
+  const written = [g({ met: true }), g({ kind: 'written', answer: 'x' }), g({ kind: 'written', answer: 'y', comment: 'Say why' })];
+  expect(countOf(view({ goals: written }), true)?.says).toBe('1 of 3 goals met, 1 for your instructor to read');
+  expect(countOf(view({ goals: written }))?.says).toBe('1 of 3 goals met');
 });
 
 it('knows what Submit has to tell when results come after it', () => {

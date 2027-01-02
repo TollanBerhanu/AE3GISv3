@@ -6,6 +6,7 @@ import { createNewTopology, deployFresh, deployTopology, exportLab, exportTopolo
 import { DestroyDialog } from '@/features/deployment/DestroyDialog';
 import { useLinkSync } from '@/features/deployment/linkSync';
 import { useExercises } from '@/features/exercises/useExercises';
+import { useLessonStart } from '@/features/exercises/useLessonStart';
 import { useServerValidation } from '@/features/deployment/useServerValidation';
 import { useStayCurrent } from '@/features/deployment/useStayCurrent';
 import { UnsavedChangesGuard } from '@/features/topology/UnsavedChangesGuard';
@@ -46,6 +47,7 @@ export function EditorRoute() {
   useServerValidation();
   useLinkSync();
   useExercises();
+  useLessonStart();
   useStayCurrent(backendId);
 
   const isDraft = topologyId === 'draft';
@@ -101,6 +103,10 @@ export function EditorRoute() {
     return !!id;
   }, [isDraft, navigate, scope]);
 
+  const deploy = async () => {
+    if (backendId || (await save())) await deployTopology(); // a new topology is saved first
+  };
+
   if (!ready) {
     return (
       <div className="flex h-full items-center justify-center bg-app">
@@ -117,7 +123,7 @@ export function EditorRoute() {
             onSave={() => void save()}
             onExport={exportTopologyJson}
             onExportLab={(f) => void exportLab(f)}
-            onDeploy={() => void deployTopology()}
+            onDeploy={() => void deploy()}
             onDestroy={requestDestroy}
             onDeployFresh={() => void deployFresh()}
             onLibrary={() => void navigate('/')}
@@ -141,7 +147,7 @@ export function EditorRoute() {
       <ImagesSheet />
       <RunsSheet />
       <StartCaptureDialog />
-      <CommandPalette scope={scope} onNavigate={onNavigate} onSave={() => void save()} />
+      <CommandPalette scope={scope} onNavigate={onNavigate} onSave={() => void save()} onDeploy={() => void deploy()} />
       <UnsavedChangesGuard onSave={save} />
       <DestroyDialog />
     </AddEntityProvider>

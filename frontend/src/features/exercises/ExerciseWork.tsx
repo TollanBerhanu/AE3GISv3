@@ -28,7 +28,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   const [classOpen, setClassOpen] = useState(false);
   const phase = phaseOf(view);
   const sealed = isSealed(view);
-  const count = countOf(view);
+  const count = countOf(view, accounts);
   const busy = view.busy?.what ?? null;
   const labGoalsLeft = !sealed && view.goals.some((g) => g.kind === 'check' && !g.met);
   const needsLab = view.needs_lab && !deployed;
@@ -67,7 +67,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
                 </div>
               ) : null}
               <span className="text-2xs tabular-nums text-fg-muted">
-                {count?.says ?? 'In progress'}{phase === 'submitted' ? ' · submitted' : ''}{view.current_try && view.current_try.number > 1 ? ` · practice, try ${view.current_try.number}` : ''}
+                {count?.says ?? 'In progress'}{phase === 'submitted' ? ' · submitted' : ''}{view.current_try && view.current_try.number > 1 ? ` · try ${view.current_try.number}, for practice` : ''}
               </span>
             </div>
             <TryTimer view={view} />
@@ -143,7 +143,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         }
       >
         <p className="text-xs text-fg-muted">
-          The goals and the clock start from zero, for practice.{accounts ? ' Your first try stays as it is for your instructor.' : ''}
+          The goals and the clock start from zero, for practice.{accounts ? ' Your instructor keeps your first try, and goes by it. Here you will only see the new one.' : ''}
           {view.needs_lab ? ' Your lab keeps what you did in it: destroy and deploy it first if you want it fresh.' : ''}
         </p>
       </Dialog>

@@ -251,7 +251,7 @@ describe('a student', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Start over' }));
     expect(again).toHaveBeenCalled();
-    expect(await screen.findByText(/practice, try 2/)).toBeInTheDocument();
+    expect(await screen.findByText(/try 2, for practice/)).toBeInTheDocument();
   });
 
   it('is told at Submit which goal broke, and can go back or submit anyway', async () => {

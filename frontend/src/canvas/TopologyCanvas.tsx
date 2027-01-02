@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow, ReactFlowProvider, Background, BackgroundVariant, MiniMap, Controls,
-  applyNodeChanges, applyEdgeChanges, useReactFlow, useNodesInitialized, useStoreApi,
+  applyNodeChanges, applyEdgeChanges, useReactFlow, useNodesInitialized, useStore, useStoreApi,
   SelectionMode, ConnectionMode,
   type NodeChange, type EdgeChange, type Connection, type OnConnectEnd, type OnNodeDrag, type NodeMouseHandler, type EdgeMouseHandler,
 } from '@xyflow/react';
@@ -11,7 +11,7 @@ import type { Position } from '@/types/topology';
 import { areLinked, locate, locateConnection, type Scope } from '@/lib/topology';
 import { choiceOf, CONDITION_CHOICES } from '@/lib/linkConditions';
 import { applySelectChanges } from './interactions/selection';
-import { useAppStore, undo, redo } from '@/store';
+import { useAppStore, undo, redo, arrangeQuietly } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { colorFor } from '@/catalog/catalog';
 import { useResolvedTheme } from '@/app/theme';
@@ -34,7 +34,8 @@ import { CanvasToolbar } from './CanvasToolbar';
 import { CanvasContextMenu, type ContextTarget } from './CanvasContextMenu';
 import { useCanvasHotkeys } from './interactions/useCanvasHotkeys';
 import { readDragPayload, type PaletteItem } from './interactions/dnd';
-import { GRID, NODE_SIZE } from './constants';
+import { FIT, GRID, NODE_SIZE } from './constants';
+import { makeRoom } from './layout/makeRoom';
 import { lastLayout, type LayoutMode } from './layout';
 import { useAddEntity } from '@/features/topology/AddEntityContext';
 
@@ -58,6 +59,8 @@ const scopeKeyOf = (s: Scope) => (s.level === 'root' ? 'root' : s.level === 'sit
 function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCanvasProps) {
   const rf = useReactFlow<CanvasNode, CanvasEdge>();
   const theme = useResolvedTheme();
+  // With the dock open there is little canvas left: the map would cover the devices it maps.
+  const tall = useStore((s) => s.height > 380);
   const topology = useAppStore((s) => s.topology);
   const expanded = useAppStore((s) => s.expanded);
   const containerStatus = useAppStore((s) => s.containerStatus);
@@ -196,7 +199,7 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
   useEffect(() => {
     if (nodesInitialized && fittedKey.current !== fitKey) {
       fittedKey.current = fitKey;
-      void rf.fitView({ padding: 0.2, maxZoom: 1.25, duration: 0 });
+      void rf.fitView({ ...FIT, duration: 0 });
     }
   }, [fitKey, nodesInitialized, rf]);
 
@@ -232,33 +235,29 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
     else if (hit?.kind === 'subnet') onNavigate({ level: 'subnet', siteId: hit.site.id, subnetId: id });
   }, [onNavigate]);
 
-  /** Expand/collapse in place; when expanding, nudge siblings so the grown group does not cover them. */
+  /** Open these in place, parents first, and make room around each. The room is made for
+   *  looking, not an edit: nothing to save or undo, and a lesson just opened stays as it was. */
+  const expand = useCallback((ids: readonly string[]) => {
+    const look = () => { const st = useAppStore.getState(); return project({ topology: st.topology, scope, expanded: st.expanded }).nodes; };
+    for (const id of ids) {
+      if (useAppStore.getState().expanded[id]) continue;
+      const before = look();
+      useAppStore.getState().setExpanded([id], true);
+      if (readOnly) continue;
+      // Moved neighbours can make the group around them grow: again, until it all fits.
+      for (let i = 0; i < 4; i += 1) {
+        const moves = makeRoom(before, look());
+        if (!moves.length) break;
+        arrangeQuietly(() => useAppStore.getState().moveNodes(moves));
+      }
+    }
+  }, [scope, readOnly]);
+
   const toggleExpand = useCallback((id: string) => {
     const st = useAppStore.getState();
-    const wasExpanded = !!st.expanded[id];
-    st.toggleExpanded(id);
-    if (wasExpanded || readOnly) return;
-    const before = rf.getNodes().find((n) => n.id === id);
-    const after = project({ topology: st.topology, scope, expanded: { ...st.expanded, [id]: true } }).nodes.find((n) => n.id === id);
-    if (!before || !after) return;
-    const oldW = before.width ?? 0, oldH = before.height ?? 0;
-    const newW = after.width ?? 0, newH = after.height ?? 0;
-    const dx = newW - oldW, dy = newH - oldH;
-    if (dx <= 0 && dy <= 0) return;
-    const gx = before.position.x, gy = before.position.y;
-    const moves: { id: string; position: Position }[] = [];
-    for (const n of rf.getNodes()) {
-      if (n.id === id || n.parentId !== before.parentId) continue;
-      const w = n.width ?? 0, h = n.height ?? 0;
-      const overlapsX = n.position.x < gx + newW && n.position.x + w > gx;
-      const overlapsY = n.position.y < gy + newH && n.position.y + h > gy;
-      let nx = n.position.x, ny = n.position.y;
-      if (dy > 0 && n.position.y >= gy + oldH - 1 && overlapsX) ny += dy;
-      else if (dx > 0 && n.position.x >= gx + oldW - 1 && overlapsY) nx += dx;
-      if (nx !== n.position.x || ny !== n.position.y) moves.push({ id: n.id, position: toStoredPosition({ position: { x: nx, y: ny }, parentId: n.parentId }, rf.getNodes()) });
-    }
-    if (moves.length) st.moveNodes(moves);
-  }, [rf, scope, readOnly]);
+    if (st.expanded[id]) st.toggleExpanded(id);
+    else expand([id]);
+  }, [expand]);
 
   const actions = useMemo<CanvasActions>(() => ({
     drillInto,
@@ -282,16 +281,15 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
 
   /** Lay out the scope's top-level nodes using their rendered sizes (expanded
    *  groups included). Without a mode: the scope's last layout, else the last one used anywhere. */
-  const autoLayout = useCallback((expandedOverride?: Record<string, true>, mode?: LayoutMode) => {
+  const autoLayout = useCallback((mode?: LayoutMode) => {
     if (readOnly) return;
     const st = useAppStore.getState();
-    const expanded = expandedOverride ?? st.expanded;
+    const { expanded } = st;
     const top = project({ topology: st.topology, scope, expanded }).nodes.filter((n) => !n.parentId);
     const sizes = new Map(top.map((n) => [n.id, { width: n.width ?? 0, height: n.height ?? 0 }]));
-    // Asked for, it arranges what is inside the expanded groups too; expanding
-    // everything only makes room and leaves that as it was.
-    st.applyLayout(scope, mode ?? lastLayout(st.topology, scope) ?? st.layoutMode, sizes, expanded, !expandedOverride);
-    window.setTimeout(() => void rf.fitView({ padding: 0.2, maxZoom: 1.25, duration: 200 }), 30);
+    // What is inside the expanded groups too.
+    st.applyLayout(scope, mode ?? lastLayout(st.topology, scope) ?? st.layoutMode, sizes, expanded, true);
+    window.setTimeout(() => void rf.fitView({ ...FIT, duration: 200 }), 30);
   }, [scope, rf, readOnly]);
 
   // ── Adding entities (toolbar, context menu, drop) ──
@@ -510,7 +508,7 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
           >
             <Background variant={BackgroundVariant.Dots} gap={GRID * 2} size={1.2} />
             <Controls position="bottom-left" showInteractive={false} className="!m-3" />
-            {showMinimap ? (
+            {showMinimap && tall ? (
               <MiniMap
                 position="bottom-right"
                 className="!m-3"
@@ -527,15 +525,12 @@ function CanvasInner({ scope, onNavigate, onSave, readOnly = false }: TopologyCa
               onAdd={(item) => handleAdd(item)}
               onBulkDevices={scope.level === 'subnet' ? () => requestBulkDevices(scope.subnetId) : undefined}
               onBulkConnections={() => requestBulkConnections(scope)}
-              onApplyLayout={(mode) => autoLayout(undefined, mode)}
+              onApplyLayout={(mode) => autoLayout(mode)}
               expandableCount={expandable.length}
               expandedCount={expandedCount}
               onExpandAll={() => {
-                const st = useAppStore.getState();
-                st.setExpanded(expandable, true);
-                const next: Record<string, true> = { ...st.expanded };
-                for (const id of expandable) next[id] = true;
-                autoLayout(next);
+                expand(expandable);
+                window.setTimeout(() => void rf.fitView({ ...FIT, duration: 200 }), 30);
               }}
               onCollapseAll={() => useAppStore.getState().setExpanded(expandable, false)}
             />

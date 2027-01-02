@@ -6,7 +6,7 @@ import {
 
 let clock = 0;
 const topo = (id: string, extra: Partial<TopologySummary> = {}): TopologySummary => ({
-  id, name: id, status: 'idle', version: 1, published: false, update_available: false, holds_lab: false,
+  id, name: id, status: 'idle', version: 1, published: false, update_available: false, holds_lab: false, tutorials: 0, exercises: 0,
   created_at: '2026-11-01T00:00:00Z', updated_at: `2026-11-01T00:00:${String(clock++ % 60).padStart(2, '0')}Z`,
   ...extra,
 });

@@ -451,7 +451,7 @@ async def runtime_view(db: Session, engine: DeploymentEngine, topo: Topology) ->
         "nodes": nodes,
         "link_errors": link_conditions.errors(state),
         "saved": saved_state.summary(topo.saved_state),
-        "update_available": topologies.summary_meta(db, [topo])[topo.id]["update_available"],
+        "update_available": topologies.update_available(db, topo),
         "deployed_at": (
             jobs.last_deploy_finished(db, topo.id) if topo.status == "deployed" else None
         ),

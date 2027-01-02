@@ -18,10 +18,12 @@ export function SourceBanner() {
   const labUp = deployStatus !== 'idle' && deployStatus !== 'error';
   return (
     <div className="flex items-center gap-2 border-b border-border bg-info-soft px-3 py-1 text-xs text-info" role="status">
-      <span className="min-w-0 flex-1 truncate">Your instructor updated this lesson.</span>
-      <Button size="xs" variant="ghost" disabled={labUp || busy} title={labUp ? 'Destroy the lab first' : undefined} onClick={() => setConfirm(true)}>
-        <RotateCcw /> Reset to latest
-      </Button>
+      <span className="min-w-0 flex-1 truncate">Your instructor updated this lesson.{labUp ? ' Destroy the lab to get the new version.' : ''}</span>
+      {labUp ? null : (
+        <Button size="xs" variant="ghost" disabled={busy} onClick={() => setConfirm(true)}>
+          <RotateCcw /> Reset to latest
+        </Button>
+      )}
       <Dialog
         open={confirm}
         onOpenChange={setConfirm}

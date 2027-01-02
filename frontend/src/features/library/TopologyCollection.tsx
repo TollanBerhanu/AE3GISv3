@@ -1,6 +1,6 @@
 import { formatDate } from '@/lib/time';
 import type { LibraryLayout } from './model';
-import { ItemMenu, OwnerLabel, StatusBadge, TopologyCard, type TopologyItem } from './TopologyCard';
+import { ItemMenu, OwnerLabel, StatusBadge, TopologyCard, WhatsInside, type TopologyItem } from './TopologyCard';
 
 /** As many ~18rem columns as the content area fits (it sits beside the rail,
  *  so viewport breakpoints would guess wrong): 1 on a phone, 5 on a wide screen. */
@@ -29,6 +29,7 @@ export function TopologyTable({ items, showOwner }: { items: TopologyItem[]; sho
                 <div className="flex min-w-0 items-center gap-2">
                   <button type="button" onClick={onOpen} className="min-w-0 truncate text-left text-[13px] font-medium hover:text-accent" title={t.name}>{t.name}</button>
                   {marker}
+                  <span className="flex min-w-0 text-2xs text-fg-muted"><WhatsInside t={t} /></span>
                   {flags ? <span className="flex min-w-0 items-center gap-2 text-2xs">{flags}</span> : null}
                 </div>
               </td>

@@ -356,6 +356,10 @@ export function setLinkConditions(id: string, connections: Record<string, LinkCo
 export function getRuntime(id: string): Promise<Runtime> {
   return request(`${V1}/topologies/${encodeURIComponent(id)}/runtime`);
 }
+/** What ran on a topology, the newest first. */
+export function listTopologyJobs(id: string, kinds: readonly string[]): Promise<Job[]> {
+  return request(`${V1}/topologies/${encodeURIComponent(id)}/jobs?${new URLSearchParams(kinds.map((k) => ['kind', k]))}`);
+}
 export function getJob(jobId: string): Promise<Job> {
   return request(`${V1}/jobs/${encodeURIComponent(jobId)}`);
 }

@@ -292,6 +292,12 @@ def test_a_student_works_through_an_exercise(school, fake_engine):
         assert (r.status_code, r.json()["code"]) == (409, "submitted")
 
 
+def test_a_lesson_says_how_many_exercises_it_has(school):
+    ana = school.opened_by("ana", deploy=False)
+    rows = ana.client.get("/api/v1/topologies", headers=ana.headers).json()
+    assert {r["id"]: r["exercises"] for r in rows} == {school.lesson: 1, ana.id: 1}
+
+
 def test_hints_are_free_and_noted(school):
     ana = school.opened_by("ana")
     ana.do("/start")

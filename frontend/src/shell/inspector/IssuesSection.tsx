@@ -1,4 +1,6 @@
+import { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import { nodesOf } from '@/features/monitor/selection';
 import { useAppStore } from '@/store';
 import { cn } from '@/lib/cn';
 import { Section } from './Section';
@@ -9,6 +11,13 @@ export function IssuesSection() {
   const selectNodes = useAppStore((s) => s.selectNodes);
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const warnings = diagnostics.filter((d) => d.severity === 'warning');
+  const topology = useAppStore((s) => s.topology);
+  const names = useMemo(() => new Map(nodesOf(topology).map((n) => [n.id, n.name])), [topology]);
+  /** Whose issue it is, where the message doesn't say. */
+  const about = (d: { node_id?: string | null; message: string }) => {
+    const name = d.node_id ? names.get(d.node_id) : undefined;
+    return name && !d.message.includes(name) ? <span className="font-medium">{name}: </span> : null;
+  };
   const title = diagnostics.length ? `Issues (${errors.length} error${errors.length === 1 ? '' : 's'}, ${warnings.length} warning${warnings.length === 1 ? '' : 's'})` : 'Issues';
 
   return (
@@ -29,7 +38,7 @@ export function IssuesSection() {
               >
                 {d.severity === 'error' ? <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-danger" /> : <Info className="mt-0.5 size-3.5 shrink-0 text-warning" />}
                 <span className="min-w-0">
-                  <span className="block">{d.message}</span>
+                  <span className="block">{about(d)}{d.message}</span>
                   <span className="block truncate font-mono text-2xs text-fg-subtle">{d.code}{d.path ? ` · ${d.path}` : ''}</span>
                 </span>
               </button>

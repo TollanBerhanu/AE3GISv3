@@ -64,13 +64,15 @@ def list_visible(db: Session, identity: Identity) -> list[Topology]:
 
 def summary_meta(db: Session, topos: list[Topology]) -> dict[str, dict[str, Any]]:
     """The account fields of each topology's summary (owner, published, source,
-    update_available), in two queries for any number of topologies."""
+    update_available) and how many tutorials and exercises it has (a copy: its
+    lesson's), in three queries for any number of topologies."""
     known = owners(db, {t.owner_id for t in topos if t.owner_id})
     source_ids = {t.source_id for t in topos if t.source_id}
     versions: dict[str, int] = {}
     if source_ids:
         rows = db.execute(select(Topology.id, Topology.version).where(Topology.id.in_(source_ids)))
         versions = dict(rows.all())
+    counted = exercises.count_by_topology(db, {t.source_id or t.id for t in topos})
     meta: dict[str, dict[str, Any]] = {}
     for t in topos:
         owner = owner_out(known, t.owner_id)
@@ -82,8 +84,16 @@ def summary_meta(db: Session, topos: list[Topology]) -> dict[str, dict[str, Any]
             "update_available": source_version is not None
             and source_version > (t.source_version or 0),
             "holds_lab": holds_lab(t),
+            "tutorials": len((t.data or {}).get("tutorials") or []),
+            "exercises": counted.get(t.source_id or t.id, 0),
         }
     return meta
+
+
+def update_available(db: Session, topo: Topology) -> bool:
+    """A copy whose source was saved again since it was made or last reset."""
+    source = db.get(Topology, topo.source_id) if topo.source_id else None
+    return source is not None and source.version > (topo.source_version or 0)
 
 
 def diagnostics_for(data: Any) -> list[Diagnostic]:

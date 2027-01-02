@@ -22,6 +22,14 @@ export function Flag({ tone, title, children }: { tone: 'accent' | 'warning'; ti
   );
 }
 
+const counted = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`);
+
+/** "1 tutorial · 2 exercises": what there is to do in it. */
+export function WhatsInside({ t }: { t: TopologySummary }) {
+  const inside = [t.tutorials ? counted(t.tutorials, 'tutorial') : null, t.exercises ? counted(t.exercises, 'exercise') : null].filter(Boolean).join(' · ');
+  return inside ? <span className="min-w-0 truncate" title={inside}>{inside}</span> : null;
+}
+
 /** One topology as a section shows it, in a card or a list row: the same
  *  actions either way. */
 export interface TopologyItem {
@@ -75,6 +83,7 @@ export function TopologyCard({ t, status = t.status, onOpen, marker, flags, prim
           <div className="mt-0.5 flex min-w-0 items-center gap-2 text-2xs text-fg-muted">
             {owner ? <OwnerLabel name={owner} /> : null}
             <span className="flex shrink-0 items-center gap-1"><Clock className="size-3" /> {formatDate(t.updated_at)}</span>
+            <WhatsInside t={t} />
             {flags}
           </div>
         </button>

@@ -1401,6 +1401,10 @@ store.topology + store.expanded + containerStatus + selection
 - **Positions** live on the entities. Container positions are relative to their
   subnet, so LAN scope and an expanded group share the same numbers;
   `toStoredPosition` converts back when a node is dragged inside a group.
+- **Opening a card in place makes room.** What is below the group moves down and
+  what is beside it right, as far as needed (`layout/makeRoom.ts`). Nobody asked
+  for that change, so `arrangeQuietly` leaves no unsaved mark and no undo step; the
+  new positions go with the next save.
 
 Because `project()` is pure, canvas behaviour is unit-tested without rendering
 anything (`canvas/__tests__/projection.test.ts`).
@@ -1437,6 +1441,13 @@ closable on its own; one structure for every combination, so toggling one never
 remounts the other). The dock (`features/dock/Dock.tsx`) holds typed tabs
 (terminal, capture, traffic, monitor) that stay mounted, so live streams keep
 buffering while another tab is shown.
+
+The top bar is a CSS *container*: what it folds away (names of buttons, undo,
+search) depends on the room left beside the agent panel, not on the window. It
+shows a stopped device on the status badge, and buttons for the tutorials and
+exercises a topology has while their panel is closed. Opening a topology also
+opens what there is to do in it (`features/exercises/useLessonStart.ts`): the
+exercise whose clock is running; for a student, else, its tutorials or exercises.
 
 `features/` holds the vertical slices: `deployment` (actions, runtime polling,
 validation and plan hooks, deployed interfaces, link conditions sent as they

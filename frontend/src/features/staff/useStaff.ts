@@ -12,6 +12,7 @@ export interface StaffRef {
 export type StaffPending =
   | { kind: 'add' }
   | { kind: 'remove'; member: StaffRef }
+  | { kind: 'reset'; member: StaffRef }
   | { kind: 'password'; member: string; password: string; created: boolean };
 
 /** The staff accounts (admins only) and what can be done to them. Loads once
@@ -88,6 +89,7 @@ export function useStaff({ enabled, polling, onChanged }: {
       }, 'Could not change the role'),
     resetPassword: (member: StaffRef) =>
       void run(`pw:${member.id}`, async () => {
+        setPending(null);
         const { password } = await api.resetStaffPassword(member.id);
         setPending({ kind: 'password', member: member.username, password, created: false });
         await refresh();

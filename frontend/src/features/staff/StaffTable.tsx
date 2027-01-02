@@ -42,7 +42,7 @@ function StaffMenu({ row, staff, meId }: { row: StaffRow; staff: StaffState; meI
         <IconButton label={`Manage ${row.username}`} size="icon-sm" onClick={(e) => e.stopPropagation()}><MoreHorizontal /></IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuItem onSelect={() => staff.resetPassword(row)}><KeyRound /> Reset password</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => staff.setPending({ kind: 'reset', member: row })}><KeyRound /> Reset password…</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => staff.setRole(row, other)}>
           {other === 'admin' ? <><ShieldCheck /> Make admin</> : <><UserRound /> Make instructor</>}
         </DropdownMenuItem>
@@ -124,7 +124,7 @@ export function StaffHeader({ row, staff, meId, onBack, onStudents }: {
         <Button size="sm" variant="ghost" onClick={onStudents}><Users /> {row.studentCount} student{row.studentCount === 1 ? '' : 's'}</Button>
         {manageable ? (
           <>
-            <Button size="sm" variant="ghost" onClick={() => staff.resetPassword(row)} loading={staff.busy === `pw:${row.id}`}><KeyRound /> Reset password</Button>
+            <Button size="sm" variant="ghost" onClick={() => staff.setPending({ kind: 'reset', member: row })} loading={staff.busy === `pw:${row.id}`}><KeyRound /> Reset password</Button>
             <Button size="sm" variant="danger-soft" onClick={() => staff.setPending({ kind: 'remove', member: row })}><Trash2 /> Remove</Button>
           </>
         ) : null}

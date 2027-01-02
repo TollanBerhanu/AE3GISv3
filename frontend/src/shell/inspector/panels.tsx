@@ -1,10 +1,11 @@
 import { Activity, Gauge, ArrowDownRight, Copy, Globe, Maximize2, Minimize2, Radio, Terminal, Trash2, X } from 'lucide-react';
-import type { Container, Site, Subnet } from '@/types/topology';
+import type { Container, Site, Subnet, TopologyData } from '@/types/topology';
 import { useAppStore, undo } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import { colorFor, displayNameFor, effectiveImage, imageSpecFor, labelFor, typeWebUiPorts, variantsFor } from '@/catalog/catalog';
 import { NodeGlyph } from '@/catalog/icons';
 import { canTakeInterfaceLegs, countContainers, countSubnets, gatewayOf, locate, locateConnection, membersOfSubnet, routersForSubnet, usedIpsInSubnet, type Scope } from '@/lib/topology';
+import { saveTopology } from '@/features/deployment/actions';
 import { planNodeFor, usePlan } from '@/features/deployment/usePlan';
 import { isIpInCidr, isValidCidr, isValidIp } from '@/utils/validation';
 import { PURDUE_LEVELS, deviceLevelInfo, inferSubnetLevel, purdueLevelInfo, type PurdueLevelSource } from '@/lib/purdue';
@@ -202,6 +203,12 @@ export function DevicePanel({ subnet, container, ctx }: { site: Site; subnet: Su
   // Web UI: a per-node port override, falling back to the catalog type's port.
   const catalogWebPort = typeWebUiPorts[container.type];
   const webPort = typeof container.webUiPort === 'number' ? container.webUiPort : catalogWebPort;
+  // The server opens the port it has: one typed since has to be saved first.
+  const savedPort = useAppStore((s) => {
+    const hit = s.savedTopology ? locate(s.savedTopology as TopologyData, container.id) : null;
+    return hit?.kind === 'container' ? hit.container.webUiPort : undefined;
+  });
+  const webPortUnsaved = savedPort !== container.webUiPort;
   // Interface names come from the saved plan (the engine numbers them by
   // connection order, so a leg is not always eth1); hidden while it's stale.
   const { plan, stale } = usePlan();
@@ -224,7 +231,7 @@ export function DevicePanel({ subnet, container, ctx }: { site: Site; subnet: Su
             {isGateway ? <Badge tone="neutral">gateway</Badge> : null}
           </div>
         </div>
-        {status ? <Badge tone={status === 'running' ? 'success' : status === 'paused' ? 'warning' : 'danger'} dot={status === 'running' ? 'pulse' : true}>{status}</Badge> : null}
+        {status ? <Badge title={status === 'stopped' ? 'Destroy and deploy the lab to bring it back' : undefined} tone={status === 'running' ? 'success' : status === 'paused' ? 'warning' : 'danger'} dot={status === 'running' ? 'pulse' : true}>{status}</Badge> : null}
       </div>
 
       <Section title="Identity">
@@ -317,9 +324,9 @@ export function DevicePanel({ subnet, container, ctx }: { site: Site; subnet: Su
           className="mt-1 w-full"
           disabled={deployStatus !== 'deployed' || !webPort}
           title={deployStatus !== 'deployed' ? 'Deploy the topology first' : !webPort ? 'Set a web UI port first' : 'Open this node\u2019s web UI in the dock'}
-          onClick={() => openWebUi(container.id, container.name)}
+          onClick={() => void (async () => { if (!webPortUnsaved || (await saveTopology())) openWebUi(container.id, container.name); })()}
         >
-          <Globe /> Open web UI
+          <Globe /> {webPortUnsaved ? 'Save and open web UI' : 'Open web UI'}
         </Button>
       </Section>
 

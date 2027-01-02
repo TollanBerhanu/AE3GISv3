@@ -50,6 +50,8 @@ def test_deploy_then_destroy_via_jobs(client, topology, wait_jobs, fake_engine):
     types = [e["type"] for e in client.get(f"/api/v1/topologies/{tid}/events").json()]
     assert "deploy.requested" in types and "job.succeeded" in types
     assert client.get(f"/api/v1/topologies/{tid}/jobs").json()[0]["kind"] == "destroy"
+    of = client.get(f"/api/v1/topologies/{tid}/jobs?kind=deploy&kind=restore").json()
+    assert [j["kind"] for j in of] == ["deploy"]
 
 
 def test_deploy_pulls_missing_images(client, topology, wait_jobs, fake_engine):

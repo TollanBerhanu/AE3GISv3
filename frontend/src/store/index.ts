@@ -148,6 +148,20 @@ function afterTimeTravel() {
   useAppStore.setState({ dirty: s.topology !== s.savedTopology });
 }
 
+/** Move things out of the way of something opened on the canvas. Not an edit: nothing
+ *  becomes unsaved, and undo goes back to the edit before it. */
+export function arrangeQuietly(move: () => void): void {
+  const t = useAppStore.temporal.getState();
+  const wasClean = !useAppStore.getState().dirty;
+  t.pause();
+  try {
+    move();
+  } finally {
+    t.resume();
+  }
+  if (wasClean && useAppStore.getState().dirty) useAppStore.getState().markClean();
+}
+
 export function undo(steps = 1) {
   if (refusedWhileLocked()) return;
   useAppStore.temporal.getState().undo(steps);

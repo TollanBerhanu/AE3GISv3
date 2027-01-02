@@ -19,7 +19,7 @@ import { MOD } from '@/lib/keyboard';
 import type { Scope } from '@/lib/topology';
 import { LAYOUT_MODES, lastLayout } from '@/canvas/layout';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from '@/ui';
-import { createNewTopology, deployFresh, deployTopology, exportLab, exportTopologyJson, requestDestroy } from '@/features/deployment/actions';
+import { createNewTopology, deployFresh, exportLab, exportTopologyJson, requestDestroy } from '@/features/deployment/actions';
 import { useAddEntity } from '@/features/topology/AddEntityContext';
 import { targetSiteFor, targetSubnetFor } from '@/features/topology/addTargets';
 import { cn } from '@/lib/cn';
@@ -30,10 +30,12 @@ export interface CommandPaletteProps {
   scope: Scope;
   onNavigate: (scope: Scope) => void;
   onSave: () => void;
+  /** Saves a new topology first. */
+  onDeploy: () => void;
 }
 
 /** ⌘K: jump to any entity or run an editor action. */
-export function CommandPalette({ scope, onNavigate, onSave }: CommandPaletteProps) {
+export function CommandPalette({ scope, onNavigate, onSave, onDeploy }: CommandPaletteProps) {
   const manageImages = useCan('manageImages');
   const datasets = useCan('generateDatasets');
   const manageClass = useCan('manageClass');
@@ -76,7 +78,7 @@ export function CommandPalette({ scope, onNavigate, onSave }: CommandPaletteProp
                 {deployStatus === 'deployed' ? (
                   <CommandItem onSelect={run(requestDestroy)} keywords={['save', 'stop', 'suspend', 'log off']}><Square /> Destroy deployment…</CommandItem>
                 ) : (
-                  <CommandItem onSelect={run(() => void deployTopology())} disabled={!backendId || deployStatus === 'deploying'}><Play /> {savedState ? 'Resume saved lab state' : 'Deploy topology'}</CommandItem>
+                  <CommandItem onSelect={run(onDeploy)} disabled={deployStatus === 'deploying'}><Play /> {savedState ? 'Resume saved lab state' : 'Deploy topology'}</CommandItem>
                 )}
                 {deployStatus === 'deployed' ? (
                   <CommandItem onSelect={run(() => st().setCheckpointsOpen(true))} keywords={['save', 'snapshot', 'restore', 'go back', 'rewind']}><History /> Checkpoints…</CommandItem>

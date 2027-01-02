@@ -1899,7 +1899,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Topology Jobs */
+        /**
+         * List Topology Jobs
+         * @description The topology's last 20 jobs, the newest first.
+         */
         get: operations["list_topology_jobs_api_v1_topologies__topology_id__jobs_get"];
         put?: never;
         post?: never;
@@ -6027,6 +6030,11 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             /**
+             * Exercises
+             * @default 0
+             */
+            exercises: number;
+            /**
              * Holds Lab
              * @default false
              */
@@ -6046,6 +6054,11 @@ export interface components {
             source_id?: string | null;
             /** Status */
             status: string;
+            /**
+             * Tutorials
+             * @default 0
+             */
+            tutorials: number;
             /**
              * Update Available
              * @default false
@@ -6067,6 +6080,11 @@ export interface components {
              */
             created_at: string;
             /**
+             * Exercises
+             * @default 0
+             */
+            exercises: number;
+            /**
              * Holds Lab
              * @default false
              */
@@ -6085,6 +6103,11 @@ export interface components {
             source_id?: string | null;
             /** Status */
             status: string;
+            /**
+             * Tutorials
+             * @default 0
+             */
+            tutorials: number;
             /**
              * Update Available
              * @default false
@@ -10041,7 +10064,10 @@ export interface operations {
     };
     list_topology_jobs_api_v1_topologies__topology_id__jobs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only these kinds, e.g. `deploy` */
+                kind?: string[];
+            };
             header?: {
                 authorization?: string | null;
             };

@@ -92,6 +92,9 @@ class TopologySummary(BaseModel):
     # Whether it holds (or may hold) containers on this host: deploying,
     # deployed, destroying, or a failed deploy that got as far as the engine.
     holds_lab: bool = False
+    # What there is to do in it (a copy: its lesson's exercises).
+    tutorials: int = 0
+    exercises: int = 0
 
     model_config = {"from_attributes": True}
 

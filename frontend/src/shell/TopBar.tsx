@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Activity, AlertTriangle, BookOpen, Boxes, ChevronDown, ClipboardCheck, Database, Download, FileJson, Layers3, Library, ListChecks, PackageOpen, PanelLeft, PanelRight, Play, Redo2, RotateCcw, Save, Search, Square, Undo2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Activity, AlertTriangle, BookOpen, Boxes, ChevronDown, ClipboardCheck, Database, Download, Ellipsis, FileJson, Layers3, Library, ListChecks, PackageOpen, PanelLeft, PanelRight, Play, Redo2, RotateCcw, Save, Search, Square, Undo2 } from 'lucide-react';
 import type { ExportFormat } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { MOD } from '@/lib/keyboard';
@@ -9,6 +9,7 @@ import {
   Badge, Button, IconButton, Separator, Tooltip,
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/ui';
+import { nodesOf } from '@/features/monitor/selection';
 import { CheckpointsButton } from '@/features/deployment/CheckpointsButton';
 import { JobDetailsPopover } from '@/features/deployment/JobDetailsPopover';
 import { openScenarioPanel } from '@/features/scenario/actions';
@@ -53,24 +54,39 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
   const { canUndo, canRedo } = useUndoState();
   const manageImages = useCan('manageImages');
   const datasets = useCan('generateDatasets');
-  // An idle lab with a save to resume says so.
-  const status = deployStatus === 'idle' && savedState ? { ...STATUS.idle, label: 'Saved' } : STATUS[deployStatus];
+  const { containerStatus, topology, tutorials, tutorialsOpen, exercises, exercisesOpen } = useAppShallow((s) => ({
+    containerStatus: s.containerStatus, topology: s.topology,
+    tutorials: s.topology.tutorials?.length ?? 0, tutorialsOpen: s.tutorialsOpen,
+    exercises: s.exercisesFor === s.backendId ? s.exercises.length : 0, exercisesOpen: s.exercisesOpen,
+  }));
+  const stopped = useMemo(() => nodesOf(topology).filter((n) => containerStatus[n.id] === 'stopped').map((n) => n.name), [topology, containerStatus]);
+  const empty = !topology.sites.some((site) => site.subnets.some((n) => n.containers.length));
+  // An idle lab with a save to resume says so, and one with a device down.
+  const status = deployStatus === 'idle' && savedState ? { ...STATUS.idle, label: 'Saved' }
+    : deployStatus === 'deployed' && stopped.length ? { label: `Deployed · ${stopped.length} stopped`, tone: 'warning' as const, dot: true }
+      : STATUS[deployStatus];
+  const deployHint = empty ? 'Add a device first'
+    : errorCount ? `Fix ${errorCount} issue${errorCount === 1 ? '' : 's'} before deploying`
+      : !backendId ? 'Saves the topology, then deploys it'
+        : savedState ? `Resume the lab state saved ${savedAt(savedState.created_at)} (${savedState.nodes} node${savedState.nodes === 1 ? '' : 's'})`
+          : deployStatus === 'error' ? 'Retry deployment' : 'Deploy with Kathara';
   const transitioning = deployStatus === 'deploying' || deployStatus === 'destroying';
   const runningStep = activeJob?.steps.find((st) => st.status === 'running');
   const stepLabel = runningStep ? `${status.label.replace('…', '')} · ${runningStep.message ?? runningStep.name}` : status.label;
 
   return (
-    <div className="flex w-full items-center gap-2">
-      <div className="flex items-center gap-1">
+    // A container: what fits depends on the room left beside the agent panel, not on the window.
+    <div className="@container flex w-full min-w-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
         <IconButton label="Topology library" onClick={onLibrary}><Library /></IconButton>
-        <span className="ae-brand hidden select-none text-sm font-semibold tracking-tight sm:inline">AE3GIS</span>
+        <span className="ae-brand hidden select-none text-sm font-semibold tracking-tight @4xl:inline">AE3GIS</span>
       </div>
-      <Separator orientation="vertical" className="mx-1 h-5" />
+      <Separator orientation="vertical" className="mx-1 hidden h-5 @2xl:block" />
       <IconButton label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} shortcut={`${MOD}B`} size="icon-sm" variant={sidebarOpen ? 'secondary' : 'ghost'} onClick={() => setSidebarOpen(!sidebarOpen)}><PanelLeft /></IconButton>
       <IconButton label={inspectorOpen ? 'Hide inspector' : 'Show inspector'} shortcut={`${MOD}I`} size="icon-sm" variant={inspectorOpen ? 'secondary' : 'ghost'} onClick={() => setInspectorOpen(!inspectorOpen)}><PanelRight /></IconButton>
-      <Separator orientation="vertical" className="mx-1 h-5" />
+      <Separator orientation="vertical" className="mx-1 hidden h-5 @2xl:block" />
 
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
         <NameEditor value={name} onCommit={(v) => setMeta({ name: v })} readOnly={readOnly} />
         {dirty ? (
           <Tooltip content="Unsaved changes"><span className="size-1.5 shrink-0 rounded-full bg-warning" /></Tooltip>
@@ -78,27 +94,29 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
         <RecordChips />
       </div>
 
-      <div className="ml-auto flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1">
         <Tooltip content="Search & commands" shortcut={`${MOD}K`}>
-          <Button size="sm" variant="outline" className="hidden w-44 justify-start gap-2 text-fg-subtle md:inline-flex" onClick={() => setCommandPaletteOpen(true)}>
-            <Search /> Search… <span className="ml-auto font-mono text-2xs">{MOD}K</span>
+          <Button size="sm" variant="outline" aria-label="Search & commands" className="hidden justify-start gap-2 text-fg-subtle @3xl:inline-flex @6xl:w-44" onClick={() => setCommandPaletteOpen(true)}>
+            <Search /> <span className="hidden @6xl:inline">Search…</span> <span className="ml-auto hidden font-mono text-2xs @6xl:inline">{MOD}K</span>
           </Button>
         </Tooltip>
         {!readOnly ? (
           <>
-            <IconButton label="Undo" shortcut={`${MOD}Z`} size="icon-sm" disabled={!canUndo} onClick={() => undo()}><Undo2 /></IconButton>
-            <IconButton label="Redo" shortcut={`⇧${MOD}Z`} size="icon-sm" disabled={!canRedo} onClick={() => redo()}><Redo2 /></IconButton>
-            <Separator orientation="vertical" className="mx-1 h-5" />
+            <IconButton label="Undo" shortcut={`${MOD}Z`} size="icon-sm" className="hidden @3xl:inline-flex" disabled={!canUndo} onClick={() => undo()}><Undo2 /></IconButton>
+            <IconButton label="Redo" shortcut={`⇧${MOD}Z`} size="icon-sm" className="hidden @3xl:inline-flex" disabled={!canRedo} onClick={() => redo()}><Redo2 /></IconButton>
+            <Separator orientation="vertical" className="mx-1 hidden h-5 @3xl:block" />
             <Tooltip content="Save" shortcut={`${MOD}S`}>
-              <Button size="sm" variant={dirty ? 'primary' : 'secondary'} onClick={onSave} disabled={busy || transitioning} loading={busy && !transitioning}>
-                <Save /> Save
+              <Button size="sm" variant={dirty ? 'primary' : 'secondary'} aria-label="Save" onClick={onSave} disabled={busy || transitioning} loading={busy && !transitioning}>
+                <Save /> <span className="hidden @4xl:inline">Save</span>
               </Button>
             </Tooltip>
           </>
         ) : null}
+        {tutorials && !tutorialsOpen ? <IconButton label={tutorials === 1 ? 'Tutorial' : `${tutorials} tutorials`} size="icon-sm" onClick={() => openTutorialsPanel()}><BookOpen /></IconButton> : null}
+        {exercises && !exercisesOpen ? <IconButton label={exercises === 1 ? 'Exercise' : `${exercises} exercises`} size="icon-sm" onClick={() => openExercisesPanel()}><ClipboardCheck /></IconButton> : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" variant="ghost">More <ChevronDown className="-mr-1 opacity-70" /></Button>
+            <Button size="sm" variant="ghost" aria-label="More"><span className="hidden @4xl:inline">More</span><Ellipsis className="@4xl:hidden" /><ChevronDown className="-mr-1 hidden opacity-70 @4xl:block" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={onExport}><FileJson /> Export design (JSON)</DropdownMenuItem>
@@ -117,11 +135,11 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
             <DropdownMenuItem onSelect={onLibrary}><Library /> Topology library</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Separator orientation="vertical" className="mx-1 h-5" />
+        <Separator orientation="vertical" className="mx-1 hidden h-5 @2xl:block" />
 
         <JobDetailsPopover>
-          <button type="button" title={lastError ?? `${stepLabel} — click for details`} data-deploy-status={deployStatus} className="ae-deploy-status rounded-full focus-visible:outline-2 focus-visible:outline-ring">
-            <Badge tone={status.tone} dot={status.dot} className="h-6 max-w-64 cursor-pointer px-2 hover:brightness-110"><span className="truncate">{stepLabel}</span></Badge>
+          <button type="button" title={lastError ?? (stopped.length ? `Stopped: ${stopped.join(', ')}. Destroy and deploy the lab to bring ${stopped.length === 1 ? 'it' : 'them'} back.` : `${stepLabel}. Click for details`)} aria-label={`${stepLabel}: details`} data-deploy-status={deployStatus} className="ae-deploy-status rounded-full focus-visible:outline-2 focus-visible:outline-ring">
+            <Badge tone={status.tone} dot={status.dot} className="h-6 max-w-64 cursor-pointer px-2 hover:brightness-110"><span className="hidden truncate @2xl:inline">{stepLabel}</span></Badge>
           </button>
         </JobDetailsPopover>
         {errorCount > 0 ? (
@@ -136,10 +154,13 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
           </Button>
         ) : (
           <div className="flex items-center">
-            <Tooltip content={!backendId ? 'Save the topology before deploying' : errorCount ? `Fix ${errorCount} issue${errorCount === 1 ? '' : 's'} before deploying` : savedState ? `Resume the lab state saved ${savedAt(savedState.created_at)} (${savedState.nodes} node${savedState.nodes === 1 ? '' : 's'})` : deployStatus === 'error' ? 'Retry deployment' : 'Deploy with Kathara'}>
-              <Button size="sm" variant="primary" onClick={onDeploy} disabled={busy || transitioning || !backendId || readOnly || errorCount > 0} loading={deployStatus === 'deploying'} className={cn(deployStatus !== 'deploying' && 'bg-success hover:bg-success/90', savedState && onDeployFresh && 'rounded-r-none')}>
-                <Play /> {savedState ? 'Resume' : 'Deploy'}
-              </Button>
+            <Tooltip content={deployHint}>
+              {/* A disabled button shows no tooltip: the span does, and says why. */}
+              <span>
+                <Button size="sm" variant="primary" aria-label={savedState ? 'Resume' : 'Deploy'} onClick={onDeploy} disabled={busy || transitioning || empty || readOnly || errorCount > 0} loading={deployStatus === 'deploying'} className={cn(deployStatus !== 'deploying' && 'bg-success hover:bg-success/90', savedState && onDeployFresh && 'rounded-r-none')}>
+                  <Play /> {savedState ? 'Resume' : 'Deploy'}
+                </Button>
+              </span>
             </Tooltip>
             {savedState && onDeployFresh ? (
               <DropdownMenu>
@@ -156,9 +177,9 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
             ) : null}
           </div>
         )}
-        <Separator orientation="vertical" className="mx-1 h-5" />
+        <Separator orientation="vertical" className="mx-1 hidden h-5 @2xl:block" />
         <AgentButton />
-        <AppearanceMenu />
+        <span className="hidden @2xl:contents"><AppearanceMenu /></span>
         <UserMenu />
       </div>
     </div>
@@ -198,7 +219,7 @@ function NameEditor({ value, onCommit, readOnly }: { value: string; onCommit: (v
       placeholder="Untitled topology"
       aria-label="Topology name"
       className={cn(
-        'h-7 min-w-24 max-w-72 truncate rounded-md border border-transparent bg-transparent px-1.5 text-[13px] font-medium text-fg outline-none',
+        'h-7 min-w-0 max-w-72 truncate rounded-md border border-transparent bg-transparent px-1.5 text-[13px] font-medium text-fg outline-none',
         'hover:border-border focus:border-accent focus:bg-surface focus:ring-2 focus:ring-accent/25',
         'placeholder:font-normal placeholder:text-fg-subtle',
       )}
