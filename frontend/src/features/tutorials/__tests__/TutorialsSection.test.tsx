@@ -7,6 +7,7 @@ import { CATALOG } from '@/test/catalogFixture';
 import * as api from '@/api/client';
 import { useAgentStore } from '@/features/agent/agentStore';
 import { followRun } from '@/features/agent/stream';
+import { commandCells } from '../model';
 import { TutorialsSection } from '../TutorialsSection';
 
 // The terminal is a seam: assert what would be typed into it. `shell` says what
@@ -117,6 +118,20 @@ describe('TutorialsSection', () => {
     expect(screen.getByRole('button', { name: /^Run on node/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Next step/ })).toBeDisabled();
     expect(S().dirty).toBe(false); // running is not an edit
+  });
+
+  it('points to the exercise once every step has run', () => {
+    const { id, c1, c2 } = setup();
+    S().openTutorial(id);
+    renderSection();
+    deploy();
+    act(() => { S().setExercises('topo1', [{ id: 'e1' } as api.ExerciseView]); S().markCellRun(id, c1); });
+    expect(screen.queryByRole('button', { name: 'There is an exercise too' })).toBeNull();
+    const last = commandCells(S().topology.tutorials![0]).map((c) => c.id).filter((c) => c !== c1);
+    expect(last).toContain(c2);
+    act(() => last.forEach((c) => S().markCellRun(id, c)));
+    fireEvent.click(screen.getByRole('button', { name: 'There is an exercise too' }));
+    expect(S().exercisesOpen).toBe(true);
   });
 
   it('marks unsaved tutorials and saves through the editor', () => {

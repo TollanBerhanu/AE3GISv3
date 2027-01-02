@@ -16,6 +16,7 @@ import {
 import { CommandCell, type NodeRef } from './CommandCell';
 import { MarkdownCell } from './MarkdownCell';
 import { runNextStep } from './actions';
+import { ExercisesLink } from './ExercisesLink';
 import { nodeColors } from './colors';
 import { LabSetup } from './setup/LabSetup';
 import { LabSetupEditor } from './setup/LabSetupEditor';
@@ -223,6 +224,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
           </div>
         )}
       </div>
+      {!editing && progress.total > 0 && !next ? <ExercisesLink className="border-t border-border" /> : null}
     </div>
   );
 }
