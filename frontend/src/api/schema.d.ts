@@ -2335,6 +2335,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/topologies/{topology_id}/terminals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open Terminals
+         * @description The caller's own terminals in this lab that are still there, the oldest first:
+         *     what to open again after a page reload.
+         */
+        get: operations["open_terminals_api_v1_topologies__topology_id__terminals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/topologies/{topology_id}/traffic/runs": {
         parameters: {
             query?: never;
@@ -5673,6 +5694,16 @@ export interface components {
             webUiPort?: number | null;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * OpenTerminalOut
+         * @description A terminal the caller opened from this browser and can go back to.
+         */
+        OpenTerminalOut: {
+            /** Node Id */
+            node_id: string;
+            /** Shown */
+            shown: boolean;
         };
         /**
          * OwnerOut
@@ -11318,6 +11349,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScenarioRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_terminals_api_v1_topologies__topology_id__terminals_get: {
+        parameters: {
+            query: {
+                /** @description The random id this browser opened them with. */
+                browser: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                topology_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenTerminalOut"][];
                 };
             };
             /** @description Validation Error */

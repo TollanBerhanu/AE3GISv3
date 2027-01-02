@@ -4,6 +4,8 @@ import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { fileName, saveFile } from '@/lib/download';
 import { toast } from '@/ui';
+import { disposeAllSessions } from '@/features/terminal/registry';
+import { restoreTerminals } from '@/features/terminal/restore';
 import { startPolling, stopPolling } from './statusPolling';
 import { linkSyncInFlight } from './linkSync';
 
@@ -132,12 +134,13 @@ export async function loadTopology(id: string): Promise<string | null | undefine
       stopPolling();
       s.clearSelection();
       s.collapseAll();
-      if (s.backendId !== rec.id) { s.closeAllDockTabs(); s.resetTutorialSession(); s.resetDatasetSession(); s.resetExerciseSession(); }
+      if (s.backendId !== rec.id) { disposeAllSessions(); s.closeAllDockTabs(); s.resetTutorialSession(); s.resetDatasetSession(); s.resetExerciseSession(); }
       s.loadTopology(rec.data);
       applyRecord(rec);
       s.clearContainerStatuses();
       s.setActiveJob(null);
       if (rec.status !== 'idle') startPolling(rec.id);
+      if (rec.status === 'deployed') void restoreTerminals(rec.id);
       return rec.id;
     } catch (err) {
       if (api.isUnreachable(err)) {
@@ -270,6 +273,7 @@ export function createNewTopology(name?: string): void {
   stopPolling();
   s.clearSelection();
   s.collapseAll();
+  disposeAllSessions();
   s.clearBackend();
   s.closeAllDockTabs();
   s.resetTutorialSession();

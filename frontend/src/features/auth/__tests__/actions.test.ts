@@ -4,7 +4,6 @@ import { getToken, notifyUnauthorized, setToken } from '@/api/session';
 import { useAppStore } from '@/store';
 import { restoreSession, signIn, signOut } from '../actions';
 
-vi.mock('@/features/terminal/sessions', () => ({ disposeAllSessions: vi.fn() }));
 vi.mock('@/features/deployment/statusPolling', () => ({ stopPolling: vi.fn() }));
 
 const health = (auth_required: boolean, signup_open = false) =>

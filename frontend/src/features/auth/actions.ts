@@ -5,7 +5,7 @@ import * as api from '@/api/client';
 import { clearToken, getToken, setToken, setUnauthorizedHandler } from '@/api/session';
 import { useAppStore } from '@/store';
 import { toast } from '@/ui';
-import { disposeAllSessions } from '@/features/terminal/sessions';
+import { disposeAllSessions } from '@/features/terminal/registry';
 import { stopPolling } from '@/features/deployment/statusPolling';
 import { forgetAnswers } from '@/features/exercises/answers';
 

@@ -70,7 +70,8 @@ export function handleUiAction(action: UiAction, run: { jobId: string; chatId: s
         case 'terminal': {
           const nodeId = typeof action.node === 'string' ? action.node : '';
           const node = findContainer(nodeId);
-          if (node) st.openTerminal({ id: node.id, name: node.name, ip: node.ip || undefined });
+          // Whoever asked for it is still writing in the chat.
+          if (node) st.openTerminal({ id: node.id, name: node.name, ip: node.ip || undefined }, { focus: false });
           return;
         }
         case 'capture':

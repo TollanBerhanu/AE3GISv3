@@ -1,10 +1,23 @@
 import type { DockSlice, DockTab, SliceCreator } from '../types';
 
+/** Close a tab; the one that takes its place is shown. */
+function close(s: DockSlice, id: string): void {
+  const i = s.dockTabs.findIndex((t) => t.id === id);
+  if (i === -1) return;
+  s.dockTabs.splice(i, 1);
+  if (s.activeDockTabId === id) s.activeDockTabId = (s.dockTabs[i] ?? s.dockTabs[i - 1])?.id ?? null;
+}
+
+const terminalTab = (c: { id: string; name: string; ip?: string }): DockTab => ({
+  kind: 'terminal', id: terminalTabId(c.id), containerId: c.id, name: c.name, ip: c.ip,
+});
+
 /** The bottom dock's tabs: terminals, live captures, traffic runs, monitors. */
 export const createDockSlice: SliceCreator<DockSlice> = (set) => ({
   dockTabs: [],
   activeDockTabId: null,
   dockMinimized: false,
+  terminalToFocus: null,
 
   openDockTab: (tab: DockTab) =>
     set((s) => {
@@ -26,31 +39,39 @@ export const createDockSlice: SliceCreator<DockSlice> = (set) => ({
       if (s.activeDockTabId === id || i === -1) s.activeDockTabId = tab.id;
     }, false, 'replaceDockTab'),
 
-  closeDockTab: (id) =>
-    set((s) => {
-      s.dockTabs = s.dockTabs.filter((t) => t.id !== id);
-      if (s.activeDockTabId === id) s.activeDockTabId = s.dockTabs.length ? s.dockTabs[s.dockTabs.length - 1].id : null;
-    }, false, 'closeDockTab'),
+  closeDockTab: (id) => set((s) => close(s, id), false, 'closeDockTab'),
 
   closeAllDockTabs: () => set({ dockTabs: [], activeDockTabId: null }, false, 'closeAllDockTabs'),
 
-  setActiveDockTab: (id) => set({ activeDockTabId: id, dockMinimized: false }, false, 'setActiveDockTab'),
-  setDockMinimized: (dockMinimized) => set({ dockMinimized }, false, 'setDockMinimized'),
-
-  openTerminal: (c) =>
+  setActiveDockTab: (id, { focus = false } = {}) =>
     set((s) => {
-      const id = terminalTabId(c.id);
-      if (!s.dockTabs.some((t) => t.id === id)) s.dockTabs.push({ kind: 'terminal', id, containerId: c.id, name: c.name, ip: c.ip });
       s.activeDockTabId = id;
       s.dockMinimized = false;
+      if (focus) s.terminalToFocus = id;
+    }, false, 'setActiveDockTab'),
+  setDockMinimized: (dockMinimized) => set({ dockMinimized }, false, 'setDockMinimized'),
+
+  openTerminal: (c, { focus = true } = {}) =>
+    set((s) => {
+      const id = terminalTabId(c.id);
+      if (!s.dockTabs.some((t) => t.id === id)) s.dockTabs.push(terminalTab(c));
+      s.activeDockTabId = id;
+      s.dockMinimized = false;
+      if (focus) s.terminalToFocus = id;
     }, false, 'openTerminal'),
 
-  closeTerminal: (containerId) =>
+  restoreTerminals: (containers, { active, minimized } = {}) =>
     set((s) => {
-      const id = terminalTabId(containerId);
-      s.dockTabs = s.dockTabs.filter((t) => t.id !== id);
-      if (s.activeDockTabId === id) s.activeDockTabId = s.dockTabs.length ? s.dockTabs[s.dockTabs.length - 1].id : null;
-    }, false, 'closeTerminal'),
+      const first = s.dockTabs.length === 0;
+      for (const c of containers) if (!s.dockTabs.some((t) => t.id === terminalTabId(c.id))) s.dockTabs.push(terminalTab(c));
+      if (!first || !s.dockTabs.length) return; // one is at work in the dock already
+      s.activeDockTabId = (s.dockTabs.find((t) => t.id === active) ?? s.dockTabs[s.dockTabs.length - 1]).id;
+      s.dockMinimized = !!minimized;
+    }, false, 'restoreTerminals'),
+
+  terminalFocused: () => set({ terminalToFocus: null }, false, 'terminalFocused'),
+
+  closeTerminal: (containerId) => set((s) => close(s, terminalTabId(containerId)), false, 'closeTerminal'),
 });
 
 export const terminalTabId = (containerId: string) => `term:${containerId}`;
