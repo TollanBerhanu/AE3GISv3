@@ -2285,29 +2285,23 @@ secrets `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` and
 
 ## 11. Where this is going
 
-Deferred features, with the seams already in place — see
-[`FUTURE_WORK.md`](../FUTURE_WORK.md):
+What may come next is in the [roadmap](ROADMAP.md). Where some of it would go:
 
-- **More traffic generators** behind `services/traffic_generators.py`: Locust
-  (HTTP load), pcap replay. Everyday traffic (§5.7) leaves out SSH (failed
-  logins would look like an attack), day/night cycles and custom distributions.
-- **Comparisons**: sweeps over image variants, resource limits and hosts; a
-  compare view over benchmark exports (their fingerprints say what differs);
-  a shared-LAN deploy mode (one collision domain per subnet instead of a link
-  per host) as a benchmark variable.
-- **Live runtime stream** replacing `/runtime` polling, built on `events`.
-- **The agent** (§5.11, §6.7) is in: next, conversation compaction for very
-  long chats, per-user token budgets, and pushing a tutor's hint into a
-  student's terminal.
-- More accounts: several classes per instructor (the `classes` table allows
-  it), moving a student to another class, sharing lessons between staff, lab
-  caps per class.
-- Pushing a step to every student's terminal (the live class, §5.7e, has the two
-  sides), firewall editor, and a full container web-UI proxy (a node's
-  HTTP view is already relayable through the backend, see §5.9; a port-publishing
-  proxy for complex apps/websockets is the upgrade).
-- **Prebuilt node images** from CI (GHCR), pulled before falling back to a
-  local build (§5.6).
+- **More traffic generators** belong behind `services/traffic_generators.py`. Everyday
+  traffic (§5.7) leaves out SSH on purpose (failed logins would look like an attack), and
+  has no day/night cycles.
+- **Comparing benchmarks**: an export carries its environment's fingerprint, which says what
+  differs between two. A shared-LAN deploy mode (one collision domain per subnet instead of
+  a link per host) would be one more variable.
+- **A live runtime stream** instead of polling `/runtime` can build on `events`.
+- **The agent** (§5.11, §6.7): shortening very long chats, and a budget per user.
+- **More classes per instructor**: the `classes` table allows it; moving a student changes
+  `users.class_id`.
+- **Pushing a step** to every student's terminal: the live class (§5.7e) has the two sides, and
+  the shells belong to the backend (§7.3).
+- **Full web UIs**: the relay (§5.9) carries simple pages. WebSockets and bigger apps need a
+  proxy that publishes ports.
+- **Prebuilt node images** from CI, pulled before falling back to a local build (§5.6).
 
 > A note on `backend/scripts/`: the read-only mounting its README describes was
 > a ContainerLab feature and is **not** wired to the Kathará engine. The scenario
