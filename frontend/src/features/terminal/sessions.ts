@@ -88,6 +88,9 @@ export function setSessionDeps(next: Partial<SessionDeps> | null): void {
   deps = next ? { ...defaultDeps, ...next } : defaultDeps;
 }
 
+/** Programs that take the whole screen and have a shell on it. */
+const MULTIPLEXER = /(?:^|[\s;&|(])(?:tmux|screen|byobu|zellij)(?:[\s;]|$)/;
+
 export class TerminalSessionHandle {
   readonly tabId: string;
   readonly containerId: string;
@@ -119,6 +122,8 @@ export class TerminalSessionHandle {
   private integrated = false;
   /** A command holds the shell (between a start and the prompt coming back). */
   private busy = false;
+  /** What has the whole screen is a multiplexer: commands typed into it reach a shell. */
+  private shellInside = false;
   private lastExit: number | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   /** Lines of the tracked run still to type, each once the shell asks for it: typed
@@ -137,6 +142,7 @@ export class TerminalSessionHandle {
     this.wrapper.style.height = '100%';
     this.wrapper.style.width = '100%';
     this.term.onData((d) => this.onInput(d));
+    this.term.buffer?.onBufferChange?.((b) => { if (b.type === 'normal') this.shellInside = false; });
     this.term.onResize(() => this.sendResize());
     // Consumed here, so the markers are never drawn.
     this.term.parser?.registerOscHandler(OSC_SHELL, (data) => { this.onMarker(data); return true; });
@@ -208,6 +214,7 @@ export class TerminalSessionHandle {
   /** Type `text` into the shell and press Enter, as if the user had. False when not connected. */
   runCommand(text: string): boolean {
     if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    if (!this.wholeScreen()) this.shellInside = MULTIPLEXER.test(text);
     this.term.input(prepareCommand(text, this.term.modes.bracketedPasteMode), true);
     return true;
   }
@@ -216,9 +223,13 @@ export class TerminalSessionHandle {
    *  shell will report it; 'sent' when it can't (no prompt markers, or the
    *  command went to whatever already holds the shell, e.g. an open ssh);
    *  'offline' when not connected; 'taken' when a program has the whole screen (vim, less):
-   *  nothing is typed into it. `onEnd` is only called for 'tracked'. */
-  runTracked(text: string, onEnd: (end: RunEnd) => void): 'tracked' | 'sent' | 'offline' | 'taken' {
-    if (this.term.buffer?.active.type === 'alternate') return 'taken';
+   *  nothing is typed into it, unless it is one with a shell inside (tmux, which `anyway`
+   *  says of one started by hand). `onEnd` is only called for 'tracked'. */
+  runTracked(text: string, onEnd: (end: RunEnd) => void, { anyway = false } = {}): 'tracked' | 'sent' | 'offline' | 'taken' {
+    if (this.wholeScreen()) {
+      this.shellInside ||= anyway;
+      if (!this.shellInside) return 'taken';
+    }
     // The prompt is already back from the last command: don't wait out the settle.
     if (this.idleTimer) this.settleIdle();
     if (!this.integrated || this.busy) return this.runCommand(text) ? 'sent' : 'offline';
@@ -229,6 +240,10 @@ export class TerminalSessionHandle {
     this.setBusy(true);
     this.pending = rest;
     return 'tracked';
+  }
+
+  private wholeScreen(): boolean {
+    return this.term.buffer?.active.type === 'alternate';
   }
 
   /** Type the tracked run's next line; false when that was all. */

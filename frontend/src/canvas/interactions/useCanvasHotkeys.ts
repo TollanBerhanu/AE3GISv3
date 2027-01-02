@@ -25,9 +25,10 @@ export function useCanvasHotkeys(h: CanvasHotkeyHandlers) {
   const { fitView, zoomIn, zoomOut } = useReactFlow();
   useEffect(() => {
     // Where they clicked last. A browser leaves the focus on the page itself when what had
-    // it goes away, and what is typed next is still meant for the panel it was in.
-    let elsewhere = false;
-    const onPress = (e: PointerEvent) => { elsewhere = !!(e.target as Element | null)?.closest?.(`[${OWN_KEYS}]`); };
+    // it goes away, and what is typed next is still meant for the panel it was in, while
+    // that is there.
+    let panel: Element | null = null;
+    const onPress = (e: PointerEvent) => { panel = (e.target as Element | null)?.closest?.(`[${OWN_KEYS}]`) ?? null; };
     const onKey = (e: KeyboardEvent) => {
       if (isEditableTarget(e) && !passesTerminal(e)) return;
       const mod = hasMod(e);
@@ -44,7 +45,7 @@ export function useCanvasHotkeys(h: CanvasHotkeyHandlers) {
       if (mod && (key === '=' || key === '+')) { e.preventDefault(); void zoomIn(); return; }
       if (mod && key === '-') { e.preventDefault(); void zoomOut(); return; }
       if (mod && key === '0') { e.preventDefault(); void fitView({ ...FIT, duration: 200 }); return; }
-      if (mod || e.altKey || (elsewhere && e.target === document.body)) return;
+      if (mod || e.altKey || (panel?.isConnected && e.target === document.body)) return;
 
       switch (key) {
         case 'delete':

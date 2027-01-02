@@ -111,6 +111,16 @@ describe('LibraryRoute', () => {
     expect(screen.queryByRole('columnheader', { name: 'Instructor' })).not.toBeInTheDocument();
   });
 
+  it('gives an admin every class back after Live, which is about one', async () => {
+    signIn('admin');
+    const tab = (name: string) => act(async () => { fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0 }); });
+    await renderLibrary('/?s=students');
+    await tab('Live');
+    expect(search()).toBe('?s=students&i=tess&live=1');
+    await tab('Everyone');
+    expect(search()).toBe('?s=students');
+  });
+
   it('shows an admin every class, with an Instructor column', async () => {
     signIn('admin');
     vi.mocked(api.listStudents).mockResolvedValue({ max_labs: 1, students: [student('alice'), student('dana', { id: 'root', username: 'root' })] });

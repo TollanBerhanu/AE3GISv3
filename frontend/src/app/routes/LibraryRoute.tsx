@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   Activity, Boxes, ClipboardCheck, Copy, EyeOff, FilePlus2, FolderOpen, GraduationCap, LayoutTemplate, List,
@@ -123,6 +123,8 @@ export function LibraryRoute() {
 
   // The class on screen: an admin may look at somebody else's.
   const classOf = mode === 'admin' && loc.instructor && loc.instructor !== user?.id ? loc.instructor : null;
+  // Live is about one class and picks one by itself: that is no filter on everyone.
+  const picked = useRef(false);
   const cls = useClass({
     enabled: canManageClass,
     instructor: classOf,
@@ -495,7 +497,12 @@ export function LibraryRoute() {
           aside={loc.live ? undefined : `${inScope.length} student${inScope.length === 1 ? '' : 's'} · ${runningStudents} running · ${maxLabs > 0 ? `max ${maxLabs} lab${maxLabs === 1 ? '' : 's'} each` : 'no lab limit'}`}
           actions={oneClass ? <ClassBar cls={cls} /> : undefined}
         />
-        <Tabs value={loc.live ? 'live' : 'list'} onValueChange={(v) => loc.go('students', { instructor: loc.instructor ?? (v === 'live' ? classToWatch(lib.staff, user?.id) : null), live: v === 'live' })}>
+        <Tabs value={loc.live ? 'live' : 'list'} onValueChange={(v) => {
+          const live = v === 'live';
+          const instructor = live ? loc.instructor ?? classToWatch(lib.staff, user?.id) : picked.current ? null : loc.instructor;
+          picked.current = live && !loc.instructor;
+          loc.go('students', { instructor, live });
+        }}>
           <TabsList aria-label="Students">
             <TabsTrigger value="list"><List /> Everyone</TabsTrigger>
             <TabsTrigger value="live"><Radio /> Live</TabsTrigger>
@@ -507,7 +514,7 @@ export function LibraryRoute() {
               size="sm"
               aria-label="Class"
               value={loc.instructor ?? (loc.live ? user?.id ?? 'all' : 'all')}
-              onValueChange={(v) => loc.setInstructor(v === 'all' ? null : v)}
+              onValueChange={(v) => { picked.current = false; loc.setInstructor(v === 'all' ? null : v); }}
               options={[
                 // A pause or a message is for one class.
                 ...(loc.live ? [] : [{ value: 'all', label: 'Every class' }]),

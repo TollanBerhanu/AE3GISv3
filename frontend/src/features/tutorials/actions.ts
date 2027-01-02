@@ -33,8 +33,9 @@ export function runBlocker(): string | null {
 
 /** Type a command cell into its node's terminal and press Enter. Resolves
  *  true once sent (it does not wait for the command to finish). `follow`: the keyboard
- *  goes to the terminal too, for whoever clicked and types on there. */
-export async function runTutorialCell(tutorialId: string, cellId: string, { follow = false } = {}): Promise<boolean> {
+ *  goes to the terminal too, for whoever clicked and types on there. `anyway`: also into a
+ *  program that has the whole screen. */
+export async function runTutorialCell(tutorialId: string, cellId: string, { follow = false, anyway = false } = {}): Promise<boolean> {
   const st = useAppStore.getState();
   const cell = (st.topology as TopologyData).tutorials?.find((t) => t.id === tutorialId)?.cells.find((c) => c.id === cellId);
   if (cell?.kind !== 'command' || !cell.command.trim()) return false;
@@ -59,14 +60,18 @@ export async function runTutorialCell(tutorialId: string, cellId: string, { foll
         const key = `${tutorialId}:${cellId}`;
         const stopped = stopping.delete(key);
         useAppStore.getState().setCellStatus(tutorialId, cellId, end ? { state: 'done', exit: end.exit, ...(stopped ? { stopped } : {}) } : { state: 'sent' });
-      })
+      }, { anyway })
     : 'offline';
   if (sent === 'offline') {
     toast.error(`Couldn't reach ${node.name}'s shell`, { description: 'Check the terminal tab for details.' });
     return false;
   }
   if (sent === 'taken') {
-    toast.warning(`${node.name}'s terminal is showing a program, such as an editor`, { description: 'The command would be typed into it. Leave the program first, then run the step.' });
+    toast.warning(`${node.name}'s terminal is showing a program, such as an editor`, {
+      description: 'The command would be typed into it. Leave the program first, then run the step.',
+      // tmux, started by hand, looks the same from here.
+      action: { label: 'Type it anyway', onClick: () => void runTutorialCell(tutorialId, cellId, { follow, anyway: true }) },
+    });
     return false;
   }
   const after = useAppStore.getState();
