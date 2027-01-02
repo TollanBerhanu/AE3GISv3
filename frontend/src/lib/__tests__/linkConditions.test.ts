@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { TopologyData } from '@/types/topology';
-import twoSubnets from '../../../../backend/presets/two-subnet-demo.json';
 import { CONDITION_CHOICES, CONDITION_PRESETS, conditionChanges, conditionsLabel, presetOf, withConditions } from '../linkConditions';
+
+// Not an import: the image is built (and type-checked) from the frontend alone.
+const [twoSubnets] = Object.values(import.meta.glob<{ topology: { tutorials: { cells: { source?: string }[] }[] } }>('../../../../backend/presets/two-subnet-demo.json', { eager: true }));
 
 const wan = CONDITION_PRESETS[0].conditions;
 
