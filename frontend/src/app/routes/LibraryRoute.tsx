@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
-  Activity, Boxes, ClipboardCheck, Copy, EyeOff, FilePlus2, FolderOpen, GraduationCap, LayoutTemplate, MessageSquare, Plus, RefreshCw, RotateCcw,
-  SearchX, Server, ShieldCheck, Square, Trash2, UserPlus, Users,
+  Activity, Boxes, ClipboardCheck, Copy, EyeOff, FilePlus2, FolderOpen, GraduationCap, LayoutTemplate, List,
+  MessageSquare, Plus, Radio, RefreshCw, RotateCcw, SearchX, Server, ShieldCheck, Square, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import * as api from '@/api/client';
 import { createNewTopology, forgetTopology } from '@/features/deployment/actions';
 import { ProgressSheet } from '@/features/exercises/ProgressSheet';
+import { LiveClass } from '@/features/class/live/LiveClass';
+import { InstructorButton } from '@/features/class/now/InstructorButton';
 import {
-  Button, Dialog, DropdownMenuItem, DropdownMenuSeparator, EmptyState, IconButton, Select, Spinner, Switch, Tooltip, toast,
+  Button, Dialog, DropdownMenuItem, DropdownMenuSeparator, EmptyState, IconButton, Select, Spinner, Switch, Tooltip, toast, Tabs, TabsList, TabsTrigger,
 } from '@/ui';
 import { AppearanceMenu } from '@/shell/AppearanceMenu';
 import { AgentButton } from '@/features/agent/AgentButton';
@@ -447,7 +449,7 @@ export function LibraryRoute() {
       }
       return (
         <>
-          <StudentHeader row={row} cls={cls} showInstructor={allClasses} onBack={() => loc.go('students', { instructor: loc.instructor })} />
+          <StudentHeader row={row} cls={cls} showInstructor={allClasses} onBack={() => loc.go('students', { instructor: loc.instructor, live: loc.live })} />
           {toolbar()}
           {collection(row.topologies, studentItem, {
             empty: <EmptyState icon={<FolderOpen />} title="No topologies yet" description={`${row.username} has not started a lesson or made a topology.`} className={EMPTY} />,
@@ -463,30 +465,37 @@ export function LibraryRoute() {
     const maxLabs = cls.students?.max_labs ?? 0;
     const started = lesson ? inScope.filter((s) => lessonCopy(s, lesson.id)).length : 0;
     const lessonRunning = lesson ? lib.lessonStats.get(lesson.id)?.running ?? 0 : 0;
-    const teachers = lib.staff.filter((m) => m.studentCount > 0 || m.id === loc.instructor);
+    const teachers = lib.staff.filter((m) => m.studentCount > 0 || m.id === loc.instructor || (loc.live && m.id === user?.id));
     return (
       <>
         <SectionHeader
           section="students"
           mode={mode}
-          aside={`${inScope.length} student${inScope.length === 1 ? '' : 's'} · ${runningStudents} running · ${maxLabs > 0 ? `max ${maxLabs} lab${maxLabs === 1 ? '' : 's'} each` : 'no lab limit'}`}
+          aside={loc.live ? undefined : `${inScope.length} student${inScope.length === 1 ? '' : 's'} · ${runningStudents} running · ${maxLabs > 0 ? `max ${maxLabs} lab${maxLabs === 1 ? '' : 's'} each` : 'no lab limit'}`}
           actions={<ClassBar cls={cls} />}
         />
+        <Tabs value={loc.live ? 'live' : 'list'} onValueChange={(v) => loc.go('students', { instructor: loc.instructor, live: v === 'live' })}>
+          <TabsList aria-label="Students">
+            <TabsTrigger value="list"><List /> Everyone</TabsTrigger>
+            <TabsTrigger value="live"><Radio /> Live</TabsTrigger>
+          </TabsList>
+        </Tabs>
         <LibraryToolbar q={loc.q} onQuery={loc.setQuery} placeholder="Search students">
           {allClasses && teachers.length > 0 ? (
             <Select
               size="sm"
               aria-label="Class"
-              value={loc.instructor ?? 'all'}
+              value={loc.instructor ?? (loc.live ? user?.id ?? 'all' : 'all')}
               onValueChange={(v) => loc.setInstructor(v === 'all' ? null : v)}
               options={[
-                { value: 'all', label: 'Every class' },
+                // A pause or a message is for one class.
+                ...(loc.live ? [] : [{ value: 'all', label: 'Every class' }]),
                 ...teachers.map((m) => ({ value: m.id, label: m.id === user?.id ? `${m.username} (you)` : m.username, group: 'Class of' })),
               ]}
               className="w-auto max-w-60 min-w-36"
             />
           ) : null}
-          {lib.lessons.length > 0 ? (
+          {lib.lessons.length > 0 && !loc.live ? (
             <Select
               size="sm"
               aria-label="Follow a lesson"
@@ -496,9 +505,17 @@ export function LibraryRoute() {
               className="w-auto max-w-80 min-w-44"
             />
           ) : null}
-          {lesson ? <span className="text-xs text-fg-muted">{started} of {inScope.length} started · {lessonRunning} running</span> : null}
+          {lesson && !loc.live ? <span className="text-xs text-fg-muted">{started} of {inScope.length} started · {lessonRunning} running</span> : null}
         </LibraryToolbar>
-        {inScope.length === 0 ? (
+        {loc.live ? (
+          <LiveClass
+            key={loc.instructor ?? 'mine'}
+            instructor={loc.instructor && loc.instructor !== user?.id ? loc.instructor : null}
+            q={loc.q}
+            onStudent={(id) => loc.go('students', { student: id, instructor: loc.instructor, live: true })}
+            onLab={open}
+          />
+        ) : inScope.length === 0 ? (
           cls.students === null
             ? <div className="flex justify-center py-10"><Spinner /></div>
             : <EmptyState icon={<Users />} title="No students yet" description="Open Class settings to let students join, then share the join code." className={EMPTY} />
@@ -655,6 +672,7 @@ export function LibraryRoute() {
           >
             <RefreshCw />
           </IconButton>
+          <InstructorButton />
           <AgentButton />
           <AppearanceMenu />
           <UserMenu />

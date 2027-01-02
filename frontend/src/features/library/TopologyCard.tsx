@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/time';
 
 const STATUS_TONE: Record<string, 'success' | 'neutral' | 'warning' | 'danger'> = {
-  deployed: 'success', idle: 'neutral', deploying: 'warning', destroying: 'warning', error: 'danger',
+  deployed: 'success', idle: 'neutral', deploying: 'warning', destroying: 'warning', error: 'danger', paused: 'warning',
 };
 
 export function StatusBadge({ status }: { status: string }) {

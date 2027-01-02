@@ -5,6 +5,7 @@ import { restoreSession } from '@/features/auth/actions';
 import { ChoosePasswordScreen } from '@/features/auth/ChoosePasswordScreen';
 import { installImageRefresh } from '@/features/images/imagePolling';
 import { AgentFrame } from '@/features/agent/AgentFrame';
+import { ClassNow } from '@/features/class/now/ClassNow';
 import { Spinner } from '@/ui';
 
 const RETRY_MS = 3000;
@@ -57,6 +58,7 @@ export function RequireAuth() {
   return (
     <AgentFrame>
       <Outlet />
+      <ClassNow />
     </AgentFrame>
   );
 }

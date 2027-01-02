@@ -19,6 +19,7 @@ import { openExercisesPanel } from '@/features/exercises/actions';
 import { useCan } from '@/lib/permissions';
 import { RecordChips } from '@/features/topology/SourceBanner';
 import { AgentButton } from '@/features/agent/AgentButton';
+import { InstructorButton } from '@/features/class/now/InstructorButton';
 import { AppearanceMenu } from './AppearanceMenu';
 import { DemoBadge } from './DemoBadge';
 import { UserMenu } from './UserMenu';
@@ -180,6 +181,7 @@ export function TopBar({ onSave, onExport, onExportLab, onDeploy, onDestroy, onD
           </div>
         )}
         <Separator orientation="vertical" className="mx-1 hidden h-5 @2xl:block" />
+        <InstructorButton />
         <AgentButton />
         <span className="hidden @2xl:contents"><AppearanceMenu /></span>
         <UserMenu />
