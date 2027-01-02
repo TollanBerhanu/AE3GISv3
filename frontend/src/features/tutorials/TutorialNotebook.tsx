@@ -3,6 +3,8 @@ import { BookOpen, Check, ChevronDown, ChevronUp, Copy, Ellipsis, Pencil, Plus, 
 import { undo, useAppStore } from '@/store';
 import { useAppShallow } from '@/store/selectors';
 import type { Tutorial, TutorialCell } from '@/types/topology';
+import { AgentMark } from '@/features/agent/AgentMark';
+import { askAgent } from '@/features/agent/actions';
 import { useAgentStore } from '@/features/agent/agentStore';
 import { pausesTutor } from '@/features/exercises/model';
 import { nodesOf } from '@/features/monitor/selection';
@@ -130,6 +132,7 @@ export function TutorialNotebook({ tutorial, onSave }: { tutorial: Tutorial; onS
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {author ? <DropdownMenuItem onSelect={() => { const id = st().duplicateTutorial(tutorial.id); if (id) st().openTutorial(id); }}><Copy /> Duplicate</DropdownMenuItem> : null}
+              {author && mode === 'full' ? <DropdownMenuItem onSelect={() => askAgent(`Draft an exercise that checks what the tutorial “${tutorial.title}” teaches`)}><AgentMark /> Draft an exercise from it…</DropdownMenuItem> : null}
               <DropdownMenuItem onSelect={() => st().resetTutorialProgress(tutorial.id)} disabled={!progress.run}><RotateCcw /> Reset progress</DropdownMenuItem>
               {author ? (
                 <>

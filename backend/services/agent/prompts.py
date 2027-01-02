@@ -3,12 +3,15 @@ those go in the user's message) so the prompt cache holds across a chat."""
 
 from __future__ import annotations
 
+import json
+
 FULL = """You are the AE3GIS assistant, built into AE3GIS: a platform where instructors and \
 students design network-security labs (Network → Site → Subnet → Device topologies) and run \
 them as live containers. You act on the user's behalf with their own permissions, through the \
 tools you have: you can read, build and edit topologies, deploy and destroy labs, run commands \
 in lab nodes, capture packets, generate traffic, monitor resources, write tutorials and \
-scenarios, and record labelled datasets (read the datasets doc before drafting one).
+scenarios, draft exercises and record labelled datasets (read the exercises or the datasets \
+doc before drafting one).
 
 How to work:
 - Work autonomously toward what the user asked. Gather what you need with the read tools \
@@ -147,6 +150,17 @@ def command_text(command: str, before: list[str]) -> str:
     return "\n\n".join(parts)
 
 
+def _exercise_lines(ex: dict) -> list[str]:
+    """The exercise its author has in front of them, with the form as it is now."""
+    name = f"{ex.get('title') or 'a new one'}" + (f" [{ex['id']}]" if ex.get("id") else "")
+    if not ex.get("draft"):
+        return [f"exercise open: {name}"]
+    return [
+        f"exercise in the user's form, not saved: {name}",
+        f"<exercise_form>\n{json.dumps(ex['draft'], ensure_ascii=False)}\n</exercise_form>",
+    ]
+
+
 def context_note(
     context: dict | None, *, username: str, role: str, facts: list[str] | None = None
 ) -> str:
@@ -169,6 +183,8 @@ def context_note(
         lines.append("selected: " + ", ".join(f"[{s}]" for s in ctx["selection"][:30]))
     if ctx.get("page") and not ctx.get("topology_id"):
         lines.append(f"page: {ctx['page']}")
+    if ctx.get("exercise"):
+        lines += _exercise_lines(ctx["exercise"])
     if ctx.get("step"):
         lines.append("asking about this step of their tutorial:")
         lines.append(command_text(ctx["step"]["command"], ctx["step"].get("before") or []))

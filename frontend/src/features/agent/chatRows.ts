@@ -39,7 +39,7 @@ export function buildRows(messages: api.AgentMessage[], results: Map<number, Map
       for (const call of calls) {
         const result = results.get(m.seq)?.get(call.id);
         const step = { seq: m.seq, call };
-        if (result && !result.is_error) {
+        if (result && !result.is_error && call.name !== 'draft_exercise') { // that one has a button
           run.push(step);
         } else {
           flush();

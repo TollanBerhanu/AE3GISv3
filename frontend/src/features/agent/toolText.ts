@@ -26,7 +26,10 @@ const LABELS: Record<string, string> = {
   start_monitor: 'Start monitor',
   monitor_snapshot: 'Read monitor',
   get_tutorial: 'Read tutorial',
-  get_exercises: 'Read exercise',
+  get_exercises: 'Read exercises',
+  read_exercise: 'Read exercise',
+  draft_exercise: 'Draft exercise',
+  test_exercise: 'Test exercise',
   read_docs: 'Read docs',
   publish_topology: 'Publish',
   list_images: 'List images',
@@ -61,6 +64,9 @@ export function describeCall(name: string, input: unknown): string {
     }
     case 'read_docs':
       return String(a.topic || 'topics');
+    case 'draft_exercise':
+    case 'test_exercise':
+      return String((a.exercise as { title?: unknown } | undefined)?.title ?? '');
     case 'create_topology':
       return String(a.name ?? '');
     case 'start_capture': {

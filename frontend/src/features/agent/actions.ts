@@ -4,6 +4,8 @@ import * as api from '@/api/client';
 import { useAppStore } from '@/store';
 import { toast } from '@/ui';
 import { saveTopology } from '@/features/deployment/actions';
+import { toldAgent } from '@/features/exercises/actions';
+import { cleaned, draftDirty } from '@/features/exercises/model';
 import { useAgentStore } from './agentStore';
 import { followRun, resync, unfollow } from './stream';
 
@@ -23,12 +25,29 @@ export function buildContext(pathname = window.location.pathname): api.AgentCont
   const scope: Record<string, string> = {};
   if (m[2]) scope.site_id = m[2];
   if (m[3]) scope.subnet_id = m[3];
+  const exercise = openExercise();
   return {
     topology_id: st.backendId,
     topology_name: st.backendName ?? st.topology.name ?? null,
     scope,
     selection: st.selection.nodeIds.slice(0, 50),
+    ...(exercise ? { exercise } : {}),
   };
+}
+
+/** The exercise its author has open, with the form as it is while that isn't saved. */
+function openExercise(): api.AgentContext['exercise'] {
+  const { exerciseDraft: draft, exercisesOpen, exercises, activeExerciseId } = useAppStore.getState();
+  if (useAgentStore.getState().status?.mode !== 'full') return undefined;
+  if (draft && draftDirty(draft)) return { id: draft.id, title: draft.value.title, draft: cleaned(draft.value) };
+  const open = exercises.find((e) => e.id === (draft ? draft.id : exercisesOpen ? activeExerciseId : null));
+  return open ? { id: open.id, title: open.title } : undefined;
+}
+
+/** Open a new chat with a message ready to send, for whoever wants to change it first. */
+export function askAgent(text: string): void {
+  useAppStore.getState().openAgentChat(null);
+  useAgentStore.getState().setDraft(text);
 }
 
 export async function loadAgentStatus(): Promise<api.AgentStatus | null> {
@@ -103,6 +122,7 @@ export async function sendMessage(chatId: string | null, text: string, under?: S
     }
     const chatIdNow = id;
     store.patchChat(chatIdNow, () => ({ sending: text, error: null }));
+    toldAgent(useAppStore.getState().exerciseDraft?.value ?? null);
     const res = await api.sendAgentMessage(chatIdNow, text, under ? { ...buildContext(), step: under.step } : buildContext());
     const s = useAgentStore.getState();
     s.addMessage(chatIdNow, res.message);

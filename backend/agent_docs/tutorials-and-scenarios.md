@@ -21,8 +21,8 @@ Both live inside the topology and are edited with `edit_topology`.
 ## Exercises (goals without the steps)
 - An instructor can add **exercises** to a topology: goals students reach in their
   own lab, with a clock, optional hints and checks by the server. They are not in
-  the topology's JSON and no tool writes them: send the instructor to the
-  Exercises panel (More → Exercises…).
+  the topology's JSON, so `edit_topology` can't write them. For staff there is
+  `draft_exercise`, which fills their form for them to review (the `exercises` doc).
 - `get_exercises` lists the titles, the goals and which are met. It never has
   checks, answers or hints. Don't tell a student how a goal is checked, and
   don't give the solution: help them think.

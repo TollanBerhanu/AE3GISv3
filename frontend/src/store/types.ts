@@ -382,6 +382,8 @@ export interface ExerciseDraft {
   version: number;
   value: ExerciseInput;
   opened: ExerciseInput;
+  /** The agent wrote it, and nobody saved it yet. */
+  byAgent?: boolean;
 }
 
 /** The Exercises section. The exercises are the server's (never the saved

@@ -213,7 +213,8 @@ containerd image store, and the deploy's `images` step has already ensured them.
 
 ### The agent (`services/agent/`, ARCHITECTURE §5.11)
 One curated tool layer, two transports. `tools/` (~35 tools, datasets'
-draft/record/report among them: an async handler
+draft/record/report and exercises' read/draft/test (a draft only ever lands in the
+author's form) among them: an async handler
 over a pydantic input, a `tier` tutor|full|admin, a `risk` read|write|risky, a
 `surface` all|app) calls the services and the plain checks in `api/access.py`,
 never its own permission logic; `tools_for(identity, mode)` is the caller's
@@ -525,7 +526,8 @@ accepted answer or an unopened hint).
   never kept in the browser). Exercises: `features/exercises` (ARCHITECTURE
   §6.9; `useExercises` keeps them current, `model.ts` is the pure part):
   Start, goals, Check my work, Submit, a clock; `useLessonStart` opens what a
-  lesson has when it opens; the author's form, the class's progress and the AI student's report (`aiTry.ts`). Benchmarks
+  lesson has when it opens; the author's form, the class's progress and the AI student's report (`aiTry.ts`); `takeAgentDraft` puts an
+  exercise the agent drafted into the form, unsaved, never over what it didn't know of. Benchmarks
   have no UI on main: run and read them headless (`./bench.sh`).
   Datasets: `features/datasets` (ARCHITECTURE §6.8; staff): recipes in
   `topology.datasets`, stored as the API's `DatasetRecipe` (undoable,
