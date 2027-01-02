@@ -94,6 +94,8 @@ Before you publish:
 
 Students never receive the checks, the accepted answers or hints they haven't opened.
 
+![An exercise as a student sees it](images/exercise.png)
+
 ### Values of their own
 
 An answer that is the same for everyone gets passed around. Under **More options** →
@@ -121,7 +123,11 @@ and the labs they submitted stay with you.
 ## During class
 
 **Students** → **Live** lists who is here, what each is working on and who needs you first:
-those who asked for help, and those who seem stuck, with the reason. From there you can:
+those who asked for help, and those who seem stuck, with the reason.
+
+![The live class: kim asked for help, jordan is halfway, sam's work can be read](images/live-class.png)
+
+From there you can:
 
 - open a student's lab and type in its terminals with them;
 - write to one student or to the whole class;
@@ -144,6 +150,8 @@ column per goal, the first try or the latest. Open a row to:
 - see how long each goal took, how often they tried and which hints they opened;
 - **Open lab**: the lab as it was when they submitted it, in a copy of your own. Files and
   settings are there; programs they had started are not.
+
+![A student's work in the results, with a comment on the last answer](images/results.png)
 
 **Download** writes everything to a CSV for your spreadsheet.
 

@@ -7,12 +7,12 @@ with a real terminal. AE3GIS is made for teaching network and industrial-control
 from "how does a packet cross a router" to the attack on Ukraine's power grid, rebuilt as a
 lab that students defend.
 
-![A plant network in the editor, with its tutorial and a terminal](docs/images/editor.png)
+![A plant network in the editor: live traffic on its links, a tutorial beside it, and the terminal its steps run in](docs/images/editor.png)
 
 - **Build** networks of sites, subnets and devices: routers, switches, firewalls, PLCs,
   HMIs, historians, attackers. Use the images that come with it or your own from Docker Hub.
-- **Watch** them work: capture packets, follow live traffic, make links slow or lossy,
-  record CPU and memory.
+- **Watch** them work: capture packets, follow live traffic and the values a PLC reports,
+  make links slow or lossy, record CPU and memory.
 - **Teach** with tutorials that run in the lab's own terminals, and with exercises that
   AE3GIS checks in each student's lab.
 - **Run a class**: every student gets a lab of their own, and you see who needs help.
@@ -20,6 +20,8 @@ lab that students defend.
   and pcaps.
 - **Ask an AI agent** to build, explain or troubleshoot a lab, or let it tutor students
   without giving answers away (optional, off by default).
+
+![An exercise: three of six goals met, checked in the student's own lab](docs/images/exercise.png)
 
 Labs run on [Kathara](https://www.kathara.org) and plain Docker, on Linux and macOS, Apple
 silicon included, without `sudo` or privileged containers.
@@ -59,6 +61,11 @@ them first.
 4. Try the exercise next to it. It names goals instead of steps, and checks them in your lab.
 5. Right-click a link to capture its packets or make it slow, or a device to open a terminal.
    **Destroy** removes the lab and can save it first.
+
+On a link that speaks Modbus or IEC-104, a capture also shows what the devices report and who
+changed it, here in the plant of the Industroyer preset:
+
+![A capture's Values tab: the engineering workstation closed the breaker](docs/images/values.png)
 
 The three ICS presets are the next step up. Each has a guide for the classroom:
 [Industroyer and IEC-104](docs/ics-scenarios/scenario-b-classroom-walkthrough.md),
