@@ -1,7 +1,7 @@
 import { ChevronLeft, KeyRound, MoreHorizontal, ShieldCheck, Trash2, UserRound, Users } from 'lucide-react';
 import type { TopologySummary } from '@/api/client';
 import {
-  Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton,
+  Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, Tooltip,
 } from '@/ui';
 import { ago } from '@/lib/time';
 import { ROLE_LABEL, ROLE_TONE } from '@/lib/roles';
@@ -26,7 +26,11 @@ function Tags({ row }: { row: StaffRow }) {
   return (
     <>
       <Badge tone={ROLE_TONE[row.role]}>{ROLE_LABEL[row.role]}</Badge>
-      {row.envManaged ? <Badge tone="outline" title="Its password is set by AE3GIS_ADMIN_PASSWORD">environment</Badge> : null}
+      {row.envManaged ? (
+        <Tooltip content="This account comes from the settings AE3GIS starts with. Its password is changed there (AE3GIS_ADMIN_PASSWORD), and it can’t be removed here." className="max-w-72">
+          <Badge tone="outline" tabIndex={0}>environment</Badge>
+        </Tooltip>
+      ) : null}
       {row.mustChangePassword ? <Badge tone="warning" title="Has not replaced the temporary password yet">temporary password</Badge> : null}
     </>
   );
@@ -35,7 +39,6 @@ function Tags({ row }: { row: StaffRow }) {
 /** Reset password, change role, remove. Nothing for yourself or the environment's admin. */
 function StaffMenu({ row, staff, meId }: { row: StaffRow; staff: StaffState; meId: string | null | undefined }) {
   if (row.id === meId || row.envManaged) return null;
-  const other = row.role === 'admin' ? 'instructor' : 'admin';
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -43,9 +46,9 @@ function StaffMenu({ row, staff, meId }: { row: StaffRow; staff: StaffState; meI
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
         <DropdownMenuItem onSelect={() => staff.setPending({ kind: 'reset', member: row })}><KeyRound /> Reset password…</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => staff.setRole(row, other)}>
-          {other === 'admin' ? <><ShieldCheck /> Make admin</> : <><UserRound /> Make instructor</>}
-        </DropdownMenuItem>
+        {row.role === 'admin'
+          ? <DropdownMenuItem onSelect={() => staff.setRole(row, 'instructor')}><UserRound /> Make instructor</DropdownMenuItem>
+          : <DropdownMenuItem onSelect={() => staff.setPending({ kind: 'admin', member: row })}><ShieldCheck /> Make admin…</DropdownMenuItem>}
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="danger" onSelect={() => staff.setPending({ kind: 'remove', member: row })}><Trash2 /> Remove…</DropdownMenuItem>
       </DropdownMenuContent>

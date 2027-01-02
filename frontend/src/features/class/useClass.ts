@@ -10,18 +10,22 @@ export type ClassPending =
   | { kind: 'reset'; student: { id: string; username: string } }
   | { kind: 'password'; student: string; password: string };
 
-/** The caller's class (sign-up, join code) and their students (an admin:
- *  every student), and what can be done to them. Loads once when enabled,
- *  then polls while `polling`. */
-export function useClass({ enabled, polling, onChanged }: {
+/** A class (sign-up, join code) and the caller's students (an admin: every
+ *  student), and what can be done to them. Loads once when enabled, then
+ *  polls while `polling`. */
+export function useClass({ enabled, instructor, polling, onChanged }: {
   /** Accounts on, as staff. */
   enabled: boolean;
+  /** An admin with another staff member's class on screen; null: the caller's own. */
+  instructor: string | null;
   /** The class is on screen. */
   polling: boolean;
   /** After a student was removed (the library refreshes). */
   onChanged?: () => void;
 }) {
-  const [settings, setSettings] = useState<api.ClassSettings | null>(null);
+  const [loaded, setLoaded] = useState<{ of: string | null; settings: api.ClassSettings } | null>(null);
+  // Never one class's code over another's students.
+  const settings = loaded?.of === instructor ? loaded.settings : null;
   const [students, setStudents] = useState<api.Students | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [pending, setPending] = useState<ClassPending | null>(null);
@@ -30,15 +34,15 @@ export function useClass({ enabled, polling, onChanged }: {
 
   const refresh = useCallback(async () => {
     try {
-      const [c, s] = await Promise.all([api.getClassSettings(), api.listStudents()]);
-      setSettings(c);
+      const [c, s] = await Promise.all([api.getClassSettings(instructor), api.listStudents()]);
+      setLoaded({ of: instructor, settings: c });
       setStudents(s);
       failed.current = false;
     } catch (err) {
       if (!failed.current) toast.error('Could not load the class', { description: api.errorMessage(err) });
       failed.current = true;
     }
-  }, []);
+  }, [instructor]);
 
   useEffect(() => {
     if (enabled) void refresh();
@@ -62,6 +66,9 @@ export function useClass({ enabled, polling, onChanged }: {
     }
   };
 
+  const change = (key: string, patch: Parameters<typeof api.updateClassSettings>[0], failure: string) =>
+    void run(key, async () => setLoaded({ of: instructor, settings: await api.updateClassSettings(patch, instructor) }), failure);
+
   return {
     settings,
     students,
@@ -69,12 +76,9 @@ export function useClass({ enabled, polling, onChanged }: {
     pending,
     setPending,
     refresh,
-    setSignup: (signup_open: boolean) =>
-      void run('signup', async () => setSettings(await api.updateClassSettings({ signup_open })), 'Could not change sign-up'),
-    setTutor: (tutor_enabled: boolean) =>
-      void run('tutor', async () => setSettings(await api.updateClassSettings({ tutor_enabled })), 'Could not change the tutor'),
-    rotate: () =>
-      void run('rotate', async () => setSettings(await api.updateClassSettings({ rotate_join_code: true })), 'Could not make a new code'),
+    setSignup: (signup_open: boolean) => change('signup', { signup_open }, 'Could not change sign-up'),
+    setTutor: (tutor_enabled: boolean) => change('tutor', { tutor_enabled }, 'Could not change the tutor'),
+    rotate: () => change('rotate', { rotate_join_code: true }, 'Could not make a new code'),
     copyCode: async () => {
       if (!settings?.join_code) return;
       try {
