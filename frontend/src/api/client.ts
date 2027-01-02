@@ -86,6 +86,12 @@ export type SignIn = S['SessionOut'];
 export type Me = S['MeOut'];
 export type Owner = S['OwnerOut'];
 export type ClassSettings = S['ClassSettingsOut'];
+/** The class at work, as its instructor watches it. */
+export type LiveClass = S['LiveClassOut'];
+export type LiveStudent = S['LiveStudentOut'];
+export type LiveExercise = S['LiveExerciseOut'];
+/** What a student's instructor says: messages, a pause. */
+export type ClassNow = S['ClassNowOut'];
 export type Student = S['StudentOut'];
 export type Students = S['StudentsOut'];
 export type Role = SessionUser['role'];
@@ -235,6 +241,38 @@ export function resetStudentPassword(userId: string): Promise<{ password: string
 }
 export function removeStudent(userId: string): Promise<void> {
   return request(`${V1}/class/students/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+}
+
+// The class at work. `instructor`: an admin looks at that staff member's class.
+const ofClass = (instructor?: string | null) => (instructor ? `?instructor=${encodeURIComponent(instructor)}` : '');
+export function getLiveClass(instructor?: string | null): Promise<LiveClass> {
+  return request(`${V1}/class/live${ofClass(instructor)}`);
+}
+export function pauseClass(paused: boolean, instructor?: string | null): Promise<S['ClassPauseOut']> {
+  return request(`${V1}/class/live/pause${ofClass(instructor)}`, json({ paused }, 'PUT'));
+}
+export function stopClassLabs(save: boolean, instructor?: string | null): Promise<S['StopLabsOut']> {
+  return request(`${V1}/class/live/stop-labs${ofClass(instructor)}`, json({ save }));
+}
+export function sayToClass(text: string, studentId?: string | null, instructor?: string | null): Promise<LiveClass> {
+  return request(`${V1}/class/live/messages${ofClass(instructor)}`, json({ text, student_id: studentId ?? null }));
+}
+export function takeBackMessage(id: number, instructor?: string | null): Promise<void> {
+  return request(`${V1}/class/live/messages/${id}${ofClass(instructor)}`, { method: 'DELETE' });
+}
+export function markHelped(userId: string, instructor?: string | null): Promise<void> {
+  return request(`${V1}/class/live/help/${encodeURIComponent(userId)}${ofClass(instructor)}`, { method: 'DELETE' });
+}
+/** A student's side of it. */
+export function getClassNow(): Promise<ClassNow> {
+  return request(`${V1}/class/now`);
+}
+export function askForHelp(asking: boolean): Promise<ClassNow> {
+  return request(`${V1}/class/now/help`, json({ asking }, 'PUT'));
+}
+/** How far this student is in a tutorial, for their instructor. */
+export function followTutorial(title: string, run: number, total: number): Promise<void> {
+  return request(`${V1}/class/now/tutorial`, json({ title, run, total }, 'PUT'));
 }
 /** Staff accounts (admins only). */
 export function listStaff(): Promise<StaffMember[]> {

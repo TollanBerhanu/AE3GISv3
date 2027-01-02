@@ -76,6 +76,8 @@ export const createTutorialSlice: SliceCreator<TutorialSlice> = (set) => ({
       else delete s.busyTerminals[containerId];
     }, false, 'setTerminalBusy'),
 
+  setTutorialProgress: (tutorialProgress) => set({ tutorialProgress }, false, 'setTutorialProgress'),
+
   resetTutorialProgress: (tutorialId) =>
     set((s) => {
       delete s.tutorialProgress[tutorialId];

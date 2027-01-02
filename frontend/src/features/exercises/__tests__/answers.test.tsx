@@ -18,7 +18,7 @@ const WHY: GoalView = {
 };
 const answered = (answer: string | null, over: Partial<ExerciseView> = {}): ExerciseView => ({
   id: 'e1', title: 'Explain', instructions: '', time_limit_min: null, tutor_allowed: false, results_at_submit: false, needs_lab: false, has_setup: false,
-  needs_setup_again: false, goals: [{ ...WHY, answer }], current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0 },
+  needs_setup_again: false, goals: [{ ...WHY, answer }], current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0, paused_s: 0 },
   busy: null, problem: null, now: '2026-12-26T10:12:31Z', ...over,
 });
 const AWAY = new api.ApiError(0, 'x', 'unreachable');
@@ -104,7 +104,7 @@ it('a refused answer is said out loud, and the exercise looked at again', async 
   const shout = vi.spyOn(toast, 'error');
   await open();
   send().mockRejectedValueOnce(new api.ApiError(409, 'This try was submitted', 'try_over'));
-  vi.mocked(api.listExercises).mockResolvedValue([answered('Old', { current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: '2026-12-26T10:10:00Z', over_by_s: 0 } })]);
+  vi.mocked(api.listExercises).mockResolvedValue([answered('Old', { current_try: { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: '2026-12-26T10:10:00Z', over_by_s: 0, paused_s: 0 } })]);
   type('Because');
   fireEvent.blur(box());
   await pass(0);
@@ -152,7 +152,7 @@ it('submits only once everything written is saved', async () => {
 
 it('a new try starts with an empty box', async () => {
   await open();
-  const over = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: '2026-12-26T10:10:00Z', over_by_s: 0 };
+  const over = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: '2026-12-26T10:10:00Z', over_by_s: 0, paused_s: 0 };
   type('Because');
   await pass(1000); // saved, and they never left the box
   act(() => S().setExercises('t1', [answered('Because', { current_try: over })]));

@@ -26,12 +26,14 @@ export function span(seconds: number): string {
 
 export interface TryClock { running: boolean; elapsed: number; over: number }
 
-/** A try's clock at `now` (ms on the server's clock); null before the start. */
+/** A try's clock at `now` (ms on the server's clock); null before the start. It stands
+ *  still while the instructor has paused the class, and a pause never counts. */
 export function tryClock(view: ExerciseView, now: number): TryClock | null {
   const t = view.current_try;
   if (!t) return null;
-  const end = t.submitted_at ? Date.parse(t.submitted_at) : now;
-  const elapsed = Math.max(0, (end - Date.parse(t.started_at)) / 1000);
+  const stopped = t.submitted_at ?? t.paused_at;
+  const end = stopped ? Date.parse(stopped) : now;
+  const elapsed = Math.max(0, (end - Date.parse(t.started_at)) / 1000 - (t.paused_s ?? 0));
   return {
     running: !t.submitted_at,
     elapsed,

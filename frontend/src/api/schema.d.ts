@@ -506,6 +506,190 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/class/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Live
+         * @description Your class right now: who is here, the lab each has up, the exercise they are
+         *     at, goal by goal, and why somebody may need you (``attention``). For polling.
+         */
+        get: operations["get_live_api_v1_class_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/live/help/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Helped
+         * @description You have been to this student: their call for help is answered.
+         */
+        delete: operations["helped_api_v1_class_live_help__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/live/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Message
+         * @description Tell the class something, or one student (which answers their call for help).
+         *     It shows on their screen within seconds, and for 12 hours to who comes later.
+         */
+        post: operations["send_message_api_v1_class_live_messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/live/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take Back Message */
+        delete: operations["take_back_message_api_v1_class_live_messages__message_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/live/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pause Class
+         * @description Pause the class or let it go on. While it is paused its students' labs are
+         *     frozen, the clocks of their exercises stand still, and what they do in a lab or
+         *     an exercise is 409 ``class_paused``. It ends by itself after
+         *     ``AE3GIS_CLASS_PAUSE_MAX_MINUTES``.
+         */
+        put: operations["pause_class_api_v1_class_live_pause_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/live/stop-labs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Labs
+         * @description Stop every lab of your students, a few at a time, in the background. 409
+         *     ``already_stopping``.
+         */
+        post: operations["stop_labs_api_v1_class_live_stop_labs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Now
+         * @description For a student: what their instructor said, and whether the class is paused
+         *     (empty for anyone else).
+         */
+        get: operations["get_now_api_v1_class_now_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/now/help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Ask For Help
+         * @description Ask your instructor for help, or say that you don't need it any more.
+         */
+        put: operations["ask_for_help_api_v1_class_now_help_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/now/tutorial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Follow Tutorial
+         * @description A student ran a step of a tutorial: how far they are, for their instructor.
+         */
+        put: operations["follow_tutorial_api_v1_class_now_tutorial_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/class/students": {
         parameters: {
             query?: never;
@@ -2645,6 +2829,19 @@ export interface components {
             /** Size */
             size: number;
         };
+        /**
+         * AttentionOut
+         * @description Why a student may need their instructor.
+         */
+        AttentionOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "help" | "lab" | "check" | "tries" | "time" | "quiet" | "away";
+            /** Text */
+            text: string;
+        };
         /** BackgroundItemOut */
         BackgroundItemOut: {
             /** Command */
@@ -3270,6 +3467,51 @@ export interface components {
             name: string;
             /** Nodes */
             nodes: number;
+        };
+        /** ClassMessageIn */
+        ClassMessageIn: {
+            /** Student Id */
+            student_id?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** ClassMessageOut */
+        ClassMessageOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Id */
+            id: number;
+            /** Text */
+            text: string;
+            /** To */
+            to?: string | null;
+        };
+        /**
+         * ClassNowOut
+         * @description What a student's instructor says, asked for every few seconds.
+         */
+        ClassNowOut: {
+            /** Help At */
+            help_at?: string | null;
+            /** Messages */
+            messages: components["schemas"]["StudentMessageOut"][];
+            /** Paused At */
+            paused_at?: string | null;
+        };
+        /** ClassPauseIn */
+        ClassPauseIn: {
+            /** Paused */
+            paused: boolean;
+        };
+        /** ClassPauseOut */
+        ClassPauseOut: {
+            /** Labs */
+            labs: number;
+            /** Problems */
+            problems: string[];
         };
         /** ClassSettingsIn */
         ClassSettingsIn: {
@@ -4716,6 +4958,11 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** HelpIn */
+        HelpIn: {
+            /** Asking */
+            asking: boolean;
+        };
         /** HostBuildOut */
         HostBuildOut: {
             /** Can Build */
@@ -5078,6 +5325,116 @@ export interface components {
              * @enum {string}
              */
             kind: "link";
+        };
+        /** LiveClassOut */
+        LiveClassOut: {
+            /** Instructor Id */
+            instructor_id: string;
+            /** Messages */
+            messages: components["schemas"]["ClassMessageOut"][];
+            /**
+             * Now
+             * Format: date-time
+             */
+            now: string;
+            /** Paused At */
+            paused_at?: string | null;
+            /** Students */
+            students: components["schemas"]["LiveStudentOut"][];
+        };
+        /**
+         * LiveExerciseOut
+         * @description The try something last happened in, today.
+         */
+        LiveExerciseOut: {
+            /** Elapsed S */
+            elapsed_s: number;
+            /** Goals */
+            goals: components["schemas"]["LiveGoalOut"][];
+            /** Id */
+            id: string;
+            /** Met */
+            met: number;
+            /** Number */
+            number: number;
+            /** Over By S */
+            over_by_s: number;
+            /** Quiet S */
+            quiet_s: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Time Limit Min */
+            time_limit_min?: number | null;
+            /** Title */
+            title: string;
+            /** Topology Id */
+            topology_id: string;
+            /** Total */
+            total: number;
+        };
+        /** LiveGoalOut */
+        LiveGoalOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Met */
+            met: boolean;
+            /** Outcome */
+            outcome?: string | null;
+            /** Title */
+            title: string;
+            /** To Read */
+            to_read: boolean;
+            /** Tries */
+            tries: number;
+        };
+        /** LiveLabOut */
+        LiveLabOut: {
+            /** Id */
+            id: string;
+            /** Lesson Id */
+            lesson_id?: string | null;
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+        };
+        /** LiveStudentOut */
+        LiveStudentOut: {
+            attention?: components["schemas"]["AttentionOut"] | null;
+            exercise?: components["schemas"]["LiveExerciseOut"] | null;
+            /** Help At */
+            help_at?: string | null;
+            /** Here */
+            here: boolean;
+            /** Id */
+            id: string;
+            lab?: components["schemas"]["LiveLabOut"] | null;
+            /** Last Seen At */
+            last_seen_at?: string | null;
+            tutorial?: components["schemas"]["LiveTutorialOut"] | null;
+            /** Username */
+            username: string;
+        };
+        /** LiveTutorialOut */
+        LiveTutorialOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Run */
+            run: number;
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
         };
         /** LoginIn */
         LoginIn: {
@@ -5998,6 +6355,19 @@ export interface components {
             /** Topology Name */
             topology_name: string;
         };
+        /** StopLabsIn */
+        StopLabsIn: {
+            /**
+             * Save
+             * @default true
+             */
+            save: boolean;
+        };
+        /** StopLabsOut */
+        StopLabsOut: {
+            /** Stopping */
+            stopping: number;
+        };
         /** StudentLabOut */
         StudentLabOut: {
             /** Id */
@@ -6006,6 +6376,20 @@ export interface components {
             name: string;
             /** Status */
             status: string;
+        };
+        /** StudentMessageOut */
+        StudentMessageOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Id */
+            id: number;
+            /** Text */
+            text: string;
+            /** To You */
+            to_you: boolean;
         };
         /** StudentOut */
         StudentOut: {
@@ -6398,6 +6782,13 @@ export interface components {
              * @default 0
              */
             over_by_s: number;
+            /** Paused At */
+            paused_at?: string | null;
+            /**
+             * Paused S
+             * @default 0
+             */
+            paused_s: number;
             /**
              * Started At
              * Format: date-time
@@ -6405,6 +6796,15 @@ export interface components {
             started_at: string;
             /** Submitted At */
             submitted_at?: string | null;
+        };
+        /** TutorialStepIn */
+        TutorialStepIn: {
+            /** Run */
+            run: number;
+            /** Title */
+            title: string;
+            /** Total */
+            total: number;
         };
         /** UserOut */
         UserOut: {
@@ -7442,6 +7842,321 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ClassSettingsOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_live_api_v1_class_live_get: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveClassOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    helped_api_v1_class_live_help__user_id__delete: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_message_api_v1_class_live_messages_post: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClassMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveClassOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_back_message_api_v1_class_live_messages__message_id__delete: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                message_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_class_api_v1_class_live_pause_put: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClassPauseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassPauseOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_labs_api_v1_class_live_stop_labs_post: {
+        parameters: {
+            query?: {
+                /** @description An admin: the class of this staff member, not their own. */
+                instructor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopLabsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StopLabsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_now_api_v1_class_now_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassNowOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_for_help_api_v1_class_now_help_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HelpIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassNowOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    follow_tutorial_api_v1_class_now_tutorial_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TutorialStepIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

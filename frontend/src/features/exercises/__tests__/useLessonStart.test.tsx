@@ -7,7 +7,7 @@ import { useLessonStart } from '../useLessonStart';
 const S = () => useAppStore.getState();
 const NOW = '2026-12-26T10:00:00Z';
 const exercise = (running: boolean) => ({
-  id: 'e1', title: 'E', goals: [], current_try: running ? { number: 1, started_at: NOW, submitted_at: null, over_by_s: 0 } : null,
+  id: 'e1', title: 'E', goals: [], current_try: running ? { number: 1, started_at: NOW, submitted_at: null, over_by_s: 0, paused_s: 0 } : null,
 }) as unknown as ExerciseView;
 type Who = { id: string; username: string; role: 'student' | 'instructor' };
 const ANA = { id: 'u2', username: 'ana', role: 'student' as const };
