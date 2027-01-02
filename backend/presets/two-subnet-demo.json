@@ -16,6 +16,7 @@
             "name": "Subnet A",
             "cidr": "10.0.1.0/24",
             "gateway": "10.0.1.1",
+            "position": { "x": 0, "y": 0 },
             "containers": [
               { "id": "router-a", "name": "Router A", "type": "router", "ip": "10.0.1.1" },
               { "id": "switch-a", "name": "Switch A", "type": "switch", "ip": "10.0.1.2" },
@@ -31,6 +32,7 @@
             "name": "Subnet B",
             "cidr": "10.0.2.0/24",
             "gateway": "10.0.2.1",
+            "position": { "x": 384, "y": 0 },
             "containers": [
               { "id": "router-b", "name": "Router B", "type": "router", "ip": "10.0.2.1" },
               { "id": "switch-b", "name": "Switch B", "type": "switch", "ip": "10.0.2.2" },
