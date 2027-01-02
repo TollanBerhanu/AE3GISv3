@@ -8943,6 +8943,7 @@
             "type": "object"
           },
           "name": {
+            "maxLength": 200,
             "title": "Name",
             "type": "string"
           }
@@ -9158,6 +9159,7 @@
           "name": {
             "anyOf": [
               {
+                "maxLength": 200,
                 "type": "string"
               },
               {

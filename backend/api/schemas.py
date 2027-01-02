@@ -39,13 +39,16 @@ class ValidationResult(BaseModel):
     summary: DiagnosticsSummary
 
 
+TOPOLOGY_NAME_MAX = 200
+
+
 class TopologyCreate(BaseModel):
-    name: str
+    name: str = Field(max_length=TOPOLOGY_NAME_MAX)
     data: dict[str, Any]
 
 
 class TopologyUpdate(BaseModel):
-    name: str | None = None
+    name: str | None = Field(default=None, max_length=TOPOLOGY_NAME_MAX)
     data: dict[str, Any] | None = None
     # Optimistic concurrency: the version the client last saw. 409 if it moved.
     version: int | None = None

@@ -296,6 +296,10 @@ class KatharaEngine:
         def _resolve() -> str:
             for c in self._lab_summaries(lab_hash):
                 if _labels(c).get("name") == mname:
+                    if c.get("State", "running") not in ("running", "paused"):
+                        raise LookupError(
+                            f"Device '{mname}' has stopped. Destroy and deploy the lab to bring it back"
+                        )
                     return _name(c)
             raise LookupError(f"Device '{mname}' is not running in this lab")
 
