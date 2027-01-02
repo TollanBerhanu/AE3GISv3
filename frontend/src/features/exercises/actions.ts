@@ -12,10 +12,12 @@ import { cleaned, draftDirty, fromFile, inputOf, missesDevices, newExercise, pha
 
 const BUSY_MS = 700;
 
-/** Opens on the exercise in progress, if there is one. */
-export function openExercisesPanel(): void {
+/** Opens on the exercise in progress, if there is one; `id`: on that one, open or not. */
+export function openExercisesPanel(id?: string): void {
   const st = useAppStore.getState();
-  if (st.exercisesOpen) return;
+  if (id) st.setActiveExercise(id);
+  if (id) st.setExercisesOpen(true);
+  if (id || st.exercisesOpen) return;
   const running = runningExercise(st.exercises);
   if (running) st.setActiveExercise(running.id);
   st.setExercisesOpen(true);

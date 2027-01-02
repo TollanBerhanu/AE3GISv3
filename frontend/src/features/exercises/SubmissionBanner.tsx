@@ -20,7 +20,7 @@ export function SubmissionBanner() {
           : `${of.username}’s lab as submitted${of.number > 1 ? ` (try ${of.number})` : ''}. Programs they had started, like a web server, aren’t running.`}
       </span>
       <Button size="xs" variant="ghost" onClick={() => setOpen(true)}><ClipboardCheck /> Back to results</Button>
-      {open ? <ProgressSheet exercises={[{ id: of.exercise_id, title: of.title }]} student={of.user_id} onClose={() => setOpen(false)} /> : null}
+      {open ? <ProgressSheet exercises={[{ id: of.exercise_id, title: of.title }]} student={of.user_id} number={of.number} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 }

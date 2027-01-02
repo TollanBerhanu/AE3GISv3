@@ -20,7 +20,7 @@ const STUDENT = { id: 'u2', username: 'ana', role: 'student' as const };
 
 const goal = (over: Partial<GoalView> = {}): GoalView => ({
   id: 'g1', title: 'Block the PLC', kind: 'check', has_hint: false, hint: null, explanation: null, met: false, met_at: null, hold: false, lost: false,
-  outcome: null, problem: null, answer: null, choices: [], pick_many: false, comment: null, ...over,
+  outcome: null, problem: null, answer: null, choices: [], pick_many: false, comment: null, reviewed: false, new: false, ...over,
 });
 const NOW = '2026-12-26T10:12:31Z';
 const TRY = { number: 1, started_at: '2026-12-26T10:00:00Z', submitted_at: null, over_by_s: 0, paused_s: 0 };
@@ -100,6 +100,42 @@ describe('a student', () => {
       show([view({ current_try: TRY })], 'e1'); // this one leaves the tutor out
       expect(screen.queryByRole('button', { name: 'Ask the tutor' })).not.toBeInTheDocument();
     } finally { useAgentStore.setState({ status: null }); S().setAgentOpen(false); }
+  });
+
+  it('reads what their instructor said, and the tries before this one', async () => {
+    const done = { ...TRY, number: 2, submitted_at: NOW };
+    const earlier = { number: 1, started_at: TRY.started_at, submitted_at: NOW, met: 1, total: 2, goals: [
+      { id: 'g1', title: 'Block the PLC', kind: 'check' as const, met: true, answer: null, comment: null, new: false },
+      { id: 'g2', title: 'Why?', kind: 'written' as const, met: false, answer: 'To be safe', comment: 'Safe from **whom**?', new: false },
+    ] };
+    const goals = [
+      goal({ id: 'g2', title: 'Why?', kind: 'written', answer: 'The laptop is not trusted', met: true, comment: 'Exactly', reviewed: true, new: true }),
+      goal({ id: 'g3', title: 'And then?', kind: 'written', answer: 'Hm', reviewed: true }),
+      goal({ id: 'g4', title: 'Who else?', kind: 'written', answer: 'Nobody' }),
+    ];
+    show([view({ current_try: done, goals, earlier: [earlier] })], 'e1');
+    const card = (title: string) => within(screen.getByText(title).closest('li')!);
+    expect(card('Why?').getByText('From your instructor')).toBeInTheDocument();
+    expect(card('Why?').getByText('New')).toBeInTheDocument();
+    expect(card('And then?').getByText('They read this. It isn’t there yet.')).toBeInTheDocument();
+    expect(card('Who else?').getByText('Your instructor reads this one.')).toBeInTheDocument();
+    // Read, the next look at the server has it old: here it stays marked while it is open.
+    act(() => S().putExercise('t1', view({ current_try: done, goals: goals.map((g) => ({ ...g, new: false })), earlier: [earlier] })));
+    expect(card('Why?').getByText('New')).toBeInTheDocument();
+
+    expect(screen.queryByText('To be safe')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Try 1 · 1 of 2 goals met/ }));
+    expect(screen.getByText('To be safe')).toBeInTheDocument();
+    expect(screen.getByText('whom')).toBeInTheDocument();
+  });
+
+  it('hears before submitting which questions are empty and which are wrong', () => {
+    const goals = [goal({ id: 'g1', kind: 'answer', answer: '23', outcome: 'unmet' }), goal({ id: 'g2', kind: 'answer', title: 'Which host?' }), goal({ id: 'g3', kind: 'answer', title: 'When?' })];
+    show([view({ current_try: TRY, needs_lab: false, goals })], 'e1');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('1 answer isn’t right yet.')).toBeInTheDocument();
+    expect(dialog.getByText('2 questions aren’t answered.')).toBeInTheDocument();
   });
 
   it('needs a deployed lab only when a goal is checked there', () => {
@@ -502,8 +538,8 @@ describe('the author', () => {
     const progress = (over: object = {}) => ({
       id: 'e1', title: 'Segment it', time_limit_min: 10, goals: [{ id: 'g1', title: 'Why?', kind: 'written' as const }, { id: 'g2', title: 'Keep it', kind: 'check' as const }],
       students: [
-        { id: 'u2', username: 'ana', latest: null, first: { number: 1, started_at: TRY.started_at, submitted_at: NOW, over_by_s: 151, time_s: 751, met: 0, total: 1, goals: [{ ...g, ...over }, { ...g, id: 'g2', title: 'Keep it', kind: 'check' as const, held: 'no' as const, answer: null, hint_at: null, to_read: false }] } },
-        { id: 'u3', username: 'bo', first: null, latest: null },
+        { id: 'u2', username: 'ana', tries: [{ number: 1, started_at: TRY.started_at, submitted_at: NOW, over_by_s: 151, time_s: 751, met: 0, total: 1, goals: [{ ...g, ...over }, { ...g, id: 'g2', title: 'Keep it', kind: 'check' as const, held: 'no' as const, answer: null, hint_at: null, to_read: false }] }] },
+        { id: 'u3', username: 'bo', tries: [] },
       ],
     });
     const get = vi.spyOn(api, 'getExerciseProgress').mockResolvedValue(progress());
@@ -532,7 +568,7 @@ it('the class shows what a student picked, one choice per line', async () => {
   const g = { id: 'g1', title: 'Which are routers?', kind: 'choice' as const, met: true, met_at: NOW, met_by: 'answer' as const, outcome: null, problem: null, tries: 1, hint_at: null, answer: 'r1\nr2', answered_at: NOW, comment: null, to_read: false, took_s: 30 };
   vi.spyOn(api, 'getExerciseProgress').mockResolvedValue({
     id: 'e1', title: 'Segment it', time_limit_min: null, goals: [{ id: 'g1', title: g.title, kind: 'choice' }],
-    students: [{ id: 'u2', username: 'ana', latest: null, first: { number: 1, started_at: TRY.started_at, submitted_at: NOW, over_by_s: 0, time_s: 60, met: 1, total: 1, goals: [g] } }],
+    students: [{ id: 'u2', username: 'ana', tries: [{ number: 1, started_at: TRY.started_at, submitted_at: NOW, over_by_s: 0, time_s: 60, met: 1, total: 1, goals: [g] }] }],
   });
   show([view()], 'e1');
   fireEvent.click(screen.getByRole('button', { name: 'Class' }));
@@ -545,10 +581,10 @@ it('the class shows what a student picked, one choice per line', async () => {
 it('the class opens a lab as it was submitted, or sees why there is none', async () => {
   as(INSTRUCTOR);
   const done = (lab: object | null) => ({ number: 1, started_at: TRY.started_at, submitted_at: NOW, over_by_s: 0, time_s: 60, met: 0, total: 0, goals: [], lab: lab as never });
-  const student = (id: string, lab: object | null) => ({ id, username: id, latest: null, first: done(lab) });
+  const student = (id: string, lab: object | null) => ({ id, username: id, tries: [done(lab)] });
   vi.spyOn(api, 'getExerciseProgress').mockResolvedValue({
     id: 'e1', title: 'Segment it', time_limit_min: null, goals: [],
-    students: [student('ana', { status: 'saved', saved_at: NOW }), student('bob', { status: 'none' }), student('cy1', { status: 'saving' }), student('dan', { status: 'failed', error: 'disk full' }), student('eve', null)],
+    students: [student('ana', { status: 'saved', saved_at: NOW }), student('bob', { status: 'none' }), student('cy1', { status: 'saving' }), student('dan', { status: 'failed', error: 'disk full' }), student('dot', { status: 'dropped' }), student('eve', null)],
   });
   const open = vi.spyOn(api, 'openSubmittedLab').mockResolvedValue({ id: 't9' } as never);
   show([view()], 'e1');
@@ -561,6 +597,8 @@ it('the class opens a lab as it was submitted, or sees why there is none', async
   expect(within(sheet).getByText('Saving their lab…')).toBeInTheDocument();
   await look('dan');
   expect(within(sheet).getByText('Their lab couldn’t be saved')).toHaveAttribute('title', 'disk full');
+  await look('dot');
+  expect(within(sheet).getByText('This lab isn’t kept')).toBeInTheDocument();
   await look('eve');
   expect(within(sheet).queryByRole('button', { name: 'Open lab' })).not.toBeInTheDocument();
   await look('ana');

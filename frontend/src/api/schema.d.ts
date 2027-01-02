@@ -638,11 +638,31 @@ export interface paths {
         };
         /**
          * Get Now
-         * @description For a student: what their instructor said, and whether the class is paused
-         *     (empty for anyone else).
+         * @description For a student: what their instructor said, to them and about what they handed
+         *     in, and whether the class is paused (empty for anyone else).
          */
         get: operations["get_now_api_v1_class_now_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class/now/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Read Feedback
+         * @description A student read what their instructor said about one of their tries.
+         */
+        put: operations["read_feedback_api_v1_class_now_feedback_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1998,7 +2018,7 @@ export interface paths {
         put?: never;
         /**
          * Start Exercise
-         * @description Start the clock, or, after submitting, a new try (the first one is kept). An
+         * @description Start the clock, or, after submitting, a new try (the ones before are kept). An
          *     exercise with a lab setup runs that first (``busy``), and runs it again when the
          *     lab was deployed since; when only what it had running there ended, that starts
          *     again (``needs_setup_again`` says when either is due). 409 ``bad_state`` when it
@@ -3494,6 +3514,8 @@ export interface components {
          * @description What a student's instructor says, asked for every few seconds.
          */
         ClassNowOut: {
+            /** Feedback */
+            feedback: components["schemas"]["FeedbackOut"][];
             /** Help At */
             help_at?: string | null;
             /** Messages */
@@ -4303,6 +4325,53 @@ export interface components {
             /** Warnings */
             warnings: number;
         };
+        /** EarlierGoal */
+        EarlierGoal: {
+            /** Answer */
+            answer?: string | null;
+            /** Comment */
+            comment?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "answer" | "choice" | "written";
+            /** Met */
+            met: boolean;
+            /**
+             * New
+             * @default false
+             */
+            new: boolean;
+            /** Title */
+            title: string;
+        };
+        /**
+         * EarlierTry
+         * @description A try handed in before the one on screen, to read.
+         */
+        EarlierTry: {
+            /** Goals */
+            goals: components["schemas"]["EarlierGoal"][];
+            /** Met */
+            met: number;
+            /** Number */
+            number: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Submitted At
+             * Format: date-time
+             */
+            submitted_at: string;
+            /** Total */
+            total: number;
+        };
         /** EventOut */
         EventOut: {
             /** Data */
@@ -4647,6 +4716,8 @@ export interface components {
         ExerciseView: {
             busy?: components["schemas"]["ExerciseBusy"] | null;
             current_try?: components["schemas"]["TryView"] | null;
+            /** Earlier */
+            earlier?: components["schemas"]["EarlierTry"][];
             /** Goals */
             goals: components["schemas"]["GoalView"][];
             /** Has Setup */
@@ -4680,6 +4751,43 @@ export interface components {
             title: string;
             /** Tutor Allowed */
             tutor_allowed: boolean;
+        };
+        /**
+         * FeedbackOut
+         * @description A try the student's instructor looked at since they last read what was said.
+         */
+        FeedbackOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Comments */
+            comments: number;
+            /** Exercise Id */
+            exercise_id: string;
+            /** Met */
+            met?: number | null;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /** Topology Id */
+            topology_id: string;
+            /** Total */
+            total: number;
+        };
+        /** FeedbackReadIn */
+        FeedbackReadIn: {
+            /** Exercise Id */
+            exercise_id: string;
+            /** Number */
+            number: number;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
         };
         /** FlowSampleOut */
         FlowSampleOut: {
@@ -4917,6 +5025,11 @@ export interface components {
             met: boolean;
             /** Met At */
             met_at?: string | null;
+            /**
+             * New
+             * @default false
+             */
+            new: boolean;
             /** Outcome */
             outcome?: ("unmet" | "error") | null;
             /**
@@ -4926,6 +5039,11 @@ export interface components {
             pick_many: boolean;
             /** Problem */
             problem?: string | null;
+            /**
+             * Reviewed
+             * @default false
+             */
+            reviewed: boolean;
             /** Title */
             title: string;
         };
@@ -5239,6 +5357,24 @@ export interface components {
             submitted: number;
             /** To Read */
             to_read: number;
+        };
+        /**
+         * LessonWork
+         * @description A student's own, over the exercises of a lesson: how many they handed in and
+         *     are at, the goals met in what they handed in last of each, and how many tries
+         *     their instructor said something new about.
+         */
+        LessonWork: {
+            /** Feedback */
+            feedback: number;
+            /** Handed In */
+            handed_in: number;
+            /** In Progress */
+            in_progress: number;
+            /** Met */
+            met: number;
+            /** Total */
+            total: number;
         };
         /**
          * LinkConditionsIn
@@ -6412,10 +6548,10 @@ export interface components {
         };
         /** StudentProgress */
         StudentProgress: {
-            first?: components["schemas"]["ProgressTry"] | null;
             /** Id */
             id: string;
-            latest?: components["schemas"]["ProgressTry"] | null;
+            /** Tries */
+            tries: components["schemas"]["ProgressTry"][];
             /** Username */
             username: string;
         };
@@ -6447,7 +6583,8 @@ export interface components {
         };
         /**
          * SubmittedLab
-         * @description The copy of a student's lab kept at Submit (``none``: there was no lab).
+         * @description The copy of a student's lab kept at Submit (``none``: there was no lab;
+         *     ``dropped``: the first and the latest try keep theirs, this was one between).
          */
         SubmittedLab: {
             /** Error */
@@ -6458,7 +6595,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "saving" | "saved" | "none" | "failed";
+            status: "saving" | "saved" | "none" | "failed" | "dropped";
         };
         /** TemporaryPasswordOut */
         TemporaryPasswordOut: {
@@ -6535,6 +6672,7 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+            work?: components["schemas"]["LessonWork"] | null;
         };
         /** TopologySummary */
         TopologySummary: {
@@ -6586,6 +6724,7 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+            work?: components["schemas"]["LessonWork"] | null;
         };
         /** TopologyUpdate */
         TopologyUpdate: {
@@ -8080,6 +8219,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassNowOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_feedback_api_v1_class_now_feedback_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackReadIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

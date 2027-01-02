@@ -30,7 +30,7 @@ import { LibraryRail } from '@/features/library/LibraryRail';
 import { LibraryToolbar } from '@/features/library/LibraryToolbar';
 import { NewTopologyMenu } from '@/features/library/NewTopologyMenu';
 import { PresetsSection } from '@/features/library/PresetsSection';
-import { Flag, type TopologyItem } from '@/features/library/TopologyCard';
+import { Flag, WorkFlag, type TopologyItem } from '@/features/library/TopologyCard';
 import { TopologyCollection } from '@/features/library/TopologyCollection';
 import {
   buildLibrary, holdsLab, isStaffMode, lessonCopy, presetMatches, sectionCounts, sectionsFor, staffMatches, studentMatches,
@@ -383,6 +383,7 @@ export function LibraryRoute() {
       status: mineCopy?.status ?? 'idle',
       onOpen: () => openCopy(t),
       flags: mineCopy?.update_available ? <Flag tone="warning" title="Changed since you started; reset it from the editor">Updated</Flag> : null,
+      trailing: t.work ? <span className="text-2xs"><WorkFlag work={t.work} exercises={t.exercises} /></span> : undefined,
       primary: <Button size="sm" variant="secondary" onClick={() => openCopy(t)} loading={busyId === t.id} disabled={busyId !== null}>Open</Button>,
       menu: (
         <>

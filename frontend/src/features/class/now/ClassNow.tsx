@@ -1,13 +1,17 @@
 import { useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router';
 import { Dialog as RDialog } from 'radix-ui';
-import { Megaphone, Pause } from 'lucide-react';
+import { ClipboardCheck, Megaphone, Pause } from 'lucide-react';
+import type { Feedback } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { useIsStudent } from '@/lib/permissions';
 import { ago } from '@/lib/time';
 import { Button } from '@/ui';
 import { LAYER } from '@/ui/layers';
 import { signOut } from '@/features/auth/actions';
-import { followClass, messagesRead, useClassNow } from './listen';
+import { loadExercises, openExercisesPanel } from '@/features/exercises/actions';
+import { useAppStore } from '@/store';
+import { feedbackRead, followClass, messagesRead, useClassNow } from './listen';
 
 const WHY_MS = 5 * 60_000;
 
@@ -18,34 +22,74 @@ export function ClassNow() {
   if (!student) return null;
   return (
     <>
-      <NewMessages />
+      <div role="status" className={cn('pointer-events-none fixed inset-x-0 top-14 flex flex-col items-center gap-2 px-4', LAYER.palette)}>
+        <NewMessages />
+        <NewFeedback />
+      </div>
       <PausedScreen />
     </>
   );
 }
 
-/** What they haven't read yet, over the page until they close it. */
+/** Over the page until they close it. */
+function News({ icon, onRead, children }: { icon: React.ReactNode; onRead: () => void; children: React.ReactNode }) {
+  return (
+    <div className="pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-xl border border-accent/40 bg-elevated p-3 shadow-lg animate-pop [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-accent">
+      {icon}
+      <div className="flex min-w-0 flex-1 flex-col gap-2">{children}</div>
+      <Button size="xs" variant="secondary" onClick={onRead}>Got it</Button>
+    </div>
+  );
+}
+
+/** What they haven't read yet. */
 function NewMessages() {
   const messages = useClassNow((s) => s.messages);
   const seen = useClassNow((s) => s.seen);
   const fresh = messages.filter((m) => m.id > seen).reverse();
+  if (!fresh.length) return null;
   return (
-    <div role="status" className={cn('pointer-events-none fixed inset-x-0 top-14 flex justify-center px-4', LAYER.palette)}>
-      {fresh.length ? (
-        <div className="pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-xl border border-accent/40 bg-elevated p-3 shadow-lg animate-pop">
-          <Megaphone className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            {fresh.map((m) => (
-              <div key={m.id} className="min-w-0">
-                <p className="whitespace-pre-wrap break-words text-[13px] text-fg">{m.text}</p>
-                <p className="mt-0.5 text-2xs text-fg-muted">Your instructor{m.to_you ? ', to you' : ''} · {ago(m.at)}</p>
-              </div>
-            ))}
-          </div>
-          <Button size="xs" variant="secondary" onClick={messagesRead}>Got it</Button>
+    <News icon={<Megaphone aria-hidden />} onRead={messagesRead}>
+      {fresh.map((m) => (
+        <div key={m.id} className="min-w-0">
+          <p className="whitespace-pre-wrap break-words text-[13px] text-fg">{m.text}</p>
+          <p className="mt-0.5 text-2xs text-fg-muted">Your instructor{m.to_you ? ', to you' : ''} · {ago(m.at)}</p>
         </div>
-      ) : null}
-    </div>
+      ))}
+    </News>
+  );
+}
+
+const SHOWN = 3;
+
+/** Their instructor went through something they handed in. */
+function NewFeedback() {
+  const feedback = useClassNow((s) => s.feedback);
+  const navigate = useNavigate();
+  if (!feedback.length) return null;
+  const show = async (f: Feedback) => {
+    const { backendId, sourceId } = useAppStore.getState();
+    if (!backendId || sourceId !== f.topology_id) { // their copy of it opens on what is new
+      void navigate(`/t/${encodeURIComponent(f.topology_id)}`);
+      return;
+    }
+    await loadExercises(backendId); // with what was said
+    openExercisesPanel(f.exercise_id);
+    void feedbackRead([f]);
+  };
+  return (
+    <News icon={<ClipboardCheck aria-hidden />} onRead={() => void feedbackRead(feedback)}>
+      {feedback.slice(0, SHOWN).map((f) => (
+        <div key={`${f.exercise_id}/${f.number}`} className="min-w-0">
+          <p className="break-words text-[13px] text-fg">Your instructor looked at your work on “{f.title}”{f.number > 1 || feedback.some((x) => x !== f && x.exercise_id === f.exercise_id) ? `, try ${f.number}` : ''}.</p>
+          <p className="mt-0.5 flex items-center gap-2 text-2xs text-fg-muted">
+            {[f.met != null ? `${f.met} of ${f.total} goals met` : null, f.comments ? `${f.comments} comment${f.comments === 1 ? '' : 's'}` : null, ago(f.at)].filter(Boolean).join(' · ')}
+            <Button size="xs" variant="ghost" className="text-accent" onClick={() => void show(f)}>Show</Button>
+          </p>
+        </div>
+      ))}
+      {feedback.length > SHOWN ? <p className="text-2xs text-fg-muted">And {feedback.length - SHOWN} more in your lessons.</p> : null}
+    </News>
   );
 }
 

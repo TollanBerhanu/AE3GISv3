@@ -1,18 +1,30 @@
-import { useState } from 'react';
-import { ClipboardList, Ellipsis, ListChecks, Pencil, Play, RotateCcw, Trash2, TriangleAlert, Wrench } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronRight, ClipboardList, Ellipsis, ListChecks, Pencil, Play, RotateCcw, Trash2, TriangleAlert, Wrench } from 'lucide-react';
 import type { ExerciseView } from '@/api/client';
 import { cn } from '@/lib/cn';
+import { formatDate } from '@/lib/time';
 import { useAppShallow } from '@/store/selectors';
 import { AgentMark } from '@/features/agent/AgentMark';
 import { useAgentStore } from '@/features/agent/agentStore';
+import { feedbackSeen } from '@/features/class/now/listen';
 import { Markdown } from '@/features/tutorials/Markdown';
 import { Badge, Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton } from '@/ui';
 import { checkWork, deleteExercise, editExercise, startExercise, submitExercise } from './actions';
 import { TryTimer } from './Clock';
-import { GoalCard } from './GoalCard';
+import { FromInstructor, GoalCard } from './GoalCard';
 import { ProgressSheet } from './ProgressSheet';
-import { atSubmit, countOf, isSealed, phaseOf } from './model';
+import { atSubmit, countOf, isSealed, newsOf, phaseOf } from './model';
 import { useExerciseRole } from './useExercises';
+
+/** What is new from their instructor, for as long as the exercise stays open: reading it
+ *  is what makes it old for the server. */
+function useNews(view: ExerciseView, works: boolean): Set<string> {
+  const now = works ? newsOf(view) : [];
+  const [news, setNews] = useState(() => new Set(now));
+  if (now.some((k) => !news.has(k))) setNews(new Set([...news, ...now]));
+  useEffect(() => { feedbackSeen(view.id); }, [view.id]);
+  return news;
+}
 
 /** One exercise, as whoever works on it sees it: instructions, goals in any order,
  *  one button to check them all, and Submit. Its author gets Edit and the class here too. */
@@ -36,6 +48,9 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   const busy = view.busy?.what ?? null;
   const labGoalsLeft = !sealed && view.goals.some((g) => g.kind === 'check' && !g.met);
   const needsLab = view.needs_lab && !deployed;
+  const news = useNews(view, works);
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => { page.current?.querySelector('[data-news]')?.scrollIntoView?.({ block: 'nearest' }); }, []);
 
   const start = (
     <Button size="sm" variant="primary" disabled={!works || needsLab || !!busy} loading={busy === 'setup'} title={needsLab ? 'Deploy the lab first' : undefined} onClick={() => void startExercise(view.id)}>
@@ -79,7 +94,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         )}
       </header>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+      <div ref={page} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
         {view.instructions.trim() ? <Markdown source={view.instructions} /> : null}
         {view.problem ? (
           <p role="alert" className="flex items-start gap-1.5 rounded-md bg-warning-soft px-2.5 py-2 text-xs text-warning">
@@ -99,9 +114,15 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         ) : null}
         <ol className="space-y-2">
           {view.goals.map((g, i) => (
-            <GoalCard key={g.id} exerciseId={view.id} goal={g} number={i + 1} phase={phase} sealed={sealed} locked={!works} checking={busy === 'check' || busy === 'submit'} accounts={accounts} />
+            <GoalCard key={g.id} exerciseId={view.id} goal={g} number={i + 1} phase={phase} sealed={sealed} locked={!works} checking={busy === 'check' || busy === 'submit'} accounts={accounts} news={news.has(`${view.current_try?.number ?? 0}/${g.id}`)} />
           ))}
         </ol>
+        {view.earlier?.length ? (
+          <section aria-label="Earlier tries" className="space-y-1 border-t border-border pt-3">
+            <h3 className="ae-label text-2xs font-semibold uppercase tracking-wide text-fg-subtle">Earlier tries</h3>
+            {view.earlier.map((t) => <EarlierTry key={t.number} t={t} news={news} />)}
+          </section>
+        ) : null}
       </div>
 
       {works ? (
@@ -150,7 +171,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
         }
       >
         <p className="text-xs text-fg-muted">
-          The goals and the clock start from zero, for practice.{accounts ? ' Your instructor keeps your first try, and goes by it. Here you will only see the new one.' : ''}
+          The goals and the clock start from zero, for practice. This try stays below, under “Earlier tries”{accounts ? ', with what your instructor says about it. They go by your first one' : ''}.
           {view.needs_lab ? ' Your lab keeps what you did in it: destroy and deploy it first if you want it fresh.' : ''}
         </p>
       </Dialog>
@@ -173,6 +194,38 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   );
 }
 
+/** A try they handed in before: what they answered, and what was said about it. */
+function EarlierTry({ t, news }: { t: NonNullable<ExerciseView['earlier']>[number]; news: Set<string> }) {
+  const fresh = (id: string) => news.has(`${t.number}/${id}`);
+  const anyNew = t.goals.some((g) => fresh(g.id));
+  const [open, setOpen] = useState(anyNew);
+  return (
+    <div data-news={anyNew || undefined}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs text-fg-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-ring">
+        <ChevronRight className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')} aria-hidden />
+        <span className="min-w-0 flex-1 truncate">Try {t.number} · {t.met} of {t.total} goals met · {formatDate(t.submitted_at)}</span>
+        {anyNew ? <Badge tone="accent">New</Badge> : null}
+      </button>
+      {open ? (
+        <ol className="space-y-2 py-1.5 pl-6">
+          {t.goals.map((g, i) => (
+            <li key={g.id} className="space-y-1 text-xs">
+              <p className="flex items-start gap-1.5 text-fg">
+                {g.met ? <Check className="mt-0.5 size-3.5 shrink-0 text-success" aria-label="Met" /> : <span className="w-3.5 shrink-0 text-center text-fg-subtle" aria-label="Not met">{i + 1}.</span>}
+                <span className="min-w-0 wrap-anywhere">{g.title}</span>
+              </p>
+              {g.answer ? <p className="whitespace-pre-wrap wrap-anywhere pl-5 text-fg-muted">{g.answer}</p> : null}
+              {g.comment || fresh(g.id) ? <div className="pl-5"><FromInstructor goal={g} news={fresh(g.id)} /></div> : null}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </div>
+  );
+}
+
+const counted = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}.` : '');
+
 /** Asks once, looks at the lab a last time, and comes back only if there is something to say. */
 function SubmitDialog({ view, deployed, accounts, lab, onClose }: {
   view: ExerciseView;
@@ -189,9 +242,10 @@ function SubmitDialog({ view, deployed, accounts, lab, onClose }: {
   const checking = sending || !!view.busy;
   // No lab: known before pressing, so it is said before.
   const blind = !deployed && held.length > 0;
-  const questions = unmet.filter((g) => g.kind !== 'check').length;
-  const unchecked = deployed || sealed ? 0 : unmet.length - questions;
-  const unanswered = questions ? `${questions} question${questions === 1 ? ' isn’t' : 's aren’t'} answered.` : '';
+  const questions = unmet.filter((g) => g.kind !== 'check');
+  const unchecked = deployed || sealed ? 0 : unmet.length - questions.length;
+  const unanswered = counted(questions.filter((g) => !g.answer).length, 'question isn’t answered', 'questions aren’t answered');
+  const wrong = counted(questions.filter((g) => g.answer).length, 'answer isn’t right yet', 'answers aren’t right yet');
   const anyway = pressed || blind;
   const submit = async () => {
     setSending(true);
@@ -205,12 +259,13 @@ function SubmitDialog({ view, deployed, accounts, lab, onClose }: {
         view.problem ? `${view.problem}.` : '',
         ...lost.map((g) => `“${g.title}” was met, but isn’t true any more.`),
         ...unseen.map((g) => `“${g.title}” couldn’t be checked${sealed ? '' : ' again'}: ${g.problem}.`),
-        sealed ? unanswered : unmet.length ? `${unmet.length} goal${unmet.length === 1 ? ' isn’t' : 's aren’t'} met.` : '',
+        sealed ? unanswered : counted(unmet.length, 'goal isn’t met', 'goals aren’t met'),
       ]
     : [
         blind ? `Your lab isn’t deployed, so ${held.length === 1 ? 'a goal' : `${held.length} goals`} can’t be checked${sealed ? '' : ' again'}.${accounts ? ' Your instructor will see that.' : ''}` : '',
-        unchecked ? `${unchecked} goal${unchecked === 1 ? ' isn’t' : 's aren’t'} met.` : '',
+        counted(unchecked, 'goal isn’t met', 'goals aren’t met'),
         unanswered,
+        wrong,
       ];
   return (
     <Dialog

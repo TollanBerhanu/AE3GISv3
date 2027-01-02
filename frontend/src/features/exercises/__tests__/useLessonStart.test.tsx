@@ -6,9 +6,10 @@ import { useLessonStart } from '../useLessonStart';
 
 const S = () => useAppStore.getState();
 const NOW = '2026-12-26T10:00:00Z';
-const exercise = (running: boolean) => ({
-  id: 'e1', title: 'E', goals: [], current_try: running ? { number: 1, started_at: NOW, submitted_at: null, over_by_s: 0, paused_s: 0 } : null,
+const exercise = (running: boolean, over: object = {}) => ({
+  id: 'e1', title: 'E', goals: [], current_try: running ? { number: 1, started_at: NOW, submitted_at: null, over_by_s: 0, paused_s: 0 } : null, ...over,
 }) as unknown as ExerciseView;
+const handedIn = (over: object = {}) => exercise(false, { current_try: { number: 1, started_at: NOW, submitted_at: NOW, over_by_s: 0, paused_s: 0 }, ...over });
 type Who = { id: string; username: string; role: 'student' | 'instructor' };
 const ANA = { id: 'u2', username: 'ana', role: 'student' as const };
 const TESS = { id: 'u1', username: 'tess', role: 'instructor' as const };
@@ -42,6 +43,18 @@ describe('opening a topology', () => {
   it('goes back to the exercise whose clock is running', () => {
     open({ tutorials: 1, exercises: [exercise(true)] });
     expect(shown()).toBe('exercises');
+  });
+
+  it('comes back to what they handed in, and to what was said about it', () => {
+    open({ tutorials: 1, exercises: [handedIn()] });
+    expect([shown(), S().activeExerciseId]).toEqual(['exercises', 'e1']);
+    act(() => S().resetExerciseSession());
+    open({ tutorials: 1, exercises: [handedIn(), exercise(false, { id: 'e2' })] });
+    expect([shown(), S().activeExerciseId]).toEqual(['exercises', null]); // the list: there is more to do
+    act(() => S().resetExerciseSession());
+    const said = handedIn({ id: 'e2', earlier: [{ number: 1, goals: [{ id: 'g', new: true }] }] });
+    open({ tutorials: 1, exercises: [handedIn(), said] });
+    expect([shown(), S().activeExerciseId]).toEqual(['exercises', 'e2']);
   });
 
   it('stays closed once closed', () => {
