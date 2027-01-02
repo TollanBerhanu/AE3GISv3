@@ -141,6 +141,11 @@ with `--factory`; tests build their own app with a temp SQLite file and a
   events), `submissions` (the lab kept at Submit, per try, as files in `data/submissions/`
   with images of its own; `prune` after anything that deletes tries; opening one makes the
   instructor their own topology of it, ARCHITECTURE §5.7d),
+  `class_live` (ARCHITECTURE §5.7e: the class at work for its instructor, one reason per
+  student why they may need help (`domain/class_live.attention`), messages, a pause that
+  freezes the labs (`engine.pause_nodes`), stops exercise clocks (`exercise_tries.pauses`)
+  and refuses students' changes (409 `class_paused`), stopping every lab; `/class/now` is
+  the student's side),
   `datasets/` (ARCHITECTURE §5.7b: `recording` plays a recipe sent inline, or a
   stored one by id (`stored_recipe`, the agent's way):
   every group's capture points through one helper (`capture`: the netns
@@ -350,8 +355,8 @@ destroy" (filesystem, Docker volumes + iptables and nft rules; never processes o
 account columns `owner_id` (the owning user; NULL only with accounts off),
 `published`, `source_id`/`source_version` (a student's copy), `submission_of` (a
 submitted lab its instructor opened: the try); `User.role`,
-`class_id`, `env_managed`, `must_change_password`, and `Class` (a staff
-member's join code and sign-up switch). Status lifecycle: `idle → deploying → deployed → destroying → idle`,
+`class_id`, `env_managed`, `must_change_password`, `help_at`, `tutorial`, and `Class` (a staff
+member's join code, sign-up switch and `paused_at`) with its `ClassMessage`s. Status lifecycle: `idle → deploying → deployed → destroying → idle`,
 any failure → `error` (destroy from `error` cleans up). `jobs` and `events`
 tables record every long operation. Exercises are the one thing about a topology
 that is **not** in its JSON: students can read that, and an exercise holds the
@@ -562,7 +567,9 @@ accepted answer or an unopened hint).
   student's page with their topologies and labs; `useClass` polls while it is
   open), `features/staff` (admin: the Staff section, add with a temporary
   password, role, reset, remove handing the work on; a page per staff member),
-  `features/topology/SourceBanner`
+  `features/class/live` (the Students section's Live tab: the class at work, messages,
+  pause, stop labs), `features/class/now` (a student's side on every page: messages, the
+  pause, "Ask for help"; ARCHITECTURE §6.10), `features/topology/SourceBanner`
   (a copy's "reset to latest", whose topology staff are viewing).
   The canvas badges captured links / busy nodes from the `activity` slice via
   `project({… activity})`.
@@ -577,7 +584,8 @@ accepted answer or an unopened hint).
 - `auth` — `login`, `signup` (join code), `logout`, `me`, `password`,
   `webui-cookie`; `class` (staff: the caller's class) — sign-up + join code,
   `students` (an admin: every student), `students/{id}/reset-password`,
-  `DELETE students/{id}`; `users` (admin) — staff list, create (temporary
+  `DELETE students/{id}`; `class/live[?instructor=]` (GET, `/pause`, `/stop-labs`, `/messages`,
+  `/help/{user}`), `class/now` (a student: GET, `/help`, `/tutorial`); `users` (admin) — staff list, create (temporary
   password), `PATCH {id}` role, `{id}/reset-password`, `DELETE {id}?transfer_to=`.
 - `topologies` — CRUD (+`version`), `import-json`, `validate` (body or stored),
   `plan`, `export?format=labspec|kathara|containerlab`, `runtime`, `events`,
@@ -694,9 +702,8 @@ read-only tutor. Exercises: written and read whole by whoever owns the topology
 tutor answers 403 `tutor_paused` there while one that leaves it out is in progress.
 
 ## Deferred (rebuild on the engine abstraction later)
-Firewall editor, live classroom sessions (pushing steps to every student's terminal),
-exercises: values that differ per student, a
-live class view (the tries hold what each needs), authoring them through the agent,
+Firewall editor, pushing steps to every student's terminal,
+exercises: values that differ per student, authoring them through the agent,
 several classes per instructor / moving students between classes / lessons shared between staff, a full web-UI proxy (node web UIs are
 viewable via an exec relay, see ARCHITECTURE §5.9; a port-publishing proxy for
 complex apps is still deferred),

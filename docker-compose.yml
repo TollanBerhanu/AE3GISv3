@@ -41,6 +41,7 @@ services:
       # Labs one student may have deployed at once (0 = no limit); every lab
       # runs on this host's Docker.
       - AE3GIS_STUDENT_MAX_LABS=${AE3GIS_STUDENT_MAX_LABS:-1}
+      - AE3GIS_CLASS_PAUSE_MAX_MINUTES=${AE3GIS_CLASS_PAUSE_MAX_MINUTES:-60}
       # Named checkpoints one topology may keep (0 = no limit).
       - AE3GIS_MAX_CHECKPOINTS=${AE3GIS_MAX_CHECKPOINTS:-10}
       # Copies of the database (daily, and before an upgrade) to keep of each

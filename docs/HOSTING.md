@@ -60,6 +60,7 @@ They go in `.env`; run `./start.sh --prod` again after a change.
 | `AE3GIS_API_PORT` | `8000` | The API's port, on the server only |
 | `AE3GIS_PROXY_HOPS` | `1` | `2` when a proxy is in front (see HTTPS) |
 | `AE3GIS_STUDENT_MAX_LABS` | `1` | Labs each student may run at once |
+| `AE3GIS_CLASS_PAUSE_MAX_MINUTES` | `60` | A paused class goes on by itself after this |
 | `AE3GIS_BACKUP_KEEP` | `14` | Copies of the database to keep of each kind, `0` for none |
 | `AE3GIS_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker's socket (see Rootless Docker) |
 | `AE3GIS_HOSTNAME` | `ae3gis-backend` | Must differ between two AE3GIS instances on one Docker. Destroy all labs before you change it |

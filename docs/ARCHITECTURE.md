@@ -325,6 +325,8 @@ rather than matching message text.
 | `POST/GET /topologies/{id}/traffic/runs`, `GET /traffic/runs/{id}[/samples\|/export]` | Traffic runs: flows, patterns and everyday traffic (§5.7) |
 | `POST/GET /topologies/{id}/monitors`, `GET /monitors/{id}[/samples\|/export]` | Monitors: CPU, memory, network of nodes and host (§5.7) |
 | `POST /topologies/{id}/scenario/steps/run`, `…/scenario/phases/{phaseId}/run`, `GET /scenario/runs/{id}[/samples\|/export]` | Scenario runner: step through commands on nodes (§5.7) |
+| `GET /class/live`, `PUT /class/live/pause`, `POST /class/live/stop-labs`, `POST /class/live/messages`, `DELETE /class/live/messages/{id}`, `DELETE /class/live/help/{user}` | The class at work, for its instructor (§5.7e) |
+| `GET /class/now`, `PUT /class/now/help`, `PUT /class/now/tutorial` | What a student hears of it, and tells it (§5.7e) |
 | `GET/POST /topologies/{id}/exercises`, `GET .../{eid}`, `POST .../{eid}/start`, `/check`, `/submit`, `/goals/{gid}/answer`, `/goals/{gid}/hint` | Exercises: a student's try (§5.7d) |
 | `GET/PUT/DELETE /exercises/{eid}`, `GET .../progress`, `DELETE .../progress/{user}`, `PUT .../progress/{user}/goals/{gid}`, `POST .../progress/{user}/tries/{n}/lab` | An exercise with its answers, the class's progress, and a submitted lab opened as a topology of one's own (its author) (§5.7d) |
 | `POST /topologies/{id}/exercise-check`, `POST/GET .../exercise-test` | Try one goal's check, or the whole exercise, on the author's lab (§5.7d) |
@@ -1124,6 +1126,38 @@ records, `services/exercise_runs.py` what runs in a lab.
 - **Accounts off**: the one user writes them and works on them. Those tries go to
   the admin when accounts are turned on.
 
+### 5.7e The live class
+
+What a class is at right now, a word to it, and a pause. `domain/class_live.py` is the
+pure part, [`services/class_live.py`](../backend/services/class_live.py) the rest. Both
+sides poll (every 5 s): an instructor `GET /class/live`, a student's browser
+`GET /class/now`, which is also what says that they are there. An admin looks at one
+class at a time (`?instructor=`), since a message and a pause are for one.
+
+- **Who needs somebody** (`attention`) is one reason per student, the most urgent: they
+  asked for help, their lab failed, a check can't run, three or more tries at one goal,
+  over time, nothing new for ten minutes, or gone with an exercise open. It is meant
+  for somebody in the room, so nothing is called stuck for being slow.
+- **How far in a tutorial** is known in the student's browser only (`PUT
+  /class/now/tutorial` after each step; `users.tutorial`, the last one they ran).
+- **A message** goes to the class or to one student, whose raised hand it answers. Who
+  comes in later still reads it, for 12 hours.
+- **A pause** freezes the class's labs (`engine.pause_nodes`: Docker's cgroup freezer,
+  so memory and processes stay), stops the clocks of open tries, and refuses a
+  student's changes to a lab or an exercise (409 `class_paused`, in
+  `api.access.owned_topology`; saving a drawing still works). The refusal comes first
+  and the freezing second, and the other way round at the end. A lab that was still
+  starting is frozen once it is up (`hold`), a frozen one is thawed for its destroy, and
+  a save works either way. The time of a pause is written into each open try when it
+  ends (`exercise_tries.pauses`) and counts nowhere: not in the time taken, over time,
+  nor "nothing new for".
+- It lives in the database and in Docker, so a restart changes nothing about it. A
+  forgotten one ends by itself (`AE3GIS_CLASS_PAUSE_MAX_MINUTES`, 60): it would lock
+  students out at home. The other ends of connections inside a lab are frozen too, but
+  anything that talks to the outside may give up in a long pause.
+- **Stop labs** saves (if asked) and destroys every lab of the class, three at a time,
+  as ordinary destroy jobs.
+
 ### 5.8 Benchmarks
 
 `services/benchmark.py` (kind `benchmark`, subject `benchmark`: one at a time,
@@ -1624,8 +1658,9 @@ when a step fails); the author edits it in the notebook's Edit mode.
   topology's list; an Edit toggle (off: a clean read/run view); a ● on a tab
   whose tutorial differs from the last save (identity check against
   `savedTopology` — immer copies only what an edit touches).
-- **Progress** (which steps ran, when, and each cell's status) is per browser
-  session in the `tutorial` slice: terminals don't survive a reload either. It
+- **Progress** (which steps ran, when, and each cell's status) is in the `tutorial`
+  slice. Which steps ran is also kept in the browser as long as the same lab is up
+  (§6.10); a cell's status isn't, since terminals don't survive a reload either. It
   resets when another topology is opened.
 
 ### 6.7 The agent sidebar
@@ -1785,6 +1820,21 @@ every exercise needs; a goal's hint, explanation and solution are in its ⋯ men
 they exist, and the time limit, tutor, when results show and lab preparation under
 More options.
 
+### 6.10 The live class
+
+`features/class/live` is the **Live** tab of the library's Students section
+(`?s=students&live=1`): who may need the instructor first, what each student did last
+(`model.doing`), a message box for the class or one student, Pause and Stop labs. A
+click on an exercise opens its results at that student. `features/class/now` is the
+student's side on every page, mounted in `RequireAuth`: `listen.ts` is the one poller,
+new messages stay over the page until they are read (remembered per user in this
+browser), a paused class covers everything, and `InstructorButton` raises a hand. When
+a pause begins or ends the open topology's exercises are loaded again, so their clocks
+stop and go on with it (`model.tryClock`).
+
+`features/tutorials/useTutorialProgress.ts` keeps which steps ran in this browser for as
+long as the same lab is up, so a closed tab loses nothing, and tells the instructor.
+
 ## 7. From topology to running containers
 
 The one flow worth understanding in detail.
@@ -1910,7 +1960,8 @@ network behaves (`reaches`, `carry`, `tc`, `moving`, `node_processes`, `tap`);
 
 `./start.sh --demo` (`AE3GIS_DEMO`, `docker-compose.demo.yml`) is the app on that
 engine with a class under way: `services/demo.py` makes the accounts, publishes the
-two-subnet lesson and plays what the students did, through the ordinary services. The
+two-subnet lesson and plays what the students did, through the ordinary services; three
+of them count as being there all the time (`attend`), one with a raised hand. The
 sign-in page offers the instructor, a student and the admin (`/system/health` lists
 them; the admin only while it has no password of its own, `AE3GIS_DEMO_ADMIN_PASSWORD`).
 It has neither the Docker socket nor a volume, and keeps its data in a temporary folder:
@@ -2107,13 +2158,13 @@ Deferred features, with the seams already in place — see
 - **The agent** (§5.11, §6.7) is in: next, conversation compaction for very
   long chats, per-user token budgets, and pushing a tutor's hint into a
   student's terminal.
-- **Exercises** (§5.7d): values that differ per student, a live view of the class,
-  and authoring through the agent.
+- **Exercises** (§5.7d): values that differ per student, and authoring through the
+  agent.
 - More accounts: several classes per instructor (the `classes` table allows
   it), moving a student to another class, sharing lessons between staff, lab
   caps per class.
-- Live classroom sessions (pushing a step to every student's terminal; accounts
-  and published topologies exist, §5.10), firewall editor, and a full container web-UI proxy (a node's
+- Pushing a step to every student's terminal (the live class, §5.7e, has the two
+  sides), firewall editor, and a full container web-UI proxy (a node's
   HTTP view is already relayable through the backend, see §5.9; a port-publishing
   proxy for complex apps/websockets is the upgrade).
 - **Prebuilt node images** from CI (GHCR), pulled before falling back to a
