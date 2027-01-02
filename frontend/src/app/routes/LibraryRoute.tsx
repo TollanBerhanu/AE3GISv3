@@ -8,6 +8,7 @@ import * as api from '@/api/client';
 import { createNewTopology, forgetTopology } from '@/features/deployment/actions';
 import { ProgressSheet } from '@/features/exercises/ProgressSheet';
 import { LiveClass } from '@/features/class/live/LiveClass';
+import { useClassNow } from '@/features/class/now/listen';
 import { InstructorButton } from '@/features/class/now/InstructorButton';
 import {
   Button, Dialog, DropdownMenuItem, DropdownMenuSeparator, EmptyState, IconButton, Select, Spinner, Switch, Tooltip, toast, Tabs, TabsList, TabsTrigger,
@@ -70,6 +71,7 @@ export function LibraryRoute() {
   const user = useAppStore((s) => s.user);
   const accounts = useAppStore((s) => !!s.authRequired);
   const canPublish = useCan('publish') && accounts;
+  const asking = useClassNow((s) => s.hands?.length ?? 0);
   const canManageClass = useCan('manageClass') && accounts;
   const canManageUsers = useCan('manageUsers') && accounts;
   const canManageImages = useCan('manageImages');
@@ -718,6 +720,7 @@ export function LibraryRoute() {
             students={allClasses && loc.instructor ? studentsOf(lib.students, loc.instructor) : lib.students}
             staff={lib.staff}
             q={loc.q}
+            asking={asking}
             toRead={lib.lessons.reduce((n, t) => n + (t.results?.to_read ?? 0), 0)}
             onGo={loc.go}
           />

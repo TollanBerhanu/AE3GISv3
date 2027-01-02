@@ -9,6 +9,7 @@ import { useAgentStore } from '@/features/agent/agentStore';
 import { feedbackSeen, useClassNow } from '@/features/class/now/listen';
 import { Markdown } from '@/features/tutorials/Markdown';
 import { Badge, Button, Dialog, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton } from '@/ui';
+import { FOCUS_HOME } from '@/ui/returnFocus';
 import { AiTrySheet } from './AiTrySheet';
 import { openAiTry, useAiTry } from './aiTry';
 import { checkWork, deleteExercise, editExercise, startExercise, submitExercise } from './actions';
@@ -57,6 +58,15 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   const news = useNews(view, works);
   const page = useRef<HTMLDivElement>(null);
   useEffect(() => { page.current?.querySelector('[data-news]')?.scrollIntoView?.({ block: 'nearest' }); }, []);
+  // Start, Submit and Start over take their own button away: the keyboard stays in the exercise.
+  const root = useRef<HTMLDivElement>(null);
+  const number = view.current_try?.number ?? 0;
+  const was = useRef({ phase, number });
+  useEffect(() => {
+    if (number !== was.current.number) page.current?.scrollTo?.({ top: 0 });
+    if ((phase !== was.current.phase || number !== was.current.number) && document.activeElement === document.body) root.current?.focus({ preventScroll: true });
+    was.current = { phase, number };
+  }, [phase, number]);
   // "Show" on the notice about it, pressed while the exercise is open.
   const asked = useClassNow((s) => (s.showing?.exerciseId === view.id ? s.showing : null));
   useEffect(() => {
@@ -74,7 +84,7 @@ export function ExerciseWork({ view, author }: { view: ExerciseView; author: boo
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div ref={root} {...FOCUS_HOME} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
       <header className="shrink-0 space-y-2 border-b border-border px-3 py-2.5">
         <div className="flex items-center gap-1.5">
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg" title={view.title}>{view.title}</h2>

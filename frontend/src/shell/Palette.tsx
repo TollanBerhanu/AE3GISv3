@@ -6,6 +6,7 @@ import { NodeGlyph } from '@/catalog/icons';
 import type { CatalogTypeNode, CatalogVariant } from '@/catalog/tree';
 import { useCatalogTree } from '@/catalog/useCatalogTree';
 import { cn } from '@/lib/cn';
+import { hasMod } from '@/lib/keyboard';
 import type { Scope } from '@/lib/topology';
 import { Badge, Input, Tooltip } from '@/ui';
 import { setDragPayload, type PaletteItem } from '@/canvas/interactions/dnd';
@@ -132,7 +133,8 @@ function TypeRow({ node, open, onToggle, hint, disabled, onAdd }: { node: Catalo
                 aria-label={open ? `Hide ${node.name} variants` : `Show ${node.name} variants`}
                 aria-expanded={open}
                 onClick={(e) => { e.stopPropagation(); onToggle(); }}
-                onKeyDown={(e) => e.stopPropagation()}
+                // Not Enter, which would add the device; ⌘K and the like go on.
+                onKeyDown={(e) => { if (!hasMod(e)) e.stopPropagation(); }}
                 className="flex items-center gap-0.5 rounded-sm px-1 text-2xs text-fg-subtle hover:bg-active hover:text-fg"
               >
                 {node.variants.length}

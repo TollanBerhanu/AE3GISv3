@@ -2569,13 +2569,21 @@
         "type": "object"
       },
       "ClassNowOut": {
-        "description": "What a student's instructor says, asked for every few seconds.",
+        "description": "What a student's instructor says, asked for every few seconds. For staff only\n``stopped`` and ``hands``.",
         "properties": {
           "feedback": {
             "items": {
               "$ref": "#/components/schemas/FeedbackOut"
             },
             "title": "Feedback",
+            "type": "array"
+          },
+          "hands": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/HandOut"
+            },
+            "title": "Hands",
             "type": "array"
           },
           "help_at": {
@@ -2614,6 +2622,14 @@
               "$ref": "#/components/schemas/StoppedLabOut"
             },
             "title": "Stopped",
+            "type": "array"
+          },
+          "visits": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/VisitOut"
+            },
+            "title": "Visits",
             "type": "array"
           }
         },
@@ -6157,6 +6173,30 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HandOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "at"
+        ],
+        "title": "HandOut",
+        "type": "object"
+      },
       "HealthOut": {
         "properties": {
           "auth_required": {
@@ -7731,6 +7771,16 @@
               }
             ],
             "title": "Last Seen At"
+          },
+          "to_read": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnreadOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tutorial": {
             "anyOf": [
@@ -11386,6 +11436,35 @@
         "title": "TutorialStepIn",
         "type": "object"
       },
+      "UnreadOut": {
+        "description": "What a student handed in last that has answers nobody has read.",
+        "properties": {
+          "answers": {
+            "title": "Answers",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "number",
+          "answers"
+        ],
+        "title": "UnreadOut",
+        "type": "object"
+      },
       "UserOut": {
         "properties": {
           "env_managed": {
@@ -11502,6 +11581,30 @@
           "summary"
         ],
         "title": "ValidationResult",
+        "type": "object"
+      },
+      "VisitOut": {
+        "description": "Somebody else has a terminal open on a device of the student's lab.",
+        "properties": {
+          "by_instructor": {
+            "title": "By Instructor",
+            "type": "boolean"
+          },
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          },
+          "topology_id": {
+            "title": "Topology Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topology_id",
+          "node_id",
+          "by_instructor"
+        ],
+        "title": "VisitOut",
         "type": "object"
       }
     }
@@ -13716,7 +13819,7 @@
     },
     "/api/v1/class/now": {
       "get": {
-        "description": "For a student: what their instructor said, to them and about what they handed\nin, whether the class is paused, and their labs somebody else stopped (staff hear\nonly that).",
+        "description": "For a student: what their instructor said, to them and about what they handed\nin, whether the class is paused, their labs somebody else stopped, and who has a\nterminal open in their lab. Staff hear of stopped labs and raised hands.",
         "operationId": "get_now_api_v1_class_now_get",
         "parameters": [
           {

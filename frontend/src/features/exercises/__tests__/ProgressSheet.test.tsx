@@ -147,15 +147,16 @@ describe('the class’s results', () => {
 
 it('a spreadsheet gets every kept try, a column per goal, and nothing it would run', () => {
   const data = progress();
-  data.goals[0].title = '=HYPERLINK("x"), now';
+  data.goals[0].title = '=HYPERLINK("x"), on {{port}}';
+  data.students[0].tries[2].goals[1].comment = 'Well put';
   const lines = resultsCsv(data).replace('\uFEFF', '').trimEnd().split('\r\n');
   expect(lines).toEqual([
-    'Student,Try,Started,Submitted,Minutes,Minutes over the limit,Goals met,Of,"1. =HYPERLINK(""x""), now",2. Why?',
-    'dana,1,2026-12-26 10:00,2026-12-26 10:12,12.5,1.5,0,2,not met,to read',
-    'dana,2,2026-12-26 10:00,2026-12-26 10:12,12.5,0,0,2,not tried,not met',
-    'dana,3,2026-12-26 10:00,2026-12-26 10:12,12.5,0,2,2,met,met',
-    'eli,1,2026-12-26 10:00,still working,,0,0,2,not tried,not tried',
-    'farah,not started,,,,,0,2,,',
+    'Student,Try,Started,Submitted,Minutes,Minutes over the limit,Goals met,Of,"1. =HYPERLINK(""x""), on (port)",2. Why?,Comments',
+    'dana,1,2026-12-26 10:00,2026-12-26 10:12,12.5,1.5,0,2,not met,to read,',
+    'dana,2,2026-12-26 10:00,2026-12-26 10:12,12.5,0,0,2,not tried,not met,2. Warmer',
+    'dana,3,2026-12-26 10:00,2026-12-26 10:12,12.5,0,2,2,met,met,2. Well put',
+    'eli,1,2026-12-26 10:00,still working,,0,0,2,not tried,not tried,',
+    'farah,not started,,,,,0,2,,,',
   ]);
   data.students[2].username = '=cmd';
   expect(resultsCsv(data)).toContain("\r\n'=cmd,not started");
@@ -165,8 +166,8 @@ it('shows what is a student’s own, in their work and in the file', async () =>
   const data = progress();
   data.students[0].tries[2].values = { port: '8123', flag: 'k7mzq2xw' };
   const lines = resultsCsv(data).split('\r\n');
-  expect(lines[0]).toMatch(/,2\. Why\?,port,flag$/);
-  expect([lines[2], lines[3]].map((l) => l.split(',').slice(-2))).toEqual([['', ''], ['8123', 'k7mzq2xw']]);
+  expect(lines[0]).toMatch(/,2\. Why\?,port,flag,Comments$/);
+  expect([lines[2], lines[3]].map((l) => l.split(',').slice(-3, -1))).toEqual([['', ''], ['8123', 'k7mzq2xw']]);
   vi.mocked(api.getExerciseProgress).mockResolvedValue(data);
   sheet(<ProgressSheet exercises={[{ id: 'e1', title: 'Share a page' }]} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'dana’s work' }));

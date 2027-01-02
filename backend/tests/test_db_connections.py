@@ -3,46 +3,12 @@ no number of slow requests may leave the others waiting for one."""
 
 from __future__ import annotations
 
-import asyncio
-
-import pytest
 from fastapi.testclient import TestClient
 
 from db.session import make_engine, make_session_factory
 from engine.fake import FakeEngine
 from main import create_app
 from tests.conftest import make_settings
-
-
-class Prompt:
-    """A shell that does nothing."""
-
-    def __init__(self) -> None:
-        self.ended, self.said = asyncio.Event(), False
-
-    async def read(self) -> bytes:
-        if self.said:
-            await self.ended.wait()
-            return b""
-        self.said = True
-        return b"$ "
-
-    async def hang_up(self, *, if_idle: bool = False) -> bool:
-        self.ended.set()
-        return True
-
-    async def close(self) -> None:
-        pass
-
-
-@pytest.fixture
-def open_terminals(monkeypatch):
-    """Terminals that stay open until the browser leaves, without Docker."""
-
-    async def open_shell(_engine, _state, _node, _container, _name):
-        return Prompt()
-
-    monkeypatch.setattr(FakeEngine, "open_shell", open_shell)
 
 
 def test_an_open_terminal_keeps_no_connection(client, topology, wait_jobs, open_terminals):

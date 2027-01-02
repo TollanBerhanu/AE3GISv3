@@ -54,6 +54,7 @@ from services.accounts import LAB_STATUSES, Identity, class_of, class_paused_at
 
 if TYPE_CHECKING:
     from services.jobs import JobRunner
+    from services.terminals import Terminals
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +65,8 @@ MESSAGE_MAX = 500
 KEEP_MESSAGES = 50
 # What a student who comes in later still gets to read.
 NEWS_FOR = timedelta(hours=12)
+# And one who only signs up now: what this class was told, not the one before it.
+NEWCOMERS_TOO = timedelta(hours=2)
 # Labs saved and stopped at once: saving commits every node's disk.
 STOP_AT_ONCE = 3
 WATCH_EVERY_S = 30
@@ -109,7 +112,7 @@ def view(db: Session, cls: Class) -> Json:
         )
     )
     ids = [u.id for u in students]
-    labs, tries = _labs(db, ids), _tries(db, cls, ids, now)
+    labs, (tries, unread) = _labs(db, ids), _tries(db, cls, ids, now)
     rows = []
     for u in students:
         row: Json = {
@@ -120,6 +123,7 @@ def view(db: Session, cls: Class) -> Json:
             "help_at": domain.asks(u.help_at, now),
             "lab": labs.get(u.id),
             "exercise": tries.get(u.id),
+            "to_read": unread.get(u.id),
             "tutorial": _following(u.tutorial, now),
         }
         row["attention"] = domain.attention(row, now)
@@ -157,8 +161,12 @@ def _labs(db: Session, ids: list[str]) -> dict[str, Json]:
     return found
 
 
-def _tries(db: Session, cls: Class, ids: list[str], now: datetime) -> dict[str, Json]:
-    """The exercise each student is at: the try something last happened in."""
+def _tries(
+    db: Session, cls: Class, ids: list[str], now: datetime
+) -> tuple[dict[str, Json], dict[str, Json]]:
+    """The exercise each student is at: the try something last happened in. And the
+    newest thing they handed in that waits to be read, wherever they have gone since."""
+    unread: dict[str, tuple[datetime, Json]] = {}
     found: dict[str, tuple[datetime, Exercise, ExerciseTry]] = {}
     for ex, t in db.execute(
         select(Exercise, ExerciseTry)
@@ -166,6 +174,10 @@ def _tries(db: Session, cls: Class, ids: list[str], now: datetime) -> dict[str, 
         .join(Topology, Topology.id == Exercise.topology_id)
         .where(ExerciseTry.user_id.in_(ids), Topology.owner_id == cls.instructor_id)
     ):
+        answers = exercises.to_read(ex, t)
+        if answers and (t.user_id not in unread or t.submitted_at > unread[t.user_id][0]):
+            about = {"id": ex.id, "title": ex.title, "number": t.number, "answers": answers}
+            unread[t.user_id] = (t.submitted_at, about)
         moved = t.submitted_at or domain.last_moved(t.started_at, t.progress or {})
         if now - moved <= domain.TODAY and (t.user_id not in found or moved > found[t.user_id][0]):
             found[t.user_id] = (moved, ex, t)
@@ -193,7 +205,7 @@ def _tries(db: Session, cls: Class, ids: list[str], now: datetime) -> dict[str, 
                 for g in seen["goals"]
             ],
         }
-    return out
+    return out, {user_id: about for user_id, (_, about) in unread.items()}
 
 
 # ── a word to the class ─────────────────────────────────────────────
@@ -256,7 +268,7 @@ def _student(db: Session, cls: Class, user_id: str) -> User:
 # ── what a student hears (and staff: who stopped their lab) ─────────
 
 
-def now_for(db: Session, identity: Identity) -> Json:
+def now_for(db: Session, identity: Identity, terminals: Terminals) -> Json:
     user = db.get(User, identity.user_id) if identity.user_id else None
     cls = db.get(Class, user.class_id) if user is not None and user.class_id else None
     if user is None or cls is None:
@@ -266,8 +278,10 @@ def now_for(db: Session, identity: Identity) -> Json:
             "messages": [],
             "stopped": _stopped_by_others(db, user) if user is not None else [],
             "feedback": [],
+            "hands": _hands(db, user) if user is not None else [],
+            "visits": [],
         }
-    since = max(utcnow() - NEWS_FOR, user.created_at)
+    since = max(utcnow() - NEWS_FOR, user.created_at - NEWCOMERS_TOO)
     rows = db.scalars(
         select(ClassMessage)
         .where(
@@ -287,7 +301,38 @@ def now_for(db: Session, identity: Identity) -> Json:
         ],
         "stopped": _stopped_by_others(db, user, cls.instructor_id),
         "feedback": exercises.feedback_for(db, user.id, cls.instructor_id),
+        "hands": [],
+        "visits": _visits(db, user, cls.instructor_id, terminals),
     }
+
+
+def _hands(db: Session, staff: User) -> list[Json]:
+    """Who of their class asks for help, the one waiting longest first."""
+    rows = db.scalars(
+        select(User)
+        .join(Class, Class.id == User.class_id)
+        .where(Class.instructor_id == staff.id, User.role == "student", User.help_at.is_not(None))
+        .order_by(User.help_at)
+    )
+    now = utcnow()
+    return [
+        {"id": u.id, "username": u.username, "at": u.help_at}
+        for u in rows
+        if domain.asks(u.help_at, now)
+    ]
+
+
+def _visits(db: Session, user: User, instructor_id: str, terminals: Terminals) -> list[Json]:
+    """Devices of this student's lab that somebody else has a terminal on right now:
+    they can change things there, which nobody should wonder about."""
+    labs = db.scalars(
+        select(Topology.id).where(Topology.owner_id == user.id, Topology.status == "deployed")
+    )
+    return [
+        {"topology_id": tid, "node_id": node, "by_instructor": by == instructor_id}
+        for tid in labs
+        for by, node in sorted(terminals.visitors(tid, user.id))
+    ]
 
 
 def _stopped_by_others(db: Session, user: User, instructor_id: str | None = None) -> list[Json]:

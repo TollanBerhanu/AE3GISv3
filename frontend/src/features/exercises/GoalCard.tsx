@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, CircleAlert, Lightbulb, MessageSquare, Network, ShieldCheck, X } from 'lucide-react';
 import type { GoalView } from '@/api/client';
 import { cn } from '@/lib/cn';
@@ -37,11 +37,18 @@ export function GoalCard({ exerciseId, goal, number, phase, sealed, locked, chec
     setHintShown(true);
     void openHint(exerciseId, goal.id);
   };
+  // Answered right, its box goes and would take the keyboard with it.
+  const card = useRef<HTMLLIElement>(null);
+  const wasMet = useRef(goal.met);
+  useEffect(() => {
+    if (goal.met && !wasMet.current && goal.kind !== 'check' && document.activeElement === document.body) card.current?.focus({ preventScroll: true });
+    wasMet.current = goal.met;
+  }, [goal.met, goal.kind]);
   const missed = phase === 'submitted' && !goal.met && !goal.lost && goal.outcome !== 'error' && goal.kind !== 'written';
   const waiting = phase === 'submitted' && accounts && goal.kind === 'written' && !!goal.answer && !goal.met && !goal.reviewed;
 
   return (
-    <li tabIndex={news ? -1 : undefined} className={cn('rounded-md border px-2.5 py-2 outline-none focus:ring-2 focus:ring-accent/40', goal.met ? 'border-success/40 bg-success-soft/40' : 'border-border bg-surface-2/40')} data-goal-met={goal.met || undefined} data-news={news}>
+    <li ref={card} tabIndex={-1} className={cn('rounded-md border px-2.5 py-2 outline-none focus-visible:ring-2 focus-visible:ring-accent/40', goal.met ? 'border-success/40 bg-success-soft/40' : 'border-border bg-surface-2/40')} data-goal-met={goal.met || undefined} data-news={news}>
       <div className="flex items-start gap-2">
         <Mark goal={goal} number={number} missed={missed} checking={checking && goal.kind === 'check' && (!goal.met || goal.hold)} />
         <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[13px] leading-snug text-fg"><span className="sr-only">Goal {number}: </span>{goal.title}</p>

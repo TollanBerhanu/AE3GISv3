@@ -18,11 +18,11 @@ vi.mock('@/api/client', async (importOriginal) => ({
 const api = await import('@/api/client');
 
 const AT = new Date().toISOString();
-const now = (over: Partial<Now> = {}): Now => ({ paused_at: null, help_at: null, messages: [], stopped: [], feedback: [], ...over });
+const now = (over: Partial<Now> = {}): Now => ({ paused_at: null, help_at: null, messages: [], stopped: [], feedback: [], hands: [], visits: [], ...over });
 const msg = (id: number, text: string, to_you = false) => ({ id, text, at: AT, to_you });
 const user = (id: string, role: 'student' | 'instructor') => ({ id, username: id, role, must_change_password: false, env_managed: false });
 
-const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
+const Where = () => { const { pathname, search } = useLocation(); return <output data-testid="where">{pathname}{search}</output>; };
 const page = async () => {
   const view = render(<MemoryRouter><TooltipProvider><input aria-label="terminal" /><InstructorButton /><ClassNow /><Where /></TooltipProvider></MemoryRouter>);
   await act(async () => {});
@@ -127,9 +127,25 @@ describe('what a student hears', () => {
     expect(api.askForHelp).toHaveBeenLastCalledWith(false);
   });
 
+  it('tells staff who asks for help, wherever they are, until they say so', async () => {
+    useAppStore.setState({ user: user('tess', 'instructor') });
+    const hand = (username: string, at: string) => ({ id: username, username, at });
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ hands: [hand('lena', '2027-01-02T10:00:00Z')] }));
+    await page();
+    expect(screen.getByText('lena asks for your help.')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Got it' }), { key: 'Escape' });
+    expect(screen.queryByText(/your help/)).toBeNull();
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ hands: [hand('lena', '2027-01-02T10:00:00Z'), hand('omar', '2027-01-02T10:05:00Z')] }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(screen.getByText('omar asks for your help.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.getByTestId('where')).toHaveTextContent('/?s=students&live=1');
+    expect(screen.queryByText(/your help/)).toBeNull();
+  });
+
   it('tells staff only that an admin stopped their lab, asks seldom, and stops with the sign-out', async () => {
     useAppStore.setState({ user: user('tess', 'instructor') });
-    vi.mocked(api.getClassNow).mockResolvedValue({ paused_at: null, help_at: null, messages: [], feedback: [], stopped: [{ id: 'j1', name: 'Mine', at: '2026-12-26T10:00:00Z', saved: false, by_instructor: false }] });
+    vi.mocked(api.getClassNow).mockResolvedValue(now({ stopped: [{ id: 'j1', name: 'Mine', at: '2026-12-26T10:00:00Z', saved: false, by_instructor: false }] }));
     const staff = await page();
     await poll();
     expect(api.getClassNow).toHaveBeenCalledOnce();

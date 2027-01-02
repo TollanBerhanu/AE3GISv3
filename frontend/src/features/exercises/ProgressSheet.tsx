@@ -10,7 +10,7 @@ import { useAppStore } from '@/store';
 import { Badge, Button, Dialog, EmptyState, Select, Sheet, Spinner, toast } from '@/ui';
 import { unsavedComments } from './answers';
 import { GrowingText } from './GrowingText';
-import { shownTry, span, toRead, unread } from './model';
+import { forAll, shownTry, span, toRead, unread } from './model';
 import { resultsCsv } from './results';
 
 const REFRESH_MS = 10_000;
@@ -118,7 +118,7 @@ export function ProgressSheet({ exercises, start, student, number, onClose }: { 
           <thead className={cn('sticky z-10 bg-surface text-2xs text-fg-subtle', exercises.length > 1 || again ? 'top-10' : 'top-0')}>
             <tr className="border-b border-border">
               <th scope="col" className="py-2 pl-4 pr-2 text-left font-medium">Student</th>
-              {data.goals.map((g, i) => <th key={g.id} scope="col" title={g.title} className="w-8 cursor-help px-1 py-2 text-center font-medium">{i + 1}</th>)}
+              {data.goals.map((g, i) => <th key={g.id} scope="col" title={forAll(g.title)} className="w-8 cursor-help px-1 py-2 text-center font-medium">{i + 1}</th>)}
               <th scope="col" className="px-2 py-2 text-right font-medium">Goals met</th>
               <th scope="col" className="px-2 py-2 pr-4 text-right font-medium">Time</th>
             </tr>
@@ -211,7 +211,7 @@ function StudentRows({ exerciseId, student, goals, latest, picked, onPick, open,
             {waiting ? <Badge tone="accent">{waiting} to read</Badge> : null}
           </span>
         </th>
-        {goals.map((g) => <td key={g.id} className="px-1 py-1.5 text-center"><GoalMark goal={t?.goals.find((x) => x.id === g.id)} title={g.title} /></td>)}
+        {goals.map((g) => <td key={g.id} className="px-1 py-1.5 text-center"><GoalMark goal={t?.goals.find((x) => x.id === g.id)} title={forAll(g.title)} /></td>)}
         <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap text-fg-muted">
           {t ? `${t.met} of ${t.total}` : 'Not started'}
           {t && last && last !== t && last.met !== t.met ? <span className="text-fg-subtle" title="In their latest try"> · now {last.met}</span> : null}

@@ -14,19 +14,22 @@ const HIDDEN_POLL_MS = 60_000;
 /** Per user: a computer in a lab room has many. */
 const seenKey = () => `ae3gis.class.seen.${useAppStore.getState().user?.id}`;
 const stopsSeenKey = () => `ae3gis.class.stops.${useAppStore.getState().user?.id}`;
+const handsSeenKey = () => `ae3gis.class.hands.${useAppStore.getState().user?.id}`;
 
 interface ClassNowStore extends api.ClassNow {
   /** The newest message this student closed: it and the ones before it are read. */
   seen: number;
   /** The same for their labs that somebody stopped: when the newest one went down. */
   stopsSeen: string;
+  /** And for raised hands, to staff: when the newest one they know of went up. */
+  handsSeen: string;
   /** "Show" on a notice about their work: the open exercise scrolls to what was said. */
   showing: { exerciseId: string; number: number } | null;
 }
 
-const QUIET: api.ClassNow = { paused_at: null, help_at: null, messages: [], stopped: [], feedback: [] };
+const QUIET: api.ClassNow = { paused_at: null, help_at: null, messages: [], stopped: [], feedback: [], hands: [], visits: [] };
 
-export const useClassNow = create<ClassNowStore>()(() => ({ ...QUIET, seen: 0, stopsSeen: '', showing: null }));
+export const useClassNow = create<ClassNowStore>()(() => ({ ...QUIET, seen: 0, stopsSeen: '', handsSeen: '', showing: null }));
 
 function read(key: string): string {
   try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
@@ -52,7 +55,7 @@ async function look(): Promise<void> {
 export function followClass(everyMs = POLL_MS): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let over = false;
-  useClassNow.setState({ seen: Number(read(seenKey())) || 0, stopsSeen: read(stopsSeenKey()) });
+  useClassNow.setState({ seen: Number(read(seenKey())) || 0, stopsSeen: read(stopsSeenKey()), handsSeen: read(handsSeenKey()) });
   const next = async () => {
     clearTimeout(timer);
     await look();
@@ -83,6 +86,14 @@ export function stopsRead(): void {
   const stopsSeen = stopped[0]?.at ?? was;
   remember(stopsSeenKey(), stopsSeen);
   useClassNow.setState({ stopsSeen });
+}
+
+/** They know who asks for help so far. */
+export function handsRead(): void {
+  const { hands = [], handsSeen: was } = useClassNow.getState();
+  const handsSeen = hands.reduce((newest, h) => (h.at > newest ? h.at : newest), was);
+  remember(handsSeenKey(), handsSeen);
+  useClassNow.setState({ handsSeen });
 }
 
 /** What was said about these tries is read. Quiet: a failure shows it again. */

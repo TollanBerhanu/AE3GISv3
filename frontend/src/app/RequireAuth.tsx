@@ -57,8 +57,9 @@ export function RequireAuth() {
   if (mustChangePassword) return <ChoosePasswordScreen />;
   return (
     <AgentFrame>
-      <Outlet />
+      {/* First, so that Tab from the top of the page comes to it first. */}
       <ClassNow />
+      <Outlet />
     </AgentFrame>
   );
 }

@@ -797,6 +797,15 @@ def work_by_topology(db: Session, topology_ids: set[str], user_id: str) -> dict[
     return out
 
 
+def to_read(ex: Exercise, t: ExerciseTry) -> int:
+    """How many answers of a submitted try wait for the instructor."""
+    if t.submitted_at is None or all(g["kind"] != "written" for g in ex.goals or []):
+        return 0
+    return sum(
+        domain.to_read(g, (t.progress or {}).get(g["id"]), handed_in=True) for g in _goals_of(ex, t)
+    )
+
+
 def count_by_topology(db: Session, topology_ids: set[str]) -> dict[str, int]:
     """How many exercises each topology has (none: left out)."""
     if not topology_ids:
@@ -842,10 +851,7 @@ def results_by_topology(db: Session, topology_ids: set[str]) -> dict[str, Json]:
             ExerciseTry.submitted_at.is_not(None),
         )
     ):
-        unread[t.exercise_id] += sum(
-            domain.to_read(g, (t.progress or {}).get(g["id"]), handed_in=True)
-            for g in _goals_of(by_id[t.exercise_id], t)
-        )
+        unread[t.exercise_id] += to_read(by_id[t.exercise_id], t)
     lessons: dict[str, list[Exercise]] = defaultdict(list)
     for ex in found:
         lessons[ex.topology_id].append(ex)

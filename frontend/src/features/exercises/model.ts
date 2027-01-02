@@ -213,6 +213,8 @@ const PLAIN = /^[\p{L}\p{N}_ .,:@/+-]+$/u;
 
 export const newValue = (name: string): ExerciseValue => ({ name, kind: 'number', min: 8000, max: 8999, length: 8, options: [] });
 export const placeOf = (name: string) => `{{${name}}}`;
+/** A title about everybody: "on port (port)", where each student reads their own. */
+export const forAll = (text: string) => text.replace(new RegExp(`\\{\\{(${NAME})\\}\\}`, 'g'), '($1)');
 
 /** A name for one more: "port", then "value2"… */
 export function nextName(values: ExerciseValue[]): string {

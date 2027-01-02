@@ -1,4 +1,4 @@
-import { UserRound } from 'lucide-react';
+import { Hand, UserRound } from 'lucide-react';
 import { Badge, NavItem } from '@/ui';
 import { cn } from '@/lib/cn';
 import { staffMatches, studentMatches, type LibraryMode, type SectionId, type StaffRow, type StudentRow } from './model';
@@ -20,12 +20,14 @@ export interface LibraryRailProps {
   q: string;
   /** Answers in the lessons' exercises nobody has read yet. */
   toRead?: number;
+  /** Students of theirs who ask for help. */
+  asking?: number;
   onGo: (section: SectionId, opts?: { student?: string | null }) => void;
 }
 
 /** The library's sections: a column beside the content, a row of tabs on a
  *  narrow screen (where the students stay in the Students table). */
-export function LibraryRail({ mode, sections, counts, current, student, students, staff = [], q, toRead = 0, onGo }: LibraryRailProps) {
+export function LibraryRail({ mode, sections, counts, current, student, students, staff = [], q, toRead = 0, asking = 0, onGo }: LibraryRailProps) {
   const nested: (StudentRow | StaffRow)[] =
     current === 'students' ? students.filter((s) => studentMatches(s, q))
       : current === 'staff' ? staff.filter((s) => staffMatches(s, q)) : [];
@@ -43,7 +45,7 @@ export function LibraryRail({ mode, sections, counts, current, student, students
               count={counts?.[id]}
               selected={current === id && !(paged(id) && student)}
               onClick={() => onGo(id)}
-              adornment={id === 'lessons' && toRead ? <Badge tone="accent" title="Written answers to read">{toRead} to read</Badge> : undefined}
+              adornment={id === 'lessons' && toRead ? <Badge tone="accent" title="Written answers to read">{toRead} to read</Badge> : id === 'students' && asking ? <Badge tone="accent" title="Students who ask for help: see Live"><Hand className="size-3" aria-hidden /> {asking}</Badge> : undefined}
               className="w-auto shrink-0 md:w-full"
             />
             {id === current && paged(id) && nested.length > 0 ? (
