@@ -342,8 +342,8 @@ class Exercise(Base):
 class ExerciseTry(Base):
     """One go at an exercise, from Start to Submit. It belongs to the exercise and
     the student, not to the student's copy, so it outlives an unpublished lesson.
-    A student's first try and their latest are kept. ``user_id`` is ``""`` with
-    accounts off (no foreign key: the services keep it consistent)."""
+    All of a student's tries are kept (``services.exercises.KEEP_TRIES``).
+    ``user_id`` is ``""`` with accounts off (no foreign key: the services keep it consistent)."""
 
     __tablename__ = "exercise_tries"
     __table_args__ = (

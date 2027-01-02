@@ -1,5 +1,5 @@
-// What a student hears from their instructor: messages, a pause, and that they asked
-// for help. One poller for the whole app, running while a student is signed in; it also
+// What a student hears from their instructor: messages, a word on their work, a pause,
+// and that they asked for help. One poller for the whole app, running while a student is signed in; it also
 // is what tells the instructor that they are here. Its own small store: none of it is
 // saved or undoable.
 import { create } from 'zustand';
@@ -19,7 +19,7 @@ interface ClassNowStore extends api.ClassNow {
   seen: number;
 }
 
-const QUIET: api.ClassNow = { paused_at: null, help_at: null, messages: [] };
+const QUIET: api.ClassNow = { paused_at: null, help_at: null, messages: [], feedback: [] };
 
 export const useClassNow = create<ClassNowStore>()(() => ({ ...QUIET, seen: 0 }));
 
@@ -65,6 +65,19 @@ export function messagesRead(): void {
   const seen = Math.max(0, ...useClassNow.getState().messages.map((m) => m.id));
   try { localStorage.setItem(seenKey(), String(seen)); } catch { /* shown again next time */ }
   useClassNow.setState({ seen });
+}
+
+/** What was said about these tries is read. Quiet: a failure shows it again. */
+export async function feedbackRead(items: api.Feedback[]): Promise<void> {
+  for (const f of items) {
+    useClassNow.setState((s) => ({ feedback: s.feedback.filter((x) => x !== f) }));
+    try { take(await api.readFeedback(f)); } catch { /* it comes back with the next look */ }
+  }
+}
+
+/** An exercise is on screen: so is what was said about it. */
+export function feedbackSeen(exerciseId: string): void {
+  void feedbackRead(useClassNow.getState().feedback.filter((f) => f.exercise_id === exerciseId));
 }
 
 export async function askForHelp(asking: boolean): Promise<void> {

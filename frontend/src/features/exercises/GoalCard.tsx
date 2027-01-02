@@ -3,7 +3,7 @@ import { Check, CircleAlert, Lightbulb, MessageSquare, Network, ShieldCheck, X }
 import type { GoalView } from '@/api/client';
 import { cn } from '@/lib/cn';
 import { Markdown } from '@/features/tutorials/Markdown';
-import { Button, IconButton, Input, Spinner, Textarea, Tooltip } from '@/ui';
+import { Badge, Button, IconButton, Input, Spinner, Textarea, Tooltip } from '@/ui';
 import { useAppStore } from '@/store';
 import { answerGoal, openHint } from './actions';
 import { leaveAnswer, useWrittenAnswer, writeAnswer, type AnswerState } from './answers';
@@ -21,11 +21,13 @@ export interface GoalCardProps {
   checking: boolean;
   /** Someone reads written answers (accounts on). */
   accounts: boolean;
+  /** Their instructor said something about it that they haven't read before. */
+  news?: boolean;
 }
 
 /** A goal: its number (a tick once met), what to do about it, its hint on
  *  request, and where to answer it. */
-export function GoalCard({ exerciseId, goal, number, phase, sealed, locked, checking, accounts }: GoalCardProps) {
+export function GoalCard({ exerciseId, goal, number, phase, sealed, locked, checking, accounts, news }: GoalCardProps) {
   const running = phase === 'running';
   const answering = running && !locked && !goal.met && goal.kind !== 'check';
   const [hintShown, setHintShown] = useState(false);
@@ -36,10 +38,10 @@ export function GoalCard({ exerciseId, goal, number, phase, sealed, locked, chec
     void openHint(exerciseId, goal.id);
   };
   const missed = phase === 'submitted' && !goal.met && !goal.lost && goal.outcome !== 'error' && goal.kind !== 'written';
-  const waiting = phase === 'submitted' && accounts && goal.kind === 'written' && !!goal.answer && !goal.met && !goal.comment;
+  const waiting = phase === 'submitted' && accounts && goal.kind === 'written' && !!goal.answer && !goal.met && !goal.reviewed;
 
   return (
-    <li className={cn('rounded-md border px-2.5 py-2', goal.met ? 'border-success/40 bg-success-soft/40' : 'border-border bg-surface-2/40')} data-goal-met={goal.met || undefined}>
+    <li className={cn('rounded-md border px-2.5 py-2', goal.met ? 'border-success/40 bg-success-soft/40' : 'border-border bg-surface-2/40')} data-goal-met={goal.met || undefined} data-news={news || undefined}>
       <div className="flex items-start gap-2">
         <Mark goal={goal} number={number} missed={missed} checking={checking && goal.kind === 'check' && (!goal.met || goal.hold)} />
         <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[13px] leading-snug text-fg"><span className="sr-only">Goal {number}: </span>{goal.title}</p>
@@ -63,7 +65,7 @@ export function GoalCard({ exerciseId, goal, number, phase, sealed, locked, chec
           <p className="whitespace-pre-wrap break-words text-xs text-fg-muted"><span className="text-fg-subtle">Answer: </span>{goal.answer}</p>
         ) : null}
         {waiting ? <p className="text-2xs text-fg-muted">Your instructor reads this one.</p> : null}
-        {goal.comment ? <Note icon={<MessageSquare />} text={goal.comment} label="From your instructor" /> : null}
+        <FromInstructor goal={goal} news={news} />
         {goal.explanation ? <div className="border-t border-border/70 pt-2"><Markdown source={goal.explanation} className="text-xs" /></div> : null}
       </div>
     </li>
@@ -95,11 +97,28 @@ function InTheLab({ goal, sealed }: { goal: GoalView; sealed: boolean }) {
   );
 }
 
-function Note({ icon, text, label }: { icon: React.ReactNode; text: string; label?: string }) {
+function Note({ icon, text }: { icon: React.ReactNode; text: string }) {
   return (
-    <div className="flex items-start gap-1.5 text-fg-muted [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0" aria-label={label}>
+    <div className="flex items-start gap-1.5 text-fg-muted [&>svg]:mt-0.5 [&>svg]:size-3.5 [&>svg]:shrink-0">
       {icon}
       <Markdown source={text} className="flex-1 text-xs" />
+    </div>
+  );
+}
+
+/** What their instructor said about a goal, or, without a word, decided. */
+export function FromInstructor({ goal, news }: { goal: Pick<GoalView, 'kind' | 'met' | 'comment'> & { reviewed?: boolean }; news?: boolean }) {
+  const unsaid = goal.comment ? null
+    : goal.met ? (news ? 'They marked this met.' : null)
+      : goal.kind === 'written' ? (goal.reviewed || news ? 'They read this. It isn’t there yet.' : null)
+        : news ? 'They marked this not met.' : null;
+  if (!goal.comment && !unsaid) return null;
+  return (
+    <div className="rounded-md border-l-2 border-accent bg-accent-soft/50 px-2 py-1.5">
+      <p className="flex items-center gap-1.5 text-2xs font-medium text-fg-muted">
+        <MessageSquare className="size-3 shrink-0" aria-hidden /> From your instructor {news ? <Badge tone="accent">New</Badge> : null}
+      </p>
+      {goal.comment ? <Markdown source={goal.comment} className="mt-0.5 text-xs" /> : <p className="mt-0.5 text-xs text-fg">{unsaid}</p>}
     </div>
   );
 }

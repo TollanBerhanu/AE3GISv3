@@ -93,7 +93,7 @@ async def start_exercise(
     topo: Topology = Depends(owned_topology),
     ex: Exercise = Depends(working_on),
 ):
-    """Start the clock, or, after submitting, a new try (the first one is kept). An
+    """Start the clock, or, after submitting, a new try (the ones before are kept). An
     exercise with a lab setup runs that first (``busy``), and runs it again when the
     lab was deployed since; when only what it had running there ended, that starts
     again (``needs_setup_again`` says when either is due). 409 ``bad_state`` when it

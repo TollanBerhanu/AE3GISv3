@@ -14,7 +14,7 @@ import { useExercises } from '../useExercises';
 const S = () => useAppStore.getState();
 const WHY: GoalView = {
   id: 'g1', title: 'Why?', kind: 'written', has_hint: false, hint: null, explanation: null, met: false, met_at: null, hold: false, lost: false,
-  outcome: null, problem: null, answer: null, choices: [], pick_many: false, comment: null,
+  outcome: null, problem: null, answer: null, choices: [], pick_many: false, comment: null, reviewed: false, new: false,
 };
 const answered = (answer: string | null, over: Partial<ExerciseView> = {}): ExerciseView => ({
   id: 'e1', title: 'Explain', instructions: '', time_limit_min: null, tutor_allowed: false, results_at_submit: false, needs_lab: false, has_setup: false,
