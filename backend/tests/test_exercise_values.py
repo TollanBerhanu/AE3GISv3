@@ -9,7 +9,9 @@ import pytest
 from pydantic import ValidationError
 
 from api.schemas import ExerciseIn
+from db.models import Exercise, Topology
 from domain import exercise_values as values
+from services import exercises
 from tests.agent_helpers import call_tool, identity_of
 from tests.test_exercises import School
 
@@ -59,7 +61,13 @@ def school(classroom, fake_engine) -> School:
 
 
 def theirs(school: School) -> dict[str, dict]:
-    return {name: row["values"] for name, row in school.progress().items()}
+    """Every student's values as they are now."""
+    with school.room.app.state.session_factory() as db:
+        ex = db.get(Exercise, school.ex)
+        return {
+            name: exercises.values_of(db, ex.topology_id, ex.per_student, row["id"])
+            for name, row in school.progress().items()
+        }
 
 
 # ── the pure part ───────────────────────────────────────────────────────
@@ -169,6 +177,7 @@ def test_the_instructor_sees_whose_values_are_whose_before_and_after_submit(scho
 
     def seen() -> dict:
         row = school.progress()["ana"]["tries"][0]
+        assert row["values"] == mine
         assert row["goals"][0]["title"] == f"Host A answers on port {mine['port']}"
         return {g["id"]: g["met"] for g in row["goals"]}
 
@@ -242,8 +251,6 @@ def test_a_copy_of_the_topology_has_other_values(school):
 
 
 def test_the_live_view_hides_what_was_really_run(school):
-    from db.models import Topology
-
     ana = school.opened_by("ana")
     mine = theirs(school)["ana"]
     app = school.room.app

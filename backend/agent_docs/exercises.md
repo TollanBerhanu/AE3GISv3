@@ -23,6 +23,8 @@ them what is met.
   goals: [ {id: "g1", title, kind, …} ],
   setup: { steps: [{node, command, keep}],          # before the clock starts, unseen
            traffic: [{senders, receivers, service: web|dns|modbus, pace: quiet|normal|busy}] },
+  per_student: [ {name, kind: "number", min, max} | {name, kind: "code", length}
+               | {name, kind: "pick", options} ],   # different for each student
   time_limit_min | null,     # going over is marked, nothing locks
   tutor_allowed,             # the AI tutor while they work
   results_at_submit }        # like an exam: nothing says what is right until they submit
@@ -58,6 +60,14 @@ printed; end the command with `2>&1` if they should.
   exactly …" on it.
 - `blocked` means no connection at all. A service that is off also passes it, so pair it with
   a goal that the service still works for whoever should reach it.
+
+**Different for each student.** `per_student` names a value, and `{{name}}` stands for it in
+the instructions, the goals (titles, checks, answers, hints, solutions) and the setup's
+commands: `{name: "port", kind: "number", min: 8000, max: 8999}` and a goal "Host B serves a
+page on port {{port}}" whose check has `port: "{{port}}"`. Each student reads and is checked
+on their own, so an answer passed on is the wrong one. Use it when the user wants that, for
+what can differ without making it harder for some: a port, a file's name, a flag the setup
+plants (`echo {{flag}} > /root/flag.txt`). Not in the exercise's title, which everyone shares.
 
 **Solutions and setup** run each command in a shell of its own, to its end: start a server
 with `nohup … >/dev/null 2>&1 &`, or in the setup with `keep: true`. Devices have no internet.

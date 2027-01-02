@@ -1,5 +1,5 @@
 """exercises.per_student: values that are different for each student, and the secret of
-this server they follow from.
+this server they follow from. exercise_tries.own_values: a submitted try's.
 
 Revision ID: 0017_per_student
 Revises: 0016_ai_student
@@ -23,13 +23,14 @@ settings = sa.table("app_settings", sa.column("key", sa.String), sa.column("valu
 
 def upgrade() -> None:
     bind = op.get_bind()
-    columns = {c["name"] for c in sa.inspect(bind).get_columns("exercises")}
-    if "per_student" not in columns:
-        op.add_column("exercises", sa.Column("per_student", sa.JSON(), nullable=True))
+    for table, name in (("exercises", "per_student"), ("exercise_tries", "own_values")):
+        if name not in {c["name"] for c in sa.inspect(bind).get_columns(table)}:
+            op.add_column(table, sa.Column(name, sa.JSON(), nullable=True))
     if bind.execute(sa.select(settings.c.key).where(settings.c.key == KEY)).first() is None:
         bind.execute(settings.insert().values(key=KEY, value=secrets.token_hex(32)))
 
 
 def downgrade() -> None:
     op.get_bind().execute(settings.delete().where(settings.c.key == KEY))
+    op.drop_column("exercise_tries", "own_values")
     op.drop_column("exercises", "per_student")

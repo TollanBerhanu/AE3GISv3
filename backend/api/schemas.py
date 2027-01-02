@@ -2620,6 +2620,8 @@ class ProgressTry(BaseModel):
     time_s: int | None = None
     met: int
     total: int
+    # The student's own of the exercise's ``per_student``, by name.
+    values: dict[str, str] = Field(default_factory=dict)
     goals: list[ProgressGoal]
     # Null while in progress, and for tries submitted before labs were kept.
     lab: SubmittedLab | None = None
@@ -2628,8 +2630,6 @@ class ProgressTry(BaseModel):
 class StudentProgress(BaseModel):
     id: str
     username: str
-    # Theirs of the exercise's ``per_student``, by name.
-    values: dict[str, str] = Field(default_factory=dict)
     # In order, the first one first (empty: not started).
     tries: list[ProgressTry]
 

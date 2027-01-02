@@ -369,6 +369,8 @@ class ExerciseTry(Base):
     # Set by submitting: the goals and the time limit as they were then.
     goals = Column(JSON, nullable=True)
     time_limit_min = Column(Integer, nullable=True)
+    # And this student's ``per_student`` values, by name.
+    own_values = Column(JSON, nullable=True)
     # [[from, to], ...] (iso): while the class was paused, which doesn't count.
     pauses = Column(JSON, nullable=True)
 

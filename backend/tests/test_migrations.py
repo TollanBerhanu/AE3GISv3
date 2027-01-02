@@ -239,7 +239,8 @@ def test_0009_makes_the_instructor_the_admin_with_its_class(tmp_path):
             ("t1", "i1"),
             ("t2", "s1"),
         ]
-        assert _rows(c, "SELECT key FROM app_settings") == [("other",)]
+        # The class's old settings are gone; the secret is a later migration's.
+        assert set(_rows(c, "SELECT key FROM app_settings")) == {("other",), ("exercise_secret",)}
 
 
 def test_0009_without_accounts_changes_no_data(tmp_path):

@@ -132,6 +132,10 @@ def theirs(ex: Exercise | Theirs, person: str) -> Exercise | Theirs:
     return Theirs(ex, values_of(object_session(ex), ex.topology_id, ex.per_student, person))
 
 
+def _values(ex: Exercise | Theirs) -> dict[str, str]:
+    return ex.values if isinstance(ex, Theirs) else {}
+
+
 def values_of(db: Session, topology_id: str, specs: list[Json], person: str) -> dict[str, str]:
     """A person's values in the exercises of a topology."""
     if not specs:
@@ -483,6 +487,7 @@ def submit(db: Session, ex: Exercise, t: ExerciseTry, *, at: datetime | None = N
             if g["id"] in progress:
                 progress[g["id"]] = domain.current(g, progress[g["id"]])
         row.goals = domain.snapshot(ex.goals or [])
+        row.own_values = _values(ex)
         row.time_limit_min = ex.time_limit_min
 
     return _edit(db, t.id, change) and ended
@@ -1018,6 +1023,7 @@ def try_out(ex: Exercise, t: ExerciseTry, paused_at: datetime | None = None) -> 
         "time_s": round(domain.worked_s(t.started_at, end, pauses)) if end else None,
         "met": sum(r["met"] for r in rows),
         "total": len(rows),
+        "values": (t.own_values or {}) if t.submitted_at else _values(theirs(ex, t.user_id)),
         "goals": rows,
     }
 
@@ -1057,7 +1063,6 @@ def class_progress(db: Session, runner: JobRunner, topo: Topology, ex: Exercise)
             {
                 "id": uid,
                 "username": name,
-                "values": values_of(db, ex.topology_id, ex.per_student, uid),
                 "tries": [shown(t) for t in tries.get(uid, [])],
             }
             for uid, name in students

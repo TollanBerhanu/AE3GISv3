@@ -8911,6 +8911,13 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "object"
           }
         },
         "required": [
@@ -10229,13 +10236,6 @@
           "username": {
             "title": "Username",
             "type": "string"
-          },
-          "values": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Values",
-            "type": "object"
           }
         },
         "required": [
